@@ -1,3 +1,6 @@
+import { drawItemIcon } from "./itemIcons.js";
+import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
+
 /**
  * E-key inventory screen: four hotkeys across the top and four inventory slots
  * per page below. WASD navigates; Space picks, cancels or assigns an item.
@@ -83,17 +86,6 @@ export class InventoryMenu {
         }
     }
 
-    /** Draws a colored square icon without requiring additional artwork. */
-    drawItemIcon(item, x, y) {
-        fill(...item.color);
-        noStroke();
-        rect(x, y, 28, 28, 5);
-        fill(255);
-        textAlign(CENTER, CENTER);
-        textSize(16);
-        text(item.symbol, x + 14, y + 14);
-    }
-
     /**
      * Draws a single 94 x 90 slot and its keyboard highlight.
      * @param {number} x - Left edge.
@@ -116,7 +108,7 @@ export class InventoryMenu {
         text(label.toUpperCase(), x + 47, y + 12);
 
         if (item) {
-            this.drawItemIcon(item, x + 33, y + 26);
+            drawItemIcon(item, x + 31, y + 24, 32);
             fill(255);
             textSize(12);
             text(item.shortName, x + 47, y + 67);
@@ -133,6 +125,53 @@ export class InventoryMenu {
         }
     }
 
+    /**
+     * Draws the description section: the focused item's icon, name, type, what
+     * it does, and how it is used.
+     * @param {Object|null} item - Item under the keyboard highlight.
+     * @param {number} x - Left edge.
+     * @param {number} y - Top edge.
+     * @param {number} w - Width.
+     * @param {number} h - Height.
+     */
+    drawDescription(item, x, y, w, h) {
+        push();
+        fill(33, 35, 52);
+        stroke(95, 100, 130);
+        strokeWeight(1);
+        rect(x, y, w, h, 6);
+        noStroke();
+        if (!item) {
+            fill(160);
+            textAlign(CENTER, CENTER);
+            textSize(14);
+            text("Move to an item to see what it does", x + w / 2, y + h / 2);
+            pop();
+            return;
+        }
+        drawItemIcon(item, x + 14, y + (h - 48) / 2, 48);
+
+        const textX = x + 78;
+        fill(255);
+        textAlign(LEFT, TOP);
+        textSize(16);
+        text(item.name, textX, y + 10);
+        fill(...item.color);
+        textAlign(RIGHT, TOP);
+        textSize(12);
+        text(itemTypeLabel(item).toUpperCase(), x + w - 12, y + 12);
+
+        fill(225);
+        textAlign(LEFT, TOP);
+        textSize(13);
+        text(itemDetails(item), textX, y + 32, w - 78 - 12, 36);
+
+        fill(235, 200, 110);
+        textSize(12);
+        text(itemFacts(item).join("   \u00b7   "), textX, y + h - 20);
+        pop();
+    }
+
     /** Draws the layout from the provided sketch, centered on the canvas. */
     display() {
         if (!this.isOpen) return;
@@ -144,13 +183,19 @@ export class InventoryMenu {
         fill(43, 45, 64);
         stroke(220);
         strokeWeight(2);
-        rect(width / 2 - 280, height / 2 - 248, 560, 496, 10);
+        rect(width / 2 - 280, height / 2 - 248, 560, 566, 10);
 
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(Math.min(this.menu.getTextSize() + 7, 30));
-        text("Spell & Potion Inventory", width / 2, height / 2 - 213);
+        text("Inventory", width / 2, height / 2 - 213);
+        textSize(14);
+        fill(235, 190, 60);
+        textAlign(RIGHT, CENTER);
+        text("Gold: " + this.inventory.gold, width / 2 + 262, height / 2 - 213);
+        textAlign(CENTER, CENTER);
+        fill(255);
 
         const startX = width / 2 - 215;
         const gap = 18;
@@ -192,17 +237,20 @@ export class InventoryMenu {
         const selected = this.selectedItemId && this.inventory.getItem(this.selectedItemId);
         const focused = this.row === 1 ? owned[this.inventoryIndex]
             : this.inventory.getAssigned(this.inventory.keys[this.hotkeyIndex]);
+        this.drawDescription(focused || null, width / 2 - 262, inventoryY + 125, 524, 92);
+
         fill(255);
-        textSize(15);
+        textAlign(CENTER, CENTER);
+        textSize(14);
         text(selected ? "Selected: " + selected.shortName + " (W then A/D, Space to assign)"
-                      : focused ? focused.name : "Choose an item below",
-             width / 2, inventoryY + 135);
+                      : "Space on an item to pick it up, then on a hotkey to assign it",
+             width / 2, inventoryY + 235);
         fill(220);
         textSize(13);
         text("W/S: Switch row    A/D: Move    SPACE: Select / Assign / Clear",
-             width / 2, inventoryY + 168);
+             width / 2, inventoryY + 258);
         text("E: Close    P/Q: Other menus    H/J/K/L: Use during gameplay",
-             width / 2, inventoryY + 187);
+             width / 2, inventoryY + 277);
         pop();
     }
 }
