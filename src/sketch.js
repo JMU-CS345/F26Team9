@@ -1,8 +1,10 @@
-import { Player, StatBars } from "./player.js";
+import { Player, PlayerStats, StatBars } from "./player.js";
 import { ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./enemy.js";
 import { Menu } from "./menu.js";
-import { Inventory } from "./inventory.js";
+import { Inventory, ITEM_CATALOG } from "./inventory.js";
 import { InventoryMenu } from "./inventoryMenu.js";
+import { loadItemIcons, drawItemIcon } from "./itemIcons.js";
+import { ItemToasts } from "./itemToast.js";
 import { DeveloperMenu } from "./developerMenu.js";
 import { LightingRenderer } from "./lightingRenderer.js";
 import { SpellCaster } from "./spellCaster.js";
@@ -14,6 +16,9 @@ import { WorldRenderer } from "./worldRenderer.js";
 import { Camera } from "./camera.js";
 import { Torch } from "./torch.js";
 import { WallCollider } from "./wallCollider.js";
+import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./chest.js";
+import { createVaults } from "./vault.js";
+import { applyGear, useItem } from "./itemEffects.js";
 
 // Objects used throughout the game.
 let player;
@@ -38,6 +43,9 @@ let world;
 let worldRenderer;
 let camera;
 let torches = [];
+let chests = [];
+let vaults = [];
+let interactPrompt = null;
 let walls;
 let statBars;
 let hotkeyMessage = "";
@@ -45,7 +53,7 @@ let hotkeyMessageFrames = 0;
 let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
-let HP, ATK, DEF, MP;
+const itemToasts = new ItemToasts();
 
 
 // The PNG is 512 x 128: eight 64 x 64 columns, two animation rows.
@@ -84,6 +92,7 @@ function preload() {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png")
     };
+    loadItemIcons(ITEM_CATALOG);
 }
 
 /**
@@ -142,10 +151,21 @@ function setup() {
  */
 function createWorld() {
     // A new seed every time, so each run gets a different layout.
-    world = generateWorld(WORLD_COLS, WORLD_ROWS, createRandom(Date.now()), { maxRooms: 14 });
+    const random = createRandom(Date.now());
+    // 2-3 chests per level. One is locked in a vault; with three, two are.
+    const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
+    world = generateWorld(WORLD_COLS, WORLD_ROWS, random,
+        { maxRooms: 14, vaults: chestCount >= 3 ? 2 : 1 });
     worldRenderer.build(world, 0, 0);
     walls = new WallCollider(world, TILE_SIZE);
+    if (spellCaster) spellCaster.walls = walls;
     enemies = spawnEnemies(world, TILE_SIZE, enemySprites);
+
+    // Vault gates join the walls; plates, keys, and levers claim their tiles first.
+    const usedTiles = new Set();
+    vaults = createVaults(world, TILE_SIZE, walls, random, usedTiles);
+    chests = [...vaults.map(vault => vault.chest),
+        ...spawnChests(world, TILE_SIZE, random, Math.max(0, chestCount - vaults.length), usedTiles)];
     enemyProjectiles = [];
     enemyBombs = [];
     xpDrops = [];
@@ -175,6 +195,95 @@ function worldHeight() {
     return world.rows * TILE_SIZE;
 }
 
+/**
+ * Shows a short message above the hotbar.
+ * @param {string} message - Text to show.
+ * @param {number} frames - How long, in frames.
+ */
+function showMessage(message, frames = 120) {
+    hotkeyMessage = message;
+    hotkeyMessageFrames = frames;
+}
+
+/** Adds an XP drop where an enemy was defeated. */
+function dropXp(dead) {
+    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2));
+}
+
+/** @returns {Chest|null} The closest unopened chest within reach of the player. */
+function nearbyChest() {
+    return chests.find(chest => !chest.opened && chest.isNear(player)) || null;
+}
+
+/**
+ * Space: opens a nearby chest, or uses a vault gate or lever.
+ * @returns {boolean} True if something was used.
+ */
+function interact() {
+    const chest = nearbyChest();
+    if (chest) {
+        const reward = chest.open(inventory);
+        if (reward.item) {
+            // The item gets a pop-up saying what it does; gold just gets a line of text.
+            itemToasts.push(reward.item);
+            showMessage("Chest: " + reward.name + "!  (E to assign a hotkey)", 180);
+        } else {
+            showMessage("Chest: " + reward.name + "!", 180);
+        }
+        return true;
+    }
+    for (const vault of vaults) {
+        const message = vault.interact(player);
+        if (message) {
+            showMessage(message, 180);
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Picks the "Space: ..." hint shown near chests, gates, and levers. */
+function updateInteractPrompt() {
+    interactPrompt = nearbyChest() ? "SPACE: Open chest" : null;
+    for (const vault of vaults) {
+        if (interactPrompt) break;
+        interactPrompt = vault.prompt(player);
+    }
+}
+
+/** Gold, keys held, and any running lever timer, under the stat bars. */
+function drawTreasureStatus() {
+    push();
+    noStroke();
+    textAlign(LEFT, TOP);
+    textSize(13);
+    fill(235, 190, 60);
+    rect(20, 162, 10, 10, 2);
+    fill(255, 244, 161);
+    rect(23, 165, 4, 4);
+    fill(235);
+    let line = "Gold: " + inventory.gold;
+    const keys = vaults.filter(vault => vault.hasKey).length;
+    if (keys) line += "    Vault key x" + keys;
+    const opened = chests.filter(chest => chest.opened).length;
+    line += "    Chests: " + opened + " / " + chests.length;
+    text(line, 38, 160);
+    for (const vault of vaults) {
+        if (vault.lockType === "lever" && vault.timer > 0 && !vault.solved) {
+            fill(255, 170, 90);
+            text("Vault gate closes in " + Math.ceil(vault.timer / 60) + "s!", 20, 180);
+        }
+    }
+    if (player.shieldFrames > 0 || player.speedBoostFrames > 0) {
+        const effects = [];
+        if (player.shieldFrames > 0) effects.push("Shield " + Math.ceil(player.shieldFrames / 60) + "s");
+        if (player.speedBoostFrames > 0) effects.push("Speed " + Math.ceil(player.speedBoostFrames / 60) + "s");
+        fill(150, 220, 255);
+        text(effects.join("    "), 20, 198);
+    }
+    pop();
+}
+
 /** Draws the four assigned hotkeys during gameplay. */
 function drawHotbar() {
     push();
@@ -194,69 +303,24 @@ function drawHotbar() {
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(11);
-        text(key.toUpperCase(), x + slotWidth / 2, y + 11);
+        text(key.toUpperCase(), x + 9, y + 10);
         if (item) {
-            fill(...item.color);
-            rect(x + 26, y + 20, 18, 18, 3);
+            drawItemIcon(item, x + 19, y + 12, 32);
             fill(255);
             textSize(10);
-            text(item.symbol, x + 35, y + 29);
+            // Potions and bombs run out, so show how many are left.
+            if (item.type === "potion" || item.type === "tool") {
+                textAlign(RIGHT, CENTER);
+                text("x" + inventory.getQuantity(item.id), x + slotWidth - 5, y + 29);
+                textAlign(CENTER, CENTER);
+            }
             textSize(10);
-            text(item.shortName, x + slotWidth / 2, y + 47);
+            text(item.shortName, x + slotWidth / 2, y + 49);
         } else {
             fill(155);
             textSize(15);
             text("-", x + slotWidth / 2, y + 37);
         }
-    }
-    pop();
-}
-
-/** Displays primitive stats from the selected wizard class. */
-function drawWizardStats() {
-    push();
-    const x = 1050;
-    const y = 25;
-    fill(38, 34, 48, 220);
-    stroke(190, 160, 110);
-    strokeWeight(1);
-    noStroke();
-    fill(255);
-    textAlign(LEFT, TOP);
-    textSize(14);
-    text("Mage Stats", x + 10, y + 8);
-    textSize(12);
-    if (selectedClass == "Fire") {
-        HP = 100;
-        MP = 30;
-        ATK = 50;
-        DEF = 10;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
-    }
-
-    else if (selectedClass == "Mind") {
-        HP = 70;
-        MP = 50;
-        ATK = 70;
-        DEF = 7;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
-    }
-
-    else if (selectedClass == "Earth") {
-        HP = 150;
-        MP = 30;
-        ATK = 50;
-        DEF = 20;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
     }
     pop();
 }
@@ -298,6 +362,12 @@ function drawClassSelectionPopup() {
         noStroke();
         fill(255);
         text(classes[i], x + buttonWidth / 2, y + 21);
+        // The spell this class starts with.
+        const spell = inventory.getItem(PlayerStats.CLASSES[classes[i]].spell);
+        fill(200, 190, 220);
+        textSize(11);
+        text(spell.name, x + buttonWidth / 2, y + 60);
+        textSize(15);
     }
     pop();
 }
@@ -317,6 +387,11 @@ function mousePressed() {
         && mouseX <= buttonStartX + index * (buttonWidth + buttonGap) + buttonWidth
         && mouseY >= buttonY && mouseY <= buttonY + 42) {
         selectedClass = classes[index];
+        player.stats.applyClass(selectedClass);
+        // New game: the class's spell on H and one healing potion on J.
+        inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+        // Fresh bars, so the new maximums don't read as damage or a level-up.
+        statBars = new StatBars(player.stats);
     }
 }
 
@@ -343,6 +418,8 @@ function updateHeldSlider() {
 function draw() {
     const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
     if (!paused) {
+        // Gear bonuses follow the inventory (chests and the developer menu change it).
+        applyGear(player, inventory);
         // Movement and spells are limited to the world, not the screen.
         player.handleInput(worldWidth(), worldHeight(), walls);
 
@@ -362,11 +439,17 @@ function draw() {
         enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
         for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
         enemyBombs = enemyBombs.filter(bomb => !bomb.done);
-        spellCaster.update(frameScale, worldWidth(), worldHeight(), enemies, dead => {
-            xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2));
-        });
+        spellCaster.update(frameScale, worldWidth(), worldHeight(), enemies, dropXp);
         for (const drop of xpDrops) drop.collect(player);
         xpDrops = xpDrops.filter(drop => !drop.collected);
+        for (const chest of chests) chest.update(frameScale);
+        itemToasts.update(frameScale);
+        for (const vault of vaults) {
+            const message = vault.update(player, frameScale);
+            if (message) showMessage(message, 180);
+        }
+        updateInteractPrompt();
+        player.updateBuffs(frameScale);
         lightOrb.update(player, frameScale);
         for (const torch of torches) torch.update(frameScale);
         player.stats.update(frameScale);
@@ -384,6 +467,8 @@ function draw() {
     push();
     camera.apply();
     worldRenderer.display();
+    for (const vault of vaults) vault.display();
+    for (const chest of chests) chest.display();
     for (const enemy of enemies) if (enemy.isAlive()) enemy.display(enemyItemSprites);
     for (const shot of enemyProjectiles) shot.display(enemyItemSprites);
     for (const bomb of enemyBombs) bomb.display(enemyItemSprites);
@@ -397,6 +482,8 @@ function draw() {
     camera.apply();
     for (const torch of torches) torch.display();
     for (const drop of xpDrops) drop.display();
+    for (const vault of vaults) vault.displayOverlay();
+    for (const chest of chests) if (!chest.rich) chest.displayOverlay();
     spellCaster.display();
     lightOrb.display();
     pop();
@@ -411,15 +498,16 @@ function draw() {
     textSize(menu.getTextSize());
     text("MageQuest", 20, 20);
     textSize(13);
-    text("Q: Settings    P: Dev    E: Inventory", 20, 55);
+    text("Q: Settings    P: Dev    E: Inventory    SPACE: Open / Use", 20, 55);
     if (selectedClass === null) drawClassSelectionPopup();
-    drawWizardStats();
     pop();
 
     statBars.display(20, 80);
     statBars.displayHurtFlash();
+    drawTreasureStatus();
 
     drawHotbar();
+    itemToasts.display();
     if (hotkeyMessageFrames > 0) {
         push();
         fill(235);
@@ -429,6 +517,19 @@ function draw() {
         text(hotkeyMessage, width / 2, height - 88);
         pop();
         hotkeyMessageFrames--;
+    }
+    const menuOpen = menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
+    if (interactPrompt && !menuOpen && selectedClass !== null) {
+        push();
+        textAlign(CENTER, CENTER);
+        textSize(14);
+        const w = textWidth(interactPrompt) + 20;
+        noStroke();
+        fill(20, 18, 26, 200);
+        rect(width / 2 - w / 2, height - 128, w, 24, 5);
+        fill(255, 230, 150);
+        text(interactPrompt, width / 2, height - 116);
+        pop();
     }
 
 
@@ -483,9 +584,8 @@ function toggleGameMenu(which) {
 }
 
 /**
- * Handles global menu keys and assigns H/J/K/L during gameplay.
- * No spell effects are implemented yet; key activation is acknowledged in
- * the HUD so future gameplay effects can be added without changing menus.
+ * Handles global menu keys, Space to open chests and use vault locks, and H/J/K/L
+ * to cast spells or use potions, bombs, and gear during gameplay.
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
 function keyPressed(event) {
@@ -513,6 +613,12 @@ function keyPressed(event) {
         return false;
     }
 
+    // Space opens chests and works vault gates and levers.
+    if (pressedKey === " " || (event && event.code === "Space")) {
+        if (selectedClass !== null && (!event || !event.repeat)) interact();
+        return false;
+    }
+
     if (inventory.keys.includes(pressedKey)) {
         if (!event || !event.repeat) {
             const item = inventory.getAssigned(pressedKey);
@@ -525,10 +631,14 @@ function keyPressed(event) {
                 }
                 return false;
             }
-            hotkeyMessage = item
-                ? pressedKey.toUpperCase() + ": " + item.name + " (effect coming later)"
-                : pressedKey.toUpperCase() + ": No item assigned (press E)";
-            hotkeyMessageFrames = 100;
+            if (!item) {
+                showMessage(pressedKey.toUpperCase() + ": No item assigned (press E)", 100);
+                return false;
+            }
+            const result = useItem(item.id, {
+                player, inventory, enemies, effects: spellCaster.effects, onDefeat: dropXp
+            });
+            showMessage(result.message, 100);
         }
         return false;
     }

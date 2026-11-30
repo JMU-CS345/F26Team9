@@ -1,4 +1,5 @@
 import { ITEM_CATALOG } from "./inventory.js";
+import { drawItemIcon } from "./itemIcons.js";
 
 /**
  * Developer-only menu for tuning how the player feels during gameplay.
@@ -239,8 +240,7 @@ export class DeveloperMenu {
             } else {
                 const item = ITEM_CATALOG[index - this.settings.length];
                 text(item.name + " (" + item.type + "):", width / 2 - 240, y);
-                fill(...item.color);
-                rect(width / 2 + 90, y - 11, 22, 22, 4);
+                drawItemIcon(item, width / 2 + 89, y - 12, 24);
                 fill(255);
                 textAlign(CENTER, CENTER);
                 textSize(18);
