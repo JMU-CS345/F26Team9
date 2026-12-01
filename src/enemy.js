@@ -105,6 +105,22 @@ export class Enemy extends Entity {
         this.rushCooldown = 180 + this.random() * 120;
         this.rushFrames = 0;
         this.placeholderColor = [180, 60, 60];
+        // Minibosses attack faster (attackRate < 1 shortens every attack cooldown)
+        // and throw several projectiles at once (volley). Normal enemies use 1 and 1.
+        this.attackRate = stats.attackRate ?? 1;
+        this.volley = stats.volley ?? 1;
+    }
+
+    /**
+     * Throws `count` projectiles in a fan centered on (dx, dy).
+     * @param {number} spread - Angle in radians between neighboring projectiles.
+     */
+    throwVolley(projectiles, x, y, dx, dy, kind, count, spread) {
+        const angle = Math.atan2(dy, dx);
+        for (let i = 0; i < count; i++) {
+            const a = angle + (i - (count - 1) / 2) * spread;
+            projectiles.push(new EnemyProjectile(x, y, Math.cos(a), Math.sin(a), kind, this.damage));
+        }
     }
 
     /** Move one tile at a time, selecting neighboring floor tiles at random. */
@@ -183,8 +199,8 @@ export class Enemy extends Entity {
         const distance = Math.hypot(dx, dy);
         if (distance < 1 || distance > 220) return;
 
-        projectiles.push(new EnemyProjectile(x, y, dx, dy, "sword", this.damage));
-        this.throwCooldown = 120; // Two seconds at 60 FPS.
+        this.throwVolley(projectiles, x, y, dx, dy, "sword", this.volley, 0.3);
+        this.throwCooldown = 120 * this.attackRate; // Two seconds at 60 FPS.
         this.updateDirection(dx, dy);
     }
 
@@ -203,8 +219,8 @@ export class Enemy extends Entity {
         const distance = Math.hypot(dx, dy);
         if (distance < 1 || distance > 220) return;
 
-        projectiles.push(new EnemyProjectile(x, y, dx, dy, "knife", this.damage));
-        this.knifeCooldown = 150; // Two and a half seconds at 60 FPS.
+        this.throwVolley(projectiles, x, y, dx, dy, "knife", this.volley, 0.3);
+        this.knifeCooldown = 150 * this.attackRate; // Two and a half seconds at 60 FPS.
         this.updateDirection(dx, dy);
     }
 
@@ -224,14 +240,14 @@ export class Enemy extends Entity {
             this.rushDx = dx / distance;
             this.rushDy = dy / distance;
             this.rushFrames = 24;
-            this.rushCooldown = 300;
+            this.rushCooldown = 300 * this.attackRate;
             this.wanderTarget = null;
         }
         const travel = Math.min(time, this.rushFrames) * 5;
         const steps = Math.ceil(travel / 2); // Check collision in small steps.
         for (let i = 0; i < steps; i++) {
             const toPlayer = Math.hypot(player.x - this.x, player.y - this.y);
-            if (toPlayer <= 36) { this.rushFrames = 0; break; }
+            if (toPlayer <= 36 + (this.size - SPRITE_SIZE)) { this.rushFrames = 0; break; }
             const x = this.x + this.rushDx * travel / steps;
             const y = this.y + this.rushDy * travel / steps;
             const corners = [[0, 0], [this.size, 0], [0, this.size], [this.size, this.size]];
@@ -259,15 +275,12 @@ export class Enemy extends Entity {
     /** Two bouncing slime balls spread toward the player on each landing. */
     updateSlimeAttack(player, projectiles, landed) {
         if (this.type !== "slime" || !this.isAlive() || !landed) return;
-        this.hopPause = 45;
+        this.hopPause = 45 * this.attackRate;
         const x = this.x + this.size / 2;
         const y = this.y + this.size / 2;
-        const angle = Math.atan2(player.y + player.size / 2 - y,
-            player.x + player.size / 2 - x);
-        for (const spread of [-0.45, 0.45]) {
-            projectiles.push(new EnemyProjectile(x, y,
-                Math.cos(angle + spread), Math.sin(angle + spread), "slime", this.damage));
-        }
+        // Two balls 0.9 radians apart; a miniboss's volley adds more to the fan.
+        this.throwVolley(projectiles, x, y, player.x + player.size / 2 - x,
+            player.y + player.size / 2 - y, "slime", 1 + this.volley, 0.9);
     }
 
     /** Rush along a fixed direction, checking walls and other enemies each step. */
@@ -286,7 +299,7 @@ export class Enemy extends Entity {
             this.swoopDx = dx / distance;
             this.swoopDy = dy / distance;
             this.swoopFrames = 25;
-            this.swoopCooldown = 180;
+            this.swoopCooldown = 180 * this.attackRate;
             this.swoopHit = false;
             this.wanderTarget = null;
         }

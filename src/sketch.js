@@ -19,6 +19,7 @@ import { WallCollider } from "./wallCollider.js";
 import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./chest.js";
 import { createVaults } from "./vault.js";
 import { applyGear, useItem } from "./itemEffects.js";
+import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./miniboss.js";
 
 // Objects used throughout the game.
 let player;
@@ -53,6 +54,24 @@ let hotkeyMessageFrames = 0;
 let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
+
+// Dungeon level the player is on, shown in the HUD. Starts at 1.
+let dungeonLevel = 1;
+// Minibosses defeated so far. Each one makes the next boss a tier tougher.
+let bossesDefeated = 0;
+// This level's miniboss and the room it guards.
+let boss = null;
+let bossRoom = null;
+// Spells the miniboss casts. Kept apart from the player's caster, because
+// these effects hit the player instead of enemies.
+let bossCaster;
+let bossTarget;
+// Counts down, in 60 FPS frames, once the miniboss falls: the gates open, the
+// screen fades out, and the player walks through to the next level. 0 when idle.
+let gateTimer = 0;
+// Counts down while the next level fades in.
+let arriveTimer = 0;
+let gateMessage = "";
 const itemToasts = new ItemToasts();
 
 
@@ -142,6 +161,9 @@ function setup() {
         sparkle: new SpriteSheet(spellImages.sparkle, 5, 2)
     });
     spellCaster.walls = walls;
+    bossCaster = new SpellCaster(spellCaster.art);
+    bossCaster.walls = walls;
+    bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
 }
 
@@ -160,6 +182,22 @@ function createWorld() {
     walls = new WallCollider(world, TILE_SIZE);
     if (spellCaster) spellCaster.walls = walls;
     enemies = spawnEnemies(world, TILE_SIZE, enemySprites);
+
+    // The miniboss takes over the room farthest from the start.
+    bossRoom = chooseBossRoom(world);
+    boss = null;
+    if (bossRoom) {
+        enemies = enemies.filter(enemy =>
+            !inRoom(bossRoom, enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, TILE_SIZE));
+        boss = spawnMiniboss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random);
+        enemies.push(boss);
+    }
+    // Spells still flying on the old level must not carry over.
+    if (spellCaster) spellCaster.effects = [];
+    if (bossCaster) {
+        bossCaster.effects = [];
+        bossCaster.walls = walls;
+    }
 
     // Vault gates join the walls; plates, keys, and levers claim their tiles first.
     const usedTiles = new Set();
@@ -207,7 +245,56 @@ function showMessage(message, frames = 120) {
 
 /** Adds an XP drop where an enemy was defeated. */
 function dropXp(dead) {
+    if (dead.isBoss) {
+        defeatBoss(dead);
+        return;
+    }
     xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2));
+}
+
+// Frames the "gates open" banner shows before the player walks through,
+// the last GATE_FADE_FRAMES of which fade to black; then the new level fades in.
+const GATE_FRAMES = 210;
+const GATE_FADE_FRAMES = 60;
+const ARRIVE_FRAMES = 45;
+
+/**
+ * Rewards the player for a miniboss, announces that the dungeon gates are open,
+ * and starts the walk through to the next level.
+ * @param {Miniboss} dead - The defeated boss.
+ */
+function defeatBoss(dead) {
+    const reward = minibossReward(dead.tier);
+    // Given straight away, since the player leaves before pickups could be collected.
+    player.stats.gainExperience(reward.xp);
+    inventory.addGold(reward.gold);
+    bossesDefeated++;
+    gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
+    gateTimer = GATE_FRAMES;
+}
+
+/**
+ * Counts down the gate sequence and moves the player on when it ends.
+ * @param {number} frameScale - Elapsed time in 60 FPS frames.
+ */
+function updateGates(frameScale) {
+    arriveTimer = Math.max(0, arriveTimer - frameScale);
+    if (gateTimer <= 0) return;
+    gateTimer = Math.max(0, gateTimer - frameScale);
+    if (gateTimer === 0) goToNextLevel();
+}
+
+/** @returns {boolean} True while the screen fades out, when the player can't act. */
+function walkingThroughGates() {
+    return gateTimer > 0 && gateTimer <= GATE_FADE_FRAMES;
+}
+
+/** Moves the player down to a new, harder dungeon level, keeping their stats and items. */
+function goToNextLevel() {
+    dungeonLevel++;
+    createWorld();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Dungeon level " + dungeonLevel, 180);
 }
 
 /** @returns {Chest|null} The closest unopened chest within reach of the player. */
@@ -280,6 +367,68 @@ function drawTreasureStatus() {
         if (player.speedBoostFrames > 0) effects.push("Speed " + Math.ceil(player.speedBoostFrames / 60) + "s");
         fill(150, 220, 255);
         text(effects.join("    "), 20, 198);
+    }
+    pop();
+}
+
+/** The current dungeon level, in the top-right corner. */
+function drawDungeonLevel() {
+    push();
+    noStroke();
+    fill(235);
+    textAlign(RIGHT, TOP);
+    textSize(16);
+    text("Dungeon level " + dungeonLevel, width - 20, 20);
+    pop();
+}
+
+/** The miniboss's name and health across the top while the player is in its room. */
+function drawBossBar() {
+    if (!boss || !boss.isAlive() || !bossRoom) return;
+    if (!inRoom(bossRoom, player.x + player.size / 2, player.y + player.size / 2, TILE_SIZE)) return;
+    const barWidth = Math.min(420, width - 40);
+    const x = (width - barWidth) / 2;
+    const y = 50;
+    push();
+    noStroke();
+    fill(235);
+    textAlign(CENTER, BOTTOM);
+    textSize(15);
+    text(boss.name + "  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : ""), width / 2, y - 4);
+    fill(20, 18, 26, 220);
+    rect(x, y, barWidth, 14, 4);
+    fill(boss.enraged ? 230 : 190, 45, 55);
+    rect(x + 2, y + 2, (barWidth - 4) * boss.health / boss.maxHealth, 10, 3);
+    pop();
+}
+
+/**
+ * The "dungeon gates open" banner after a miniboss falls, the fade to black as
+ * the player walks through, and the fade in on the next level.
+ */
+function drawGateOverlay() {
+    let dark = 0;
+    if (gateTimer > 0) dark = 1 - Math.min(1, gateTimer / GATE_FADE_FRAMES);
+    else if (arriveTimer > 0) dark = arriveTimer / ARRIVE_FRAMES;
+    push();
+    noStroke();
+    if (dark > 0) {
+        fill(0, 0, 0, 255 * dark);
+        rect(0, 0, width, height);
+    }
+    if (gateTimer > 0) {
+        // Fade the banner in over its first half second.
+        const alpha = 255 * Math.min(1, (GATE_FRAMES - gateTimer) / 30);
+        const y = height * 0.3;
+        fill(20, 18, 26, 0.8 * alpha);
+        rect(width / 2 - 260, y - 42, 520, 84, 8);
+        textAlign(CENTER, CENTER);
+        fill(255, 215, 120, alpha);
+        textSize(26);
+        text("The dungeon gates open!", width / 2, y - 12);
+        fill(235, 235, 235, alpha);
+        textSize(14);
+        text(gateMessage, width / 2, y + 20);
     }
     pop();
 }
@@ -417,7 +566,8 @@ function updateHeldSlider() {
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
     const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
-    if (!paused) {
+    if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
+    if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow the inventory (chests and the developer menu change it).
         applyGear(player, inventory);
         // Movement and spells are limited to the world, not the screen.
@@ -434,12 +584,14 @@ function draw() {
             enemy.updateSlimeAttack(player, enemyProjectiles, landed);
             enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
             enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
+            if (enemy.isBoss) enemy.updateSpells(player, bossCaster, frameScale);
         }
         for (const shot of enemyProjectiles) shot.update(frameScale, walls, world, TILE_SIZE, player);
         enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
         for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
         enemyBombs = enemyBombs.filter(bomb => !bomb.done);
         spellCaster.update(frameScale, worldWidth(), worldHeight(), enemies, dropXp);
+        bossCaster.update(frameScale, worldWidth(), worldHeight(), [bossTarget]);
         for (const drop of xpDrops) drop.collect(player);
         xpDrops = xpDrops.filter(drop => !drop.collected);
         for (const chest of chests) chest.update(frameScale);
@@ -485,6 +637,7 @@ function draw() {
     for (const vault of vaults) vault.displayOverlay();
     for (const chest of chests) if (!chest.rich) chest.displayOverlay();
     spellCaster.display();
+    bossCaster.display();
     lightOrb.display();
     pop();
 
@@ -502,6 +655,8 @@ function draw() {
     if (selectedClass === null) drawClassSelectionPopup();
     pop();
 
+    drawDungeonLevel();
+    drawBossBar();
     statBars.display(20, 80);
     statBars.displayHurtFlash();
     drawTreasureStatus();
@@ -534,6 +689,8 @@ function draw() {
 
 
 
+    drawGateOverlay();
+
     // Render only the currently open overlay; brightness affects them all.
     menu.display();
     developerMenu.display();
@@ -562,7 +719,8 @@ function getLights() {
         .filter(onScreen)
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
-    return [...lightOrb.getLights(), ...spellCaster.getLights()].map(toScreen)
+    return [...lightOrb.getLights(), ...spellCaster.getLights(), ...bossCaster.getLights(),
+        ...(boss ? boss.getLights() : [])].map(toScreen)
         .concat(torchLights);
 }
 

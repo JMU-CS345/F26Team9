@@ -78,7 +78,9 @@ export const SPELLS = {
         cooldown: 120,
         manaCost: 20,
         create: (art, x, y, dir, caster) => {
+            // Minibosses have no stats; they heal through their own heal().
             if (caster.stats) caster.stats.heal(HEAL_AMOUNT);
+            else if (caster.heal) caster.heal();
             return new HealBurst(caster, art.sparkle);
         }
     }
@@ -119,15 +121,17 @@ export class SpellCaster {
      * Casts a spell from the caster's center in the direction it faces.
      * @param {string} id - Spell id.
      * @param {Entity} caster - Entity casting the spell.
+     * @param {number[]|null} aim - Optional unit vector to cast along instead of the
+     *   caster's facing (minibosses aim straight at the player).
      * @returns {boolean} True if the spell was cast; false if unknown, recharging,
      *   or the caster does not have enough mana.
      */
-    cast(id, caster) {
+    cast(id, caster, aim = null) {
         if (!this.knows(id) || this.cooldownRemaining(id) > 0) return false;
         const cost = SPELLS[id].manaCost || 0;
         if (caster.stats && !caster.stats.spendMana(cost)) return false;
 
-        const dir = DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
+        const dir = aim || DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
         const [originX, originY] = this.castOrigin(caster);
 
         // Never start a spell on the far side of a wall the caster is facing.
