@@ -292,6 +292,8 @@ function walkingThroughGates() {
 /** Moves the player down to a new, harder dungeon level, keeping their stats and items. */
 function goToNextLevel() {
     dungeonLevel++;
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
     createWorld();
     arriveTimer = ARRIVE_FRAMES;
     showMessage("Dungeon level " + dungeonLevel, 180);
