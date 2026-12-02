@@ -25,6 +25,9 @@ import { Town } from "./town.js";
 import { TownRenderer } from "./townRenderer.js";
 import { FloorChoice } from "./floorChoice.js";
 import { GameOver, applyDeathPenalty } from "./gameOver.js";
+import { ClassChoice } from "./classChoice.js";
+import { GameplayControls } from "./gameplayControls.js";
+import { pixelBox } from "./pixelUI.js";
 
 // Objects used throughout the game.
 let player;
@@ -59,6 +62,8 @@ let hotkeyMessageFrames = 0;
 let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
+const classChoice = new ClassChoice();
+const gameplayControls = new GameplayControls();
 // Opening sequence shown before the class popup.
 let intro;
 let introImages;
@@ -117,7 +122,7 @@ const VOID_COLOR = [16, 14, 18];
 
 // Color where no light reaches. The town is an evening village; the dungeon is nearly dark.
 const TOWN_AMBIENT = [0.8, 0.74, 0.66];
-const DUNGEON_AMBIENT = [0.12, 0.09, 0.07];
+const DUNGEON_AMBIENT = [0.16, 0.12, 0.095];
 
 const PLAYER_DIRECTIONS = [
     "south", "southeast", "east", "northeast",
@@ -170,6 +175,12 @@ function setup() {
     // Fill the browser window; windowResized() keeps it in sync.
     createCanvas(windowWidth, windowHeight);
     noSmooth();
+    // The browser may finish loading the font after p5 has started.
+    if (typeof document !== "undefined" && document.fonts) {
+        document.fonts.load('16px "Chakra Petch"').then(fonts => {
+            if (fonts.length) textFont("Chakra Petch");
+        }).catch(() => {});
+    }
 
     player = new Player(0, 0, createPlayerSprites(playerSpriteSheet));
     // Optional attack art must not hold up the initial class-selection screen.
@@ -608,10 +619,7 @@ function drawHotbar() {
         const key = inventory.keys[i];
         const item = inventory.getAssigned(key);
         const x = startX + i * (slotWidth + gap);
-        fill(48, 50, 70, 220);
-        stroke(170);
-        strokeWeight(1);
-        rect(x, y, slotWidth, 56, 5);
+        pixelBox(x, y, slotWidth, 56, false, 4);
         fill(255);
         noStroke();
         textAlign(CENTER, CENTER);
@@ -621,14 +629,10 @@ function drawHotbar() {
             drawItemIcon(item, x + 19, y + 12, 32);
             fill(255);
             textSize(10);
-            // Potions and bombs run out, so show how many are left.
-            if (item.type === "potion" || item.type === "tool") {
-                textAlign(RIGHT, CENTER);
-                text("x" + inventory.getQuantity(item.id), x + slotWidth - 5, y + 29);
-                textAlign(CENTER, CENTER);
-            }
-            textSize(10);
-            text(item.shortName, x + slotWidth / 2, y + 49);
+            // Consumable quantities sit beside the item name.
+            const quantity = item.type === "potion" || item.type === "tool"
+                ? " x" + inventory.getQuantity(item.id) : "";
+            text(item.shortName + quantity, x + slotWidth / 2, y + 49);
         } else {
             fill(155);
             textSize(15);
@@ -638,56 +642,17 @@ function drawHotbar() {
     pop();
 }
 
-/** Draws a popup for choosing the player's class. */
-function drawClassSelectionPopup() {
-    const classes = ["Fire", "Mind", "Earth"];
-    const popupWidth = 340;
-    const popupHeight = 190;
-    const popupX = (width - popupWidth) / 2;
-    const popupY = (height - popupHeight) / 2;
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-
-    push();
-    noStroke();
-    fill(0, 0, 0, 175);
-    rect(0, 0, width, height);
-    fill(38, 34, 48);
-    stroke(190, 160, 110);
-    strokeWeight(2);
-    rect(popupX, popupY, popupWidth, popupHeight, 10);
-    noStroke();
-    fill(255);
-    textAlign(CENTER, CENTER);
-    textSize(22);
-    text("Choose Your Class", width / 2, popupY + 45);
-
-    textSize(15);
-    for (let i = 0; i < classes.length; i++) {
-        const x = buttonStartX + i * (buttonWidth + buttonGap);
-        const y = popupY + 105;
-        fill(78, 70, 92);
-        stroke(210);
-        strokeWeight(1);
-        rect(x, y, buttonWidth, 42, 5);
-        noStroke();
-        fill(255);
-        text(classes[i], x + buttonWidth / 2, y + 21);
-        // The spell this class starts with.
-        const spell = inventory.getItem(PlayerStats.CLASSES[classes[i]].spell);
-        fill(200, 190, 220);
-        textSize(11);
-        text(spell.name, x + buttonWidth / 2, y + 60);
-        textSize(15);
-    }
-    pop();
+/** Applies the class and sets up the new player's starting kit. */
+function chooseClass(name) {
+    selectedClass = name;
+    player.stats.applyClass(selectedClass);
+    inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+    statBars = new StatBars(player.stats);
+    gameplayControls.show();
 }
 
-/** Saves the class selected from the popup. */
+/** Clicks work for the intro, Game Over and floor choice, not class selection. */
 function mousePressed() {
-    // A click works like a key during the intro, and must not pick a class.
     if (!intro.done) {
         intro.handleKey();
         return;
@@ -699,26 +664,6 @@ function mousePressed() {
     if (floorChoice) {
         const index = floorChoice.optionAt(mouseX, mouseY, width, height);
         if (index >= 0) chooseAfterFloor(floorChoice.options[index].id);
-        return;
-    }
-    if (selectedClass !== null) return;
-
-    const classes = ["Fire", "Mind", "Earth"];
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-    const buttonY = (height - 190) / 2 + 105;
-    const index = Math.floor((mouseX - buttonStartX) / (buttonWidth + buttonGap));
-    if (index >= 0 && index < classes.length
-        && mouseX <= buttonStartX + index * (buttonWidth + buttonGap) + buttonWidth
-        && mouseY >= buttonY && mouseY <= buttonY + 42) {
-        selectedClass = classes[index];
-        player.stats.applyClass(selectedClass);
-        // New game: the class's spell on H and one healing potion on J.
-        inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
-        // Fresh bars, so the new maximums don't read as damage or a level-up.
-        statBars = new StatBars(player.stats);
     }
 }
 
@@ -771,7 +716,8 @@ function draw() {
         return;
     }
 
-    const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
+    const paused = selectedClass === null || gameplayControls.isOpen
+        || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null || gameOver !== null;
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (!paused && !walkingThroughGates()) {
@@ -856,6 +802,19 @@ function draw() {
     lightOrb.display();
     pop();
 
+    // The startup popup takes precedence over the gameplay HUD.
+    if (selectedClass === null) {
+        classChoice.display(inventory);
+        menu.displayBrightness();
+        return;
+    }
+
+    if (gameplayControls.isOpen) {
+        gameplayControls.display(player, inventory);
+        menu.displayBrightness();
+        return;
+    }
+
     // The HUD and menus below are drawn in screen pixels, outside the camera.
 
     // Light text so the HUD stays readable over the dark ambient lighting.
@@ -866,8 +825,7 @@ function draw() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("Q: Settings    P: Dev    E: Inventory    SPACE: Open / Use", 20, 55);
-    if (selectedClass === null) drawClassSelectionPopup();
+    text("Q: Settings    P: Dev    TAB: Inventory    SPACE: Open / Use", 20, 55);
     pop();
 
     drawDungeonLevel();
@@ -943,10 +901,10 @@ function getLights() {
 
 /**
  * Toggles one menu and closes the others, preserving their saved values.
- * @param {string} which - "q", "p", or "e".
+ * @param {string} which - "q", "p", or "tab".
  */
 function toggleGameMenu(which) {
-    const targets = { q: menu, p: developerMenu, e: inventoryMenu };
+    const targets = { q: menu, p: developerMenu, tab: inventoryMenu };
     const target = targets[which];
     const shouldOpen = !target.isOpen;
     for (const other of Object.values(targets)) {
@@ -964,6 +922,7 @@ function toggleGameMenu(which) {
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
 function keyPressed(event) {
+    if (event && event.key === "Tab") event.preventDefault();
     // Any key skips the intro to its title, then starts the game.
     if (!intro.done) {
         if (!event || !event.repeat) intro.handleKey();
@@ -976,6 +935,16 @@ function keyPressed(event) {
         if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) respawnAfterDeath();
         return false;
     }
+    if (selectedClass === null) {
+        if (!event || !event.repeat) {
+            const choice = classChoice.handleKey(event && event.code === "Space" ? " " : pressedKey);
+            if (choice) chooseClass(choice);
+        }
+        return false;
+    }
+    const controlKey = event && event.code === "Space" ? " " : pressedKey;
+    if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
+
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
         if (!event || !event.repeat) {
@@ -984,7 +953,7 @@ function keyPressed(event) {
         }
         return false;
     }
-    if (["q", "p", "e"].includes(pressedKey)) {
+    if (["q", "p", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
     }
@@ -1026,7 +995,7 @@ function keyPressed(event) {
                 return false;
             }
             if (!item) {
-                showMessage(pressedKey.toUpperCase() + ": No item assigned (press E)", 100);
+                showMessage(pressedKey.toUpperCase() + ": No item assigned (press TAB)", 100);
                 return false;
             }
             const result = useItem(item.id, {
