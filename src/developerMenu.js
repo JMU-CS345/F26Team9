@@ -41,9 +41,9 @@ export class DeveloperMenu {
             { label: "Mana (A: use 10)", color: [65, 110, 230],
                 value: () => Math.floor(stats.mana) + "/" + stats.maxMana,
                 change: dir => dir < 0 ? stats.spendMana(Math.min(10, stats.mana)) : stats.restoreMana(10) },
-            { label: "XP (D: +25)", color: [225, 185, 60],
+            { label: "Level (A/D: -5/+5)", color: [225, 185, 60],
                 value: () => "Lv " + stats.level,
-                change: dir => { if (dir > 0) stats.gainExperience(25); } }
+                change: dir => stats.changeLevel(dir * 5) }
         ] : [];
 
         this.loadSettings();

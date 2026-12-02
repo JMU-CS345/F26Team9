@@ -71,14 +71,42 @@ export class TownCollider {
      * @param {number} cols - Cells per row.
      * @param {number} rows - Number of rows.
      * @param {number} cellSize - Size of one cell in world pixels.
+     * @param {number} tileSize - Size of one tile in the floor grid, in world pixels.
+     * @param {number} roomNeeded - Size of the clear square a tile's center needs to count as floor.
      */
-    constructor(cells, cols, rows, cellSize) {
+    constructor(cells, cols, rows, cellSize, tileSize = 10, roomNeeded = 20) {
         this.cells = cells;
         this.cols = cols;
         this.rows = rows;
         this.cellSize = cellSize;
         // Kept for WallCollider compatibility; the town has no vault gates.
         this.gates = [];
+
+        // Like WallCollider's tileSize and world: a grid of floor tiles the light orb
+        // pathfinds over. Tiles are small so it fits through gaps between buildings,
+        // but a tile only counts as floor if a roomNeeded square around its center is
+        // clear, so the orb can sit at any floor tile's center without touching anything.
+        this.tileSize = tileSize;
+        const tileCols = Math.ceil(cols * cellSize / tileSize);
+        const tileRows = Math.ceil(rows * cellSize / tileSize);
+        const floor = new Uint8Array(tileCols * tileRows);
+        for (let row = 0; row < tileRows; row++) {
+            for (let col = 0; col < tileCols; col++) {
+                const box = {
+                    x: (col + 0.5) * tileSize - roomNeeded / 2,
+                    y: (row + 0.5) * tileSize - roomNeeded / 2,
+                    w: roomNeeded,
+                    h: roomNeeded
+                };
+                floor[row * tileCols + col] = this.hits(box).length === 0 ? 1 : 0;
+            }
+        }
+        this.world = {
+            cols: tileCols,
+            rows: tileRows,
+            isFloor: (col, row) => col >= 0 && row >= 0 && col < tileCols && row < tileRows
+                && floor[row * tileCols + col] === 1
+        };
     }
 
     /** Ignored: the town has no gates. Present so code written for WallCollider still works. */

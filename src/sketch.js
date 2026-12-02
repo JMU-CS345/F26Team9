@@ -221,6 +221,7 @@ function createWorld() {
     world = generateWorld(WORLD_COLS, WORLD_ROWS, random,
         { maxRooms: 14, vaults: chestCount >= 3 ? 2 : 1 });
     worldRenderer.build(world, 0, 0);
+    lighting.setWorld(world, TILE_SIZE);
     walls = new WallCollider(world, TILE_SIZE);
     if (spellCaster) spellCaster.walls = walls;
     enemies = spawnEnemies(world, TILE_SIZE, enemySprites);
@@ -260,6 +261,8 @@ function createWorld() {
         player.y = (row + 0.5) * TILE_SIZE - player.size / 2;
         player.stop();
     }
+    // The orb would otherwise fly in from where the player stood on the old level.
+    if (lightOrb) lightOrb.snapTo(player, walls);
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
@@ -274,6 +277,8 @@ function enterTown() {
     world = town;
     walls = town.collider;
     lighting.ambient = TOWN_AMBIENT;
+    // The town has no floor/wall tiles, so lights are not blocked there.
+    lighting.occlusion = null;
     enemies = [];
     vaults = [];
     chests = [];
@@ -298,6 +303,7 @@ function enterTown() {
     player.x = x - (player.hitbox.x + player.hitbox.w / 2);
     player.y = y - (player.hitbox.y + player.hitbox.h / 2);
     player.stop();
+    if (lightOrb) lightOrb.snapTo(player, walls);
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
@@ -803,7 +809,7 @@ function draw() {
         }
         updateInteractPrompt();
         player.updateBuffs(frameScale);
-        lightOrb.update(player, frameScale);
+        lightOrb.update(player, frameScale, walls);
         for (const torch of torches) torch.update(frameScale);
         player.stats.update(frameScale);
         statBars.update(frameScale);
@@ -829,19 +835,22 @@ function draw() {
     for (const shot of enemyProjectiles) shot.display(enemyItemSprites);
     for (const bomb of enemyBombs) bomb.display(enemyItemSprites);
     player.display();
-    // Tree tops cover the player, so they can walk under trees.
-    if (inTown) townRenderer.displayCanopy(camera, player);
-    pop();
-
-    lighting.display(getLights(), millis() / 1000, camera.scroll);
-
-    // Spells and the orb glow, so draw them after lighting where darkness cannot dim them.
-    push();
-    camera.apply();
+    // Torches, drops, and sparkles are drawn before lighting, so they fade into the
+    // dark like everything else instead of showing through walls in unlit rooms.
     for (const torch of torches) torch.display();
     for (const drop of xpDrops) drop.display();
     for (const vault of vaults) vault.displayOverlay();
     for (const chest of chests) if (!chest.rich) chest.displayOverlay();
+    // Tree tops cover the player, so they can walk under trees.
+    if (inTown) townRenderer.displayCanopy(camera, player);
+    pop();
+
+    lighting.display(getLights(), millis() / 1000, camera.scroll, camera.zoom);
+
+    // Spells and the orb are light sources, so draw them after lighting where
+    // darkness cannot dim them.
+    push();
+    camera.apply();
     spellCaster.display();
     bossCaster.display();
     lightOrb.display();

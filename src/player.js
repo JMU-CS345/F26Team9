@@ -123,6 +123,29 @@ export class PlayerStats {
     }
 
     /**
+     * Raises or lowers the level directly, never below 1, growing or shrinking max
+     * health and mana the same way levelling up does. Gaining levels refills health
+     * and mana; losing them only caps both at the new maximums. For testing.
+     * @param {number} amount - Levels to add; negative removes levels.
+     * @returns {number} How many levels actually changed (negative if lowered).
+     */
+    changeLevel(amount) {
+        const change = Math.max(1, this.level + amount) - this.level;
+        this.level += change;
+        this.maxHealth += change * PlayerStats.HEALTH_PER_LEVEL;
+        this.maxMana += change * PlayerStats.MANA_PER_LEVEL;
+        if (change > 0) {
+            this.health = this.maxHealth;
+            this.mana = this.maxMana;
+        } else {
+            this.health = Math.min(this.health, this.maxHealth);
+            this.mana = Math.min(this.mana, this.maxMana);
+        }
+        this.experience = Math.min(this.experience, this.experienceToNext - 1);
+        return change;
+    }
+
+    /**
      * Regenerates mana over time.
      * @param {number} frameScale - Elapsed time in 60 FPS frames.
      */
