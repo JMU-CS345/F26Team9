@@ -20,6 +20,9 @@ import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./chest.js";
 import { createVaults } from "./vault.js";
 import { applyGear, useItem } from "./itemEffects.js";
 import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./miniboss.js";
+import { Town } from "./town.js";
+import { TownRenderer } from "./townRenderer.js";
+import { FloorChoice } from "./floorChoice.js";
 
 // Objects used throughout the game.
 let player;
@@ -72,6 +75,20 @@ let gateTimer = 0;
 // Counts down while the next level fades in.
 let arriveTimer = 0;
 let gateMessage = "";
+// Big line on the banner while the screen fades out between areas.
+let gateTitle = "";
+// Where the fade-out leads: "continue" (next dungeon level) or "town".
+let gateDestination = FloorChoice.CONTINUE;
+// The "continue or return to town?" panel, shown once a floor's miniboss falls. Null when closed.
+let floorChoice = null;
+
+// The town hub: its layout, its art, and the files they load from.
+let town;
+let townRenderer;
+let townAssets;
+// True while the player is in the town, false while they are in the dungeon.
+// The game starts in the dungeon; the town is reached after clearing a floor.
+let inTown = false;
 const itemToasts = new ItemToasts();
 
 
@@ -90,6 +107,10 @@ const CAMERA_ZOOM = 3;
 
 // Shown behind the world where there are no tiles.
 const VOID_COLOR = [16, 14, 18];
+
+// Color where no light reaches. The town is an evening village; the dungeon is nearly dark.
+const TOWN_AMBIENT = [0.8, 0.74, 0.66];
+const DUNGEON_AMBIENT = [0.12, 0.09, 0.07];
 
 const PLAYER_DIRECTIONS = [
     "south", "southeast", "east", "northeast",
@@ -112,6 +133,12 @@ function preload() {
         wall: loadImage("src/assets/tiles/wall_tiles_final.png")
     };
     loadItemIcons(ITEM_CATALOG);
+    townAssets = {
+        ground: loadImage("src/assets/town/town.png"),
+        canopy: loadImage("src/assets/town/town_canopy.png"),
+        collision: loadImage("src/assets/town/town_collision.png"),
+        data: loadJSON("src/assets/town/town.json")
+    };
 }
 
 /**
@@ -148,13 +175,16 @@ function setup() {
     camera = new Camera(CAMERA_ZOOM);
     camera.setView(width, height);
     worldRenderer = new WorldRenderer(tileSheets.floor, tileSheets.wall, TILE_SIZE);
+    // Lighting is set up before the first area, because each area picks its own darkness.
+    lighting = new LightingRenderer(width, height);
+    town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
+    townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
     createWorld();
     lightOrb = new LightOrb(player.x, player.y);
     menu = new Menu();
     inventory = new Inventory();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera);
     inventoryMenu = new InventoryMenu(inventory, menu);
-    lighting = new LightingRenderer(width, height);
     spellCaster = new SpellCaster({
         fireball: new SpriteSheet(spellImages.fireball, 4, 10),
         iceball: new SpriteSheet(spellImages.iceball, 4, 10),
@@ -172,6 +202,8 @@ function setup() {
  * and points the camera at them.
  */
 function createWorld() {
+    inTown = false;
+    lighting.ambient = DUNGEON_AMBIENT;
     // A new seed every time, so each run gets a different layout.
     const random = createRandom(Date.now());
     // 2-3 chests per level. One is locked in a vault; with three, two are.
@@ -223,6 +255,51 @@ function createWorld() {
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
 }
 
+/**
+ * Moves the player to the town's spawn point. The town has no enemies, chests,
+ * vaults, or boss; its lanterns stand in for the dungeon's torches.
+ */
+function enterTown() {
+    inTown = true;
+    world = town;
+    walls = town.collider;
+    lighting.ambient = TOWN_AMBIENT;
+    enemies = [];
+    vaults = [];
+    chests = [];
+    enemyProjectiles = [];
+    enemyBombs = [];
+    xpDrops = [];
+    boss = null;
+    bossRoom = null;
+    torches = town.lanterns;
+    // Spells still flying in the dungeon must not carry over.
+    if (spellCaster) {
+        spellCaster.effects = [];
+        spellCaster.walls = walls;
+    }
+    if (bossCaster) {
+        bossCaster.effects = [];
+        bossCaster.walls = walls;
+    }
+
+    // The spawn point is where the player's feet go.
+    const [x, y] = town.spawn;
+    player.x = x - (player.hitbox.x + player.hitbox.w / 2);
+    player.y = y - (player.hitbox.y + player.hitbox.h / 2);
+    player.stop();
+
+    camera.setBounds(worldWidth(), worldHeight());
+    camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+}
+
+/** Takes the stairs down from town to the current dungeon level. */
+function enterDungeon() {
+    createWorld();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Dungeon level " + dungeonLevel, 180);
+}
+
 /** @returns {number} World width in world pixels. */
 function worldWidth() {
     return world.cols * TILE_SIZE;
@@ -259,8 +336,8 @@ const GATE_FADE_FRAMES = 60;
 const ARRIVE_FRAMES = 45;
 
 /**
- * Rewards the player for a miniboss, announces that the dungeon gates are open,
- * and starts the walk through to the next level.
+ * Rewards the player for a miniboss, which clears the floor, and asks whether
+ * to go deeper or back to town.
  * @param {Miniboss} dead - The defeated boss.
  */
 function defeatBoss(dead) {
@@ -270,7 +347,19 @@ function defeatBoss(dead) {
     inventory.addGold(reward.gold);
     bossesDefeated++;
     gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
-    gateTimer = GATE_FRAMES;
+    floorChoice = new FloorChoice(dungeonLevel, gateMessage);
+}
+
+/**
+ * Closes the floor-cleared panel and starts the fade out to the chosen place.
+ * @param {string} destination - FloorChoice.CONTINUE or FloorChoice.TOWN.
+ */
+function chooseAfterFloor(destination) {
+    floorChoice = null;
+    gateDestination = destination;
+    gateTitle = destination === FloorChoice.TOWN ? "Heading back to town..." : "The dungeon gates open!";
+    // A short beat with the banner, then the fade to black.
+    gateTimer = GATE_FADE_FRAMES + 30;
 }
 
 /**
@@ -281,7 +370,10 @@ function updateGates(frameScale) {
     arriveTimer = Math.max(0, arriveTimer - frameScale);
     if (gateTimer <= 0) return;
     gateTimer = Math.max(0, gateTimer - frameScale);
-    if (gateTimer === 0) goToNextLevel();
+    if (gateTimer === 0) {
+        if (gateDestination === FloorChoice.TOWN) returnToTown();
+        else goToNextLevel();
+    }
 }
 
 /** @returns {boolean} True while the screen fades out, when the player can't act. */
@@ -299,6 +391,19 @@ function goToNextLevel() {
     showMessage("Dungeon level " + dungeonLevel, 180);
 }
 
+/**
+ * Brings the player back to town after a cleared floor, healed. The dungeon
+ * entrance then leads to the next level down.
+ */
+function returnToTown() {
+    dungeonLevel++;
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
+    enterTown();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Back in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+}
+
 /** @returns {Chest|null} The closest unopened chest within reach of the player. */
 function nearbyChest() {
     return chests.find(chest => !chest.opened && chest.isNear(player)) || null;
@@ -309,6 +414,11 @@ function nearbyChest() {
  * @returns {boolean} True if something was used.
  */
 function interact() {
+    if (inTown) {
+        if (!town.atEntrance(player)) return false;
+        enterDungeon();
+        return true;
+    }
     const chest = nearbyChest();
     if (chest) {
         const reward = chest.open(inventory);
@@ -333,6 +443,10 @@ function interact() {
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
 function updateInteractPrompt() {
+    if (inTown) {
+        interactPrompt = town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
+        return;
+    }
     interactPrompt = nearbyChest() ? "SPACE: Open chest" : null;
     for (const vault of vaults) {
         if (interactPrompt) break;
@@ -355,7 +469,7 @@ function drawTreasureStatus() {
     const keys = vaults.filter(vault => vault.hasKey).length;
     if (keys) line += "    Vault key x" + keys;
     const opened = chests.filter(chest => chest.opened).length;
-    line += "    Chests: " + opened + " / " + chests.length;
+    if (!inTown) line += "    Chests: " + opened + " / " + chests.length;
     text(line, 38, 160);
     for (const vault of vaults) {
         if (vault.lockType === "lever" && vault.timer > 0 && !vault.solved) {
@@ -380,7 +494,7 @@ function drawDungeonLevel() {
     fill(235);
     textAlign(RIGHT, TOP);
     textSize(16);
-    text("Dungeon level " + dungeonLevel, width - 20, 20);
+    text(inTown ? "Town" : "Dungeon level " + dungeonLevel, width - 20, 20);
     pop();
 }
 
@@ -427,7 +541,7 @@ function drawGateOverlay() {
         textAlign(CENTER, CENTER);
         fill(255, 215, 120, alpha);
         textSize(26);
-        text("The dungeon gates open!", width / 2, y - 12);
+        text(gateTitle, width / 2, y - 12);
         fill(235, 235, 235, alpha);
         textSize(14);
         text(gateMessage, width / 2, y + 20);
@@ -525,6 +639,11 @@ function drawClassSelectionPopup() {
 
 /** Saves the class selected from the popup. */
 function mousePressed() {
+    if (floorChoice) {
+        const index = floorChoice.optionAt(mouseX, mouseY, width, height);
+        if (index >= 0) chooseAfterFloor(floorChoice.options[index].id);
+        return;
+    }
     if (selectedClass !== null) return;
 
     const classes = ["Fire", "Mind", "Earth"];
@@ -567,7 +686,8 @@ function updateHeldSlider() {
 
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
-    const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
+    const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
+        || floorChoice !== null;
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow the inventory (chests and the developer menu change it).
@@ -620,13 +740,16 @@ function draw() {
     // The world and player are drawn through the camera, in world pixels.
     push();
     camera.apply();
-    worldRenderer.display();
+    if (inTown) townRenderer.display(camera);
+    else worldRenderer.display();
     for (const vault of vaults) vault.display();
     for (const chest of chests) chest.display();
     for (const enemy of enemies) if (enemy.isAlive()) enemy.display(enemyItemSprites);
     for (const shot of enemyProjectiles) shot.display(enemyItemSprites);
     for (const bomb of enemyBombs) bomb.display(enemyItemSprites);
     player.display();
+    // Tree tops cover the player, so they can walk under trees.
+    if (inTown) townRenderer.displayCanopy(camera, player);
     pop();
 
     lighting.display(getLights(), millis() / 1000, camera.scroll);
@@ -692,6 +815,7 @@ function draw() {
 
 
     drawGateOverlay();
+    if (floorChoice) floorChoice.display();
 
     // Render only the currently open overlay; brightness affects them all.
     menu.display();
@@ -750,6 +874,14 @@ function toggleGameMenu(which) {
  */
 function keyPressed(event) {
     const pressedKey = key.toLowerCase();
+    // The floor-cleared panel takes every key until a choice is made.
+    if (floorChoice) {
+        if (!event || !event.repeat) {
+            const chosen = floorChoice.handleKey(pressedKey);
+            if (chosen) chooseAfterFloor(chosen);
+        }
+        return false;
+    }
     if (["q", "p", "e"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
