@@ -3,7 +3,7 @@ import { ITEM_CATALOG, Inventory } from "../src/inventory.js";
 import { InventoryMenu } from "../src/inventoryMenu.js";
 import { DeveloperMenu } from "../src/developerMenu.js";
 
-/** Jasmine unit tests for E-key inventory and developer item counts. */
+/** Jasmine unit tests for TAB-key inventory and developer item counts. */
 describe("Inventory item counts and hotkeys", function () {
     function storage() {
         const saved = {};
@@ -153,7 +153,7 @@ describe("Inventory item counts and hotkeys", function () {
     });
 });
 
-describe("E menu WASD and Space assignment flow", function () {
+describe("TAB menu WASD and Space assignment flow", function () {
     function fixture() {
         const data = {};
         const storage = { getItem: key => data[key] || null,
@@ -236,7 +236,7 @@ describe("E menu WASD and Space assignment flow", function () {
         expect(menu.selectedItemId).toBe(null);
     });
 
-    it("discards the pending choice when E closes", function () {
+    it("discards the pending choice when TAB closes", function () {
         const { menu } = fixture();
         menu.handleSpace();
         menu.toggle();
@@ -244,7 +244,7 @@ describe("E menu WASD and Space assignment flow", function () {
         expect(menu.selectedItemId).toBe(null);
     });
 
-    it("ignores navigation when the E menu is closed", function () {
+    it("ignores navigation when the TAB menu is closed", function () {
         const { menu } = fixture();
         menu.toggle();
         menu.handleInput("d");

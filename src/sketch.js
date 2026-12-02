@@ -24,6 +24,7 @@ import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward }
 import { Town } from "./town.js";
 import { TownRenderer } from "./townRenderer.js";
 import { FloorChoice } from "./floorChoice.js";
+import { pixelBox } from "./pixelUI.js";
 
 // Objects used throughout the game.
 let player;
@@ -570,10 +571,7 @@ function drawHotbar() {
         const key = inventory.keys[i];
         const item = inventory.getAssigned(key);
         const x = startX + i * (slotWidth + gap);
-        fill(48, 50, 70, 220);
-        stroke(170);
-        strokeWeight(1);
-        rect(x, y, slotWidth, 56, 5);
+        pixelBox(x, y, slotWidth, 56, false, 4);
         fill(255);
         noStroke();
         textAlign(CENTER, CENTER);
@@ -583,14 +581,10 @@ function drawHotbar() {
             drawItemIcon(item, x + 19, y + 12, 32);
             fill(255);
             textSize(10);
-            // Potions and bombs run out, so show how many are left.
-            if (item.type === "potion" || item.type === "tool") {
-                textAlign(RIGHT, CENTER);
-                text("x" + inventory.getQuantity(item.id), x + slotWidth - 5, y + 29);
-                textAlign(CENTER, CENTER);
-            }
-            textSize(10);
-            text(item.shortName, x + slotWidth / 2, y + 49);
+            // Consumable quantities sit beside the item name.
+            const quantity = item.type === "potion" || item.type === "tool"
+                ? " x" + inventory.getQuantity(item.id) : "";
+            text(item.shortName + quantity, x + slotWidth / 2, y + 49);
         } else {
             fill(155);
             textSize(15);
@@ -819,7 +813,7 @@ function draw() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("Q: Settings    P: Dev    E: Inventory    SPACE: Open / Use", 20, 55);
+    text("Q: Settings    P: Dev    TAB: Inventory    SPACE: Open / Use", 20, 55);
     if (selectedClass === null) drawClassSelectionPopup();
     pop();
 
@@ -895,10 +889,10 @@ function getLights() {
 
 /**
  * Toggles one menu and closes the others, preserving their saved values.
- * @param {string} which - "q", "p", or "e".
+ * @param {string} which - "q", "p", or "tab".
  */
 function toggleGameMenu(which) {
-    const targets = { q: menu, p: developerMenu, e: inventoryMenu };
+    const targets = { q: menu, p: developerMenu, tab: inventoryMenu };
     const target = targets[which];
     const shouldOpen = !target.isOpen;
     for (const other of Object.values(targets)) {
@@ -916,6 +910,7 @@ function toggleGameMenu(which) {
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
 function keyPressed(event) {
+    if (event && event.key === "Tab") event.preventDefault();
     // Any key skips the intro to its title, then starts the game.
     if (!intro.done) {
         if (!event || !event.repeat) intro.handleKey();
@@ -931,7 +926,7 @@ function keyPressed(event) {
         }
         return false;
     }
-    if (["q", "p", "e"].includes(pressedKey)) {
+    if (["q", "p", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
     }
@@ -973,7 +968,7 @@ function keyPressed(event) {
                 return false;
             }
             if (!item) {
-                showMessage(pressedKey.toUpperCase() + ": No item assigned (press E)", 100);
+                showMessage(pressedKey.toUpperCase() + ": No item assigned (press TAB)", 100);
                 return false;
             }
             const result = useItem(item.id, {
