@@ -1,3 +1,4 @@
+import { UI, pixelPanel, pixelSlider, fitMenu } from "./pixelUI.js";
 import { ITEM_CATALOG } from "./inventory.js";
 import { drawItemIcon } from "./itemIcons.js";
 
@@ -162,13 +163,7 @@ export class DeveloperMenu {
         const sliderWidth = 150;
         const fraction = (setting.value - setting.min) / (setting.max - setting.min);
 
-        noStroke();
-        fill(80, 80, 100);
-        rect(x, y - 7, sliderWidth, 14, 5);
-        fill(100, 150, 255);
-        rect(x, y - 7, sliderWidth * fraction, 14, 5);
-        fill(255);
-        circle(x + sliderWidth * fraction, y, 17);
+        pixelSlider(x, y, sliderWidth, fraction);
 
         let valueText = setting.value.toFixed(2);
         if (setting.key === "friction") valueText = Math.round(setting.value * 100) + "%";
@@ -197,10 +192,8 @@ export class DeveloperMenu {
         noStroke();
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
-        fill(50, 50, 70);
-        stroke(255);
-        strokeWeight(2);
-        rect(width / 2 - 290, height / 2 - 255, 580, 510, 10);
+        fitMenu(580, 510);
+        pixelPanel(width / 2 - 290, height / 2 - 255, 580, 510);
 
         noStroke();
         fill(255);
@@ -215,10 +208,10 @@ export class DeveloperMenu {
             if (index >= rows) break;
             const y = height / 2 - 145 + visible * 57;
             if (index === this.selectedSetting) {
-                fill(70, 80, 110);
-                stroke(100, 150, 255);
+                fill(UI.selected);
+                stroke(UI.edge);
                 strokeWeight(2);
-                rect(width / 2 - 265, y - 25, 530, 50, 5);
+                rect(width / 2 - 265, y - 25, 530, 50);
             }
             noStroke();
             fill(255);
@@ -251,7 +244,7 @@ export class DeveloperMenu {
         }
 
         noStroke();
-        fill(210);
+        fill(UI.muted);
         textAlign(CENTER, CENTER);
         textSize(13);
         text("Row " + (this.selectedSetting + 1) + "/" + rows +
