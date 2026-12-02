@@ -1,3 +1,5 @@
+import { UI, pixelPanel, pixelBox } from "./pixelUI.js";
+
 /**
  * The choice shown when a dungeon floor is cleared: keep going down, or head
  * back to town. W/S or the arrow keys pick an option, Space or Enter confirms.
@@ -96,36 +98,30 @@ export class FloorChoice {
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
 
-        fill(38, 34, 48);
-        stroke(190, 160, 110);
-        strokeWeight(2);
-        rect(panel.x, panel.y, panel.w, panel.h, 10);
+        pixelPanel(panel.x, panel.y, panel.w, panel.h);
 
         noStroke();
         textAlign(CENTER, CENTER);
-        fill(255, 215, 120);
+        fill(UI.edge);
         textSize(22);
         text("Floor " + this.level + " cleared!", width / 2, panel.y + 32);
-        fill(225);
+        fill(UI.muted);
         textSize(13);
         text(this.summary, width / 2, panel.y + 60);
 
         this.options.forEach((option, i) => {
             const b = buttons[i];
             const active = i === this.selected;
-            fill(active ? 96 : 66, active ? 84 : 60, active ? 116 : 80);
-            stroke(active ? color(255, 215, 120) : color(150));
-            strokeWeight(active ? 2 : 1);
-            rect(b.x, b.y, b.w, b.h, 6);
+            pixelBox(b.x, b.y, b.w, b.h, active, 4);
             noStroke();
             fill(active ? 255 : 210);
             textSize(15);
             text(option.label, width / 2, b.y + b.h / 2);
         });
 
-        fill(170);
+        fill(UI.muted);
         textSize(11);
-        text("W / S to choose    SPACE to confirm", width / 2, panel.y + panel.h - 14);
+        text("W / S to choose    SPACE to confirm", width / 2, panel.y + panel.h - 16);
         pop();
     }
 }

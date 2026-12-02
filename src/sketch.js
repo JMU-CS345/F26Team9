@@ -24,6 +24,7 @@ import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward }
 import { Town } from "./town.js";
 import { TownRenderer } from "./townRenderer.js";
 import { FloorChoice } from "./floorChoice.js";
+import { ClassChoice } from "./classChoice.js";
 import { pixelBox } from "./pixelUI.js";
 
 // Objects used throughout the game.
@@ -59,6 +60,7 @@ let hotkeyMessageFrames = 0;
 let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
+const classChoice = new ClassChoice();
 // Opening sequence shown before the class popup.
 let intro;
 let introImages;
@@ -594,56 +596,16 @@ function drawHotbar() {
     pop();
 }
 
-/** Draws a popup for choosing the player's class. */
-function drawClassSelectionPopup() {
-    const classes = ["Fire", "Mind", "Earth"];
-    const popupWidth = 340;
-    const popupHeight = 190;
-    const popupX = (width - popupWidth) / 2;
-    const popupY = (height - popupHeight) / 2;
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-
-    push();
-    noStroke();
-    fill(0, 0, 0, 175);
-    rect(0, 0, width, height);
-    fill(38, 34, 48);
-    stroke(190, 160, 110);
-    strokeWeight(2);
-    rect(popupX, popupY, popupWidth, popupHeight, 10);
-    noStroke();
-    fill(255);
-    textAlign(CENTER, CENTER);
-    textSize(22);
-    text("Choose Your Class", width / 2, popupY + 45);
-
-    textSize(15);
-    for (let i = 0; i < classes.length; i++) {
-        const x = buttonStartX + i * (buttonWidth + buttonGap);
-        const y = popupY + 105;
-        fill(78, 70, 92);
-        stroke(210);
-        strokeWeight(1);
-        rect(x, y, buttonWidth, 42, 5);
-        noStroke();
-        fill(255);
-        text(classes[i], x + buttonWidth / 2, y + 21);
-        // The spell this class starts with.
-        const spell = inventory.getItem(PlayerStats.CLASSES[classes[i]].spell);
-        fill(200, 190, 220);
-        textSize(11);
-        text(spell.name, x + buttonWidth / 2, y + 60);
-        textSize(15);
-    }
-    pop();
+/** Applies the class and sets up the new player's starting kit. */
+function chooseClass(name) {
+    selectedClass = name;
+    player.stats.applyClass(selectedClass);
+    inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+    statBars = new StatBars(player.stats);
 }
 
-/** Saves the class selected from the popup. */
+/** Clicks still work for the intro and floor choice, not class selection. */
 function mousePressed() {
-    // A click works like a key during the intro, and must not pick a class.
     if (!intro.done) {
         intro.handleKey();
         return;
@@ -651,26 +613,6 @@ function mousePressed() {
     if (floorChoice) {
         const index = floorChoice.optionAt(mouseX, mouseY, width, height);
         if (index >= 0) chooseAfterFloor(floorChoice.options[index].id);
-        return;
-    }
-    if (selectedClass !== null) return;
-
-    const classes = ["Fire", "Mind", "Earth"];
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-    const buttonY = (height - 190) / 2 + 105;
-    const index = Math.floor((mouseX - buttonStartX) / (buttonWidth + buttonGap));
-    if (index >= 0 && index < classes.length
-        && mouseX <= buttonStartX + index * (buttonWidth + buttonGap) + buttonWidth
-        && mouseY >= buttonY && mouseY <= buttonY + 42) {
-        selectedClass = classes[index];
-        player.stats.applyClass(selectedClass);
-        // New game: the class's spell on H and one healing potion on J.
-        inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
-        // Fresh bars, so the new maximums don't read as damage or a level-up.
-        statBars = new StatBars(player.stats);
     }
 }
 
@@ -803,6 +745,13 @@ function draw() {
     lightOrb.display();
     pop();
 
+    // The startup popup takes precedence over the gameplay HUD.
+    if (selectedClass === null) {
+        classChoice.display(inventory);
+        menu.displayBrightness();
+        return;
+    }
+
     // The HUD and menus below are drawn in screen pixels, outside the camera.
 
     // Light text so the HUD stays readable over the dark ambient lighting.
@@ -814,7 +763,6 @@ function draw() {
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
     text("Q: Settings    P: Dev    TAB: Inventory    SPACE: Open / Use", 20, 55);
-    if (selectedClass === null) drawClassSelectionPopup();
     pop();
 
     drawDungeonLevel();
@@ -918,6 +866,13 @@ function keyPressed(event) {
     }
 
     const pressedKey = key.toLowerCase();
+    if (selectedClass === null) {
+        if (!event || !event.repeat) {
+            const choice = classChoice.handleKey(event && event.code === "Space" ? " " : pressedKey);
+            if (choice) chooseClass(choice);
+        }
+        return false;
+    }
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
         if (!event || !event.repeat) {
