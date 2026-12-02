@@ -1,4 +1,4 @@
-import { MAX_LIGHTS, LIGHTING_VERT, LIGHTING_FRAG } from "./shaders/lighting.js";
+import { MAX_LIGHTS, LIGHTING_VERT, LIGHTING_FRAG, COMPOSITE_FRAG } from "./shaders/lighting.js";
 
 /**
  * Draws dynamic lighting and floating particles over the game world with a GLSL shader.
@@ -11,16 +11,73 @@ export class LightingRenderer {
      * @param {number} h - Height of the canvas in pixels.
      * @param {number[]} ambient - Color where no light reaches, [r, g, b] from 0 to 1.
      * @param {number[]} lightTint - Color every light is multiplied by; warm by default.
+     * @param {number} resolution - Layer pixels per canvas pixel. Shadows walk
+     *   through tiles for every pixel, so a lower resolution keeps them fast; the
+     *   layer is upscaled smoothly, which also softens shadow edges.
      */
-    constructor(w, h, ambient = [0.12, 0.09, 0.07], lightTint = [1.0, 0.82, 0.6]) {
+    constructor(w, h, ambient = [0.12, 0.09, 0.07], lightTint = [1.0, 0.82, 0.6],
+        resolution = 0.5) {
         this.ambient = ambient;
         this.lightTint = lightTint;
         this.layer = createGraphics(w, h, WEBGL);
-
-        // Lighting is smooth, so full retina resolution is not worth the cost.
-        this.layer.pixelDensity(1);
+        this.layer.pixelDensity(resolution);
         this.layer.noStroke();
-        this.shader = this.layer.createShader(LIGHTING_VERT, LIGHTING_FRAG);
+        this.lightShader = this.layer.createShader(LIGHTING_VERT, LIGHTING_FRAG);
+        this.compositeShader = this.layer.createShader(LIGHTING_VERT, COMPOSITE_FRAG);
+
+        // Light totals, computed once per frame and read by both composite passes.
+        // Float, so totals above 1 (overlapping lights) and smooth falloffs keep
+        // their full range and precision. It follows the layer's size and density.
+        this.lightMap = this.layer.createFramebuffer({
+            format: HALF_FLOAT,
+            textureFiltering: NEAREST,
+            depth: false,
+            antialias: false
+        });
+
+        // Set by setWorld(); until then lights are not blocked.
+        this.occlusion = null;
+        this.blocked = null;
+        this.gridSize = [1, 1];
+        this.tileSize = 1;
+    }
+
+    /**
+     * Gives the shader a map of which tiles let light through: one pixel per tile,
+     * black for floor and white for everything else. Light only travels across
+     * floor, so walls, and the empty space behind them, cast shadows. Wall pieces
+     * always sit on the edge of their tile that faces the floor, so tile edges are
+     * exactly where walls meet the floor. Call once per world.
+     * @param {World} world - World to light.
+     * @param {number} tileSize - Size of one tile in world pixels.
+     */
+    setWorld(world, tileSize) {
+        const blocked = LightingRenderer.blockedTiles(world);
+        const image = createImage(world.cols, world.rows);
+        image.loadPixels();
+        blocked.forEach((isBlocked, i) => {
+            const value = isBlocked ? 255 : 0;
+            image.pixels.set([value, value, value, 255], i * 4);
+        });
+        image.updatePixels();
+
+        this.occlusion = image;
+        this.blocked = blocked;
+        this.gridSize = [world.cols, world.rows];
+        this.tileSize = tileSize;
+    }
+
+    /**
+     * Which tiles block light, row by row: every tile that is not floor.
+     * @param {World} world - World to check.
+     * @returns {boolean[]} One entry per tile, true where light cannot pass.
+     */
+    static blockedTiles(world) {
+        const blocked = [];
+        for (let row = 0; row < world.rows; row++) {
+            for (let col = 0; col < world.cols; col++) blocked.push(!world.isFloor(col, row));
+        }
+        return blocked;
     }
 
     /**
@@ -38,22 +95,46 @@ export class LightingRenderer {
      * @param {Object[]} lights - Lights as {x, y, radius, color: [r, g, b]} (0 to 1).
      * @param {number} time - Time in seconds, used to animate particles.
      * @param {number[]} scroll - Camera offset in screen pixels, so particles move with the world.
+     * @param {number} zoom - Camera zoom, used to find lights and walls in the world.
      */
-    display(lights, time, scroll = [0, 0]) {
-        const packed = LightingRenderer.packLights(lights);
+    display(lights, time, scroll = [0, 0], zoom = 1) {
+        const placed = this.occlusion ? this.placeLights(lights, scroll, zoom) : lights;
+        const packed = LightingRenderer.packLights(placed);
+        const resolution = [this.layer.width, this.layer.height];
 
-        this.layer.shader(this.shader);
-        this.shader.setUniform("uResolution", [this.layer.width, this.layer.height]);
-        this.shader.setUniform("uTime", time);
-        this.shader.setUniform("uScroll", scroll);
-        this.shader.setUniform("uAmbient", this.ambient);
-        this.shader.setUniform("uLightTint", this.lightTint);
-        this.shader.setUniform("uLightCount", packed.count);
-        this.shader.setUniform("uLights", packed.positions);
-        this.shader.setUniform("uLightColors", packed.colors);
+        // The expensive part, once per frame: every light, with shadows.
+        const light = this.lightShader;
+        this.lightMap.begin();
+        this.layer.clear();
+        this.layer.shader(light);
+        light.setUniform("uResolution", resolution);
+        light.setUniform("uScroll", scroll);
+        light.setUniform("uLightTint", this.lightTint);
+        light.setUniform("uLightCount", packed.count);
+        light.setUniform("uLights", packed.positions);
+        light.setUniform("uLightColors", packed.colors);
+        light.setUniform("uLightShadows", packed.shadows);
+        light.setUniform("uZoom", zoom);
+        light.setUniform("uGridSize", this.gridSize);
+        light.setUniform("uTileSize", this.tileSize);
+        light.setUniform("uHasOcclusion", this.occlusion ? 1 : 0);
+        if (this.occlusion) light.setUniform("uOcclusion", this.occlusion);
+        this.layer.rect(0, 0, this.layer.width, this.layer.height);
+        this.lightMap.end();
+
+        const composite = this.compositeShader;
+        this.layer.shader(composite);
+        composite.setUniform("uResolution", resolution);
+        composite.setUniform("uTime", time);
+        composite.setUniform("uScroll", scroll);
+        composite.setUniform("uAmbient", this.ambient);
+        composite.setUniform("uLightMap", this.lightMap);
 
         push();
         imageMode(CORNER);
+        // The layer is lower resolution than the canvas; upscale it smoothly even
+        // though the pixel art elsewhere is drawn without smoothing.
+        drawingContext.imageSmoothingEnabled = true;
 
         // Pass 0: multiply by the light map to darken unlit areas.
         this.renderPass(0);
@@ -70,19 +151,108 @@ export class LightingRenderer {
     }
 
     /**
-     * Runs the shader over the whole layer for one pass.
+     * Runs the composite shader over the whole layer for one pass.
      * @param {number} pass - 0 for the light map, 1 for particles and glow.
      */
     renderPass(pass) {
-        this.shader.setUniform("uPass", pass);
+        this.compositeShader.setUniform("uPass", pass);
         this.layer.rect(0, 0, this.layer.width, this.layer.height);
     }
 
     /**
+     * Prepares screen-space lights for the shadow pass. A light inside a wall tile
+     * moves onto the floor beside it, so it shines into its own room and not the
+     * one behind the wall. A light with no wall tile anywhere in its radius is
+     * marked shadows: false, so the shader skips tracing its shadows.
+     * @param {Object[]} lights - Lights as {x, y, radius, color} in screen pixels.
+     * @param {number[]} scroll - Camera offset in screen pixels.
+     * @param {number} zoom - Screen pixels per world pixel.
+     * @returns {Object[]} New light objects, in screen pixels, with a shadows flag.
+     */
+    placeLights(lights, scroll, zoom) {
+        const [cols, rows] = this.gridSize;
+        const isBlocked = (col, row) => col < 0 || row < 0 || col >= cols || row >= rows
+            || this.blocked[row * cols + col];
+        return lights.map(light => {
+            const worldX = (light.x + scroll[0]) / zoom;
+            const worldY = (light.y + scroll[1]) / zoom;
+            const [x, y] = LightingRenderer.onFloor(worldX, worldY, this.tileSize, isBlocked);
+            const shadows = LightingRenderer.wallWithin(x, y, light.radius / zoom,
+                this.tileSize, isBlocked);
+            return { ...light, x: x * zoom - scroll[0], y: y * zoom - scroll[1], shadows };
+        });
+    }
+
+    /**
+     * Where a light should shine from: the point itself on floor, or, inside a wall
+     * tile, the nearest point just inside a floor tile beside it (sides first, then
+     * corners). A light deep in solid rock with no floor beside it stays put.
+     * @param {number} x - World x-coordinate.
+     * @param {number} y - World y-coordinate.
+     * @param {number} tileSize - Size of one tile in world pixels.
+     * @param {function(number, number): boolean} isBlocked - True for tiles light cannot cross.
+     * @returns {number[]} [x, y] in world pixels.
+     */
+    static onFloor(x, y, tileSize, isBlocked) {
+        const col = Math.floor(x / tileSize);
+        const row = Math.floor(y / tileSize);
+        if (!isBlocked(col, row)) return [x, y];
+
+        const nudge = 0.5;
+        const left = x - col * tileSize;
+        const top = y - row * tileSize;
+        const options = [
+            { open: !isBlocked(col, row + 1), d: tileSize - top, to: [x, (row + 1) * tileSize + nudge] },
+            { open: !isBlocked(col, row - 1), d: top, to: [x, row * tileSize - nudge] },
+            { open: !isBlocked(col + 1, row), d: tileSize - left, to: [(col + 1) * tileSize + nudge, y] },
+            { open: !isBlocked(col - 1, row), d: left, to: [col * tileSize - nudge, y] }
+        ].filter(option => option.open);
+        if (options.length === 0) {
+            // Outer corners of a room touch floor only diagonally.
+            for (const [dc, dr] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+                if (isBlocked(col + dc, row + dr)) continue;
+                const cornerX = (col + Math.max(dc, 0)) * tileSize;
+                const cornerY = (row + Math.max(dr, 0)) * tileSize;
+                options.push({ d: Math.hypot(x - cornerX, y - cornerY),
+                    to: [cornerX + dc * nudge, cornerY + dr * nudge] });
+            }
+        }
+        if (options.length === 0) return [x, y];
+        return options.reduce((best, option) => option.d < best.d ? option : best).to;
+    }
+
+    /**
+     * @param {number} x - Light x-coordinate in world pixels.
+     * @param {number} y - Light y-coordinate in world pixels.
+     * @param {number} radius - Light radius in world pixels.
+     * @param {number} tileSize - Size of one tile in world pixels.
+     * @param {function(number, number): boolean} isBlocked - True for tiles light cannot cross.
+     * @returns {boolean} True if any tile light cannot cross overlaps the light's circle.
+     */
+    static wallWithin(x, y, radius, tileSize, isBlocked) {
+        const firstCol = Math.floor((x - radius) / tileSize);
+        const lastCol = Math.floor((x + radius) / tileSize);
+        const firstRow = Math.floor((y - radius) / tileSize);
+        const lastRow = Math.floor((y + radius) / tileSize);
+        for (let row = firstRow; row <= lastRow; row++) {
+            for (let col = firstCol; col <= lastCol; col++) {
+                if (!isBlocked(col, row)) continue;
+                // Closest point of the tile to the light.
+                const nearX = Math.max(col * tileSize, Math.min(x, (col + 1) * tileSize));
+                const nearY = Math.max(row * tileSize, Math.min(y, (row + 1) * tileSize));
+                if (Math.hypot(x - nearX, y - nearY) < radius) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Flattens lights into the arrays the shader expects.
-     * Extra lights beyond MAX_LIGHTS are dropped.
+     * Extra lights beyond MAX_LIGHTS are dropped. A light's shadows are traced
+     * unless it has shadows: false.
      * @param {Object[]} lights - Lights as {x, y, radius, color: [r, g, b]}.
-     * @returns {{count: number, positions: number[], colors: number[]}} Uniform data.
+     * @returns {{count: number, positions: number[], colors: number[], shadows: number[]}}
+     *   Uniform data.
      */
     static packLights(lights) {
         const count = Math.min(lights.length, MAX_LIGHTS);
@@ -90,6 +260,7 @@ export class LightingRenderer {
         // Unused slots are zero-filled so the arrays always match the shader's size.
         const positions = new Array(MAX_LIGHTS * 3).fill(0);
         const colors = new Array(MAX_LIGHTS * 3).fill(0);
+        const shadows = new Array(MAX_LIGHTS).fill(0);
 
         for (let i = 0; i < count; i++) {
             const light = lights[i];
@@ -97,7 +268,8 @@ export class LightingRenderer {
             positions[i * 3 + 1] = light.y;
             positions[i * 3 + 2] = Math.max(light.radius, 1);
             colors.splice(i * 3, 3, ...light.color);
+            shadows[i] = light.shadows === false ? 0 : 1;
         }
-        return { count, positions, colors };
+        return { count, positions, colors, shadows };
     }
 }

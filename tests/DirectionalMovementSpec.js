@@ -672,6 +672,21 @@ describe("Player stats", function () {
             expect(stats.experience).toBe(10);
         });
 
+        it("changes level directly, never going below 1", function () {
+            const stats = new PlayerStats({ maxHealth: 100, maxMana: 50 });
+            stats.takeDamage(40);
+            expect(stats.changeLevel(5)).toBe(5);
+            expect(stats.level).toBe(6);
+            expect(stats.maxHealth).toBe(150);
+            expect(stats.health).toBe(150);
+            expect(stats.maxMana).toBe(100);
+            expect(stats.changeLevel(-10)).toBe(-5);
+            expect(stats.level).toBe(1);
+            expect(stats.maxHealth).toBe(100);
+            expect(stats.health).toBe(100);
+            expect(stats.maxMana).toBe(50);
+        });
+
         it("takes its starting stats from the chosen wizard class", function () {
             const stats = new PlayerStats();
             stats.applyClass("Earth");
@@ -783,7 +798,7 @@ describe("Player stats", function () {
             expect(player.stats.health).toBeGreaterThan(player.stats.maxHealth - 50);
         });
 
-        it("lets the developer menu hit the player and add experience", function () {
+        it("lets the developer menu hit the player and change level by 5", function () {
             const data = {};
             const storage = { getItem: k => data[k] || null, setItem: (k, v) => { data[k] = v; } };
             const player = new Player(0, 0);
@@ -798,8 +813,11 @@ describe("Player stats", function () {
 
             menu.handleInput("s");
             menu.handleInput("s");
-            for (let i = 0; i < 4; i++) menu.handleInput("d");
-            expect(player.stats.level).toBe(2);
+            menu.handleInput("d");
+            menu.handleInput("d");
+            expect(player.stats.level).toBe(11);
+            menu.handleInput("a");
+            expect(player.stats.level).toBe(6);
         });
     });
 });
