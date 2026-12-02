@@ -66,3 +66,29 @@ export function fitMenu(w, h) {
     scale(fit);
     translate(-width / 2, -height / 2);
 }
+
+/** Marks the focused button, without changing the slider highlights. */
+export function selectionArrow(x, y) {
+    push();
+    fill(UI.edge);
+    noStroke();
+    triangle(x - 6, y - 8, x + 6, y - 8, x, y);
+    pop();
+}
+
+/** Draws a keyboard keycap centered at the given position. */
+export function keycap(label, x, y, w = 30) {
+    push();
+    fill(UI.button);
+    stroke(UI.edge);
+    strokeWeight(1);
+    rect(x - w / 2, y - 15, w, 30);
+    noStroke();
+    fill(UI.panel);
+    rect(x - w / 2 + 1, y + 11, w - 2, 3);
+    fill(255);
+    textAlign(CENTER, CENTER);
+    textSize(14);
+    text(label, x, y - 1);
+    pop();
+}

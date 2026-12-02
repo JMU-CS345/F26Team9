@@ -249,7 +249,7 @@ export class DeveloperMenu {
         textSize(13);
         text("Row " + (this.selectedSetting + 1) + "/" + rows +
              "    W/S: Navigate    A/D: Adjust", width / 2, height / 2 + 215);
-        text("P: Close    E: Assign hotkeys", width / 2, height / 2 + 238);
+        text("P: Close    TAB: Inventory", width / 2, height / 2 + 238);
         pop();
     }
 }

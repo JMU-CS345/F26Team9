@@ -1,8 +1,9 @@
+import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu } from "./pixelUI.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
 
 /**
- * E-key inventory screen: four hotkeys across the top and four inventory slots
+ * TAB-key inventory screen: four hotkeys across the top and four inventory slots
  * per page below. WASD navigates; Space picks, cancels or assigns an item.
  */
 export class InventoryMenu {
@@ -96,10 +97,8 @@ export class InventoryMenu {
      * @param {boolean} picked - Whether item is currently held for assignment.
      */
     drawSlot(x, y, item, label, active, picked) {
-        fill(...(active ? [70, 90, 130] : [48, 52, 75]));
-        stroke(...(picked ? [130, 230, 150] : active ? [110, 175, 255] : [140, 145, 165]));
-        strokeWeight(active || picked ? 3 : 1);
-        rect(x, y, 94, 90, 6);
+        pixelBox(x, y, 94, 90, active || picked);
+        if (active) selectionArrow(x + 47, y - 5);
 
         noStroke();
         fill(230);
@@ -136,10 +135,7 @@ export class InventoryMenu {
      */
     drawDescription(item, x, y, w, h) {
         push();
-        fill(33, 35, 52);
-        stroke(95, 100, 130);
-        strokeWeight(1);
-        rect(x, y, w, h, 6);
+        pixelBox(x, y, w, h, false, 4, UI.inner);
         noStroke();
         if (!item) {
             fill(160);
@@ -180,10 +176,9 @@ export class InventoryMenu {
         fill(0, 0, 0, 160);
         rect(0, 0, width, height);
 
-        fill(43, 45, 64);
-        stroke(220);
-        strokeWeight(2);
-        rect(width / 2 - 280, height / 2 - 248, 560, 566, 10);
+        fitMenu(560, 566);
+        translate(0, -35);
+        pixelPanel(width / 2 - 280, height / 2 - 248, 560, 566);
 
         noStroke();
         fill(255);
@@ -191,7 +186,7 @@ export class InventoryMenu {
         textSize(Math.min(this.menu.getTextSize() + 7, 30));
         text("Inventory", width / 2, height / 2 - 213);
         textSize(14);
-        fill(235, 190, 60);
+        fill(UI.edge);
         textAlign(RIGHT, CENTER);
         text("Gold: " + this.inventory.gold, width / 2 + 262, height / 2 - 213);
         textAlign(CENTER, CENTER);
@@ -202,7 +197,7 @@ export class InventoryMenu {
         const hotbarY = height / 2 - 157;
         const inventoryY = height / 2 + 23;
         textSize(17);
-        text("ASSIGN TO H / J / K / L", width / 2, hotbarY - 17);
+        text("ASSIGN TO H / J / K / L", width / 2, hotbarY - 32);
 
         for (let i = 0; i < 4; i++) {
             const key = this.inventory.keys[i];
@@ -215,7 +210,7 @@ export class InventoryMenu {
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(17);
-        text("INVENTORY", width / 2, inventoryY - 24);
+        text("INVENTORY", width / 2, inventoryY - 32);
 
         const owned = this.inventory.ownedItems();
         const first = this.getPageStart();
@@ -228,7 +223,7 @@ export class InventoryMenu {
         }
 
         noStroke();
-        fill(210);
+        fill(UI.muted);
         textSize(13);
         const pages = Math.max(1, Math.ceil(owned.length / 4));
         text("Inventory page " + (Math.floor(first / 4) + 1) + " / " + pages,
@@ -245,11 +240,11 @@ export class InventoryMenu {
         text(selected ? "Selected: " + selected.shortName + " (W then A/D, Space to assign)"
                       : "Space on an item to pick it up, then on a hotkey to assign it",
              width / 2, inventoryY + 235);
-        fill(220);
+        fill(UI.muted);
         textSize(13);
-        text("W/S: Switch row    A/D: Move    SPACE: Select / Assign / Clear",
+        text("WASD: Move    SPACE: Select",
              width / 2, inventoryY + 258);
-        text("E: Close    P/Q: Other menus    H/J/K/L: Use during gameplay",
+        text("TAB: Close",
              width / 2, inventoryY + 277);
         pop();
     }
