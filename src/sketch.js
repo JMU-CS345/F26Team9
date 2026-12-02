@@ -19,6 +19,7 @@ import { WallCollider } from "./wallCollider.js";
 import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./chest.js";
 import { createVaults } from "./vault.js";
 import { applyGear, useItem } from "./itemEffects.js";
+import { Intro, loadIntroImages } from "./intro.js";
 import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./miniboss.js";
 import { Town } from "./town.js";
 import { TownRenderer } from "./townRenderer.js";
@@ -57,6 +58,9 @@ let hotkeyMessageFrames = 0;
 let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
+// Opening sequence shown before the class popup.
+let intro;
+let introImages;
 
 // Dungeon level the player is on, shown in the HUD. Starts at 1.
 let dungeonLevel = 1;
@@ -139,6 +143,7 @@ function preload() {
         collision: loadImage("src/assets/town/town_collision.png"),
         data: loadJSON("src/assets/town/town.json")
     };
+    introImages = loadIntroImages();
 }
 
 /**
@@ -195,6 +200,7 @@ function setup() {
     bossCaster.walls = walls;
     bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
+    intro = new Intro(introImages);
 }
 
 /**
@@ -639,6 +645,11 @@ function drawClassSelectionPopup() {
 
 /** Saves the class selected from the popup. */
 function mousePressed() {
+    // A click works like a key during the intro, and must not pick a class.
+    if (!intro.done) {
+        intro.handleKey();
+        return;
+    }
     if (floorChoice) {
         const index = floorChoice.optionAt(mouseX, mouseY, width, height);
         if (index >= 0) chooseAfterFloor(floorChoice.options[index].id);
@@ -684,8 +695,36 @@ function updateHeldSlider() {
     }
 }
 
+/**
+ * Draws the gold MAGEQUEST lettering from the title screen in the HUD corner.
+ * Falls back to plain text if the image has not loaded.
+ * @param {number} x - Left edge of the letters.
+ * @param {number} y - Top of the letters.
+ * @param {number} letterHeight - How tall the capital letters should be.
+ */
+function drawGameLogo(x, y, letterHeight) {
+    const logo = introImages && introImages.title;
+    if (!logo || logo.width <= 1) {
+        text("MageQuest", x, y);
+        return;
+    }
+    // title.png has a 40 px glow margin around letters about 210 px tall.
+    const scale = letterHeight / 210;
+    push();
+    smooth();
+    image(logo, x - 40 * scale, y - 40 * scale, logo.width * scale, logo.height * scale);
+    pop();
+}
+
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
+    // The opening sequence plays first; the game starts once it fades out.
+    if (!intro.done) {
+        intro.update(deltaTime);
+        intro.display();
+        return;
+    }
+
     const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null;
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
@@ -774,7 +813,7 @@ function draw() {
     noStroke();
     textAlign(LEFT, TOP);
     textSize(menu.getTextSize());
-    text("MageQuest", 20, 20);
+    drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
     text("Q: Settings    P: Dev    E: Inventory    SPACE: Open / Use", 20, 55);
     if (selectedClass === null) drawClassSelectionPopup();
@@ -873,6 +912,12 @@ function toggleGameMenu(which) {
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
 function keyPressed(event) {
+    // Any key skips the intro to its title, then starts the game.
+    if (!intro.done) {
+        if (!event || !event.repeat) intro.handleKey();
+        return false;
+    }
+
     const pressedKey = key.toLowerCase();
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
