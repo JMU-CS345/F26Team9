@@ -1,3 +1,5 @@
+import { UI, pixelPanel, pixelSlider, fitMenu } from "./pixelUI.js";
+
 /**
  * Represents the settings menu in MageQuest.
  * Handles navigation, text size, sound, brightness, and saving settings.
@@ -227,22 +229,7 @@ export class Menu {
      */
     drawSlider(x, y, value) {
         const sliderWidth = 220;
-        const sliderHeight = 14;
-
-        // Draw the slider background.
-        noStroke();
-        fill(80, 80, 100);
-        rect(x, y - sliderHeight / 2,
-             sliderWidth, sliderHeight, 5);
-
-        // Draw the filled portion.
-        fill(100, 150, 255);
-        rect(x, y - sliderHeight / 2,
-             sliderWidth * value / 100, sliderHeight, 5);
-
-        // Draw the slider handle.
-        fill(255);
-        circle(x + sliderWidth * value / 100, y, 18);
+        pixelSlider(x, y, sliderWidth, value / 100);
 
         // Display the current percentage.
         fill(255);
@@ -272,12 +259,8 @@ export class Menu {
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
 
-        // Draw the menu background.
-        fill(50, 50, 70);
-        stroke(255);
-        strokeWeight(2);
-        rect(width / 2 - 290, height / 2 - 180,
-             580, 360, 10);
+        fitMenu(580, 360);
+        pixelPanel(width / 2 - 290, height / 2 - 180, 580, 360);
 
         // Draw the title.
         noStroke();
@@ -292,11 +275,11 @@ export class Menu {
 
             // Highlight the selected setting row.
             if (i === this.selectedSetting) {
-                fill(70, 80, 110);
-                stroke(100, 150, 255);
+                fill(UI.selected);
+                stroke(UI.edge);
                 strokeWeight(2);
                 rect(width / 2 - 265, rowY - 30,
-                     530, 60, 5);
+                     530, 60);
             }
 
             // Draw the setting label.
@@ -329,20 +312,20 @@ export class Menu {
 
                     // Highlight the active text size.
                     if (j === this.textSizeIndex) {
-                        fill(100, 150, 255);
+                        fill(UI.selected);
                     } else {
-                        fill(80, 80, 100);
+                        fill(UI.button);
                     }
 
-                    stroke(150);
+                    stroke(UI.edge);
                     strokeWeight(1);
-                    rect(buttonX, buttonY, 90, 40, 5);
+                    rect(buttonX, buttonY, 90, 40);
 
                     // Draw the button label using the selected font size.
                     noStroke();
                     fill(255);
                     textAlign(CENTER, CENTER);
-                    textSize(fontSize);
+                    textSize(Math.min(fontSize, 16));
                     text(this.textSizes[j],
                          buttonX + 45, buttonY + 20);
                 }
@@ -353,7 +336,8 @@ export class Menu {
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
-        textSize(fontSize);
+        fill(UI.muted);
+        textSize(Math.min(fontSize, 15));
         text(
             "W/S: Navigate    A/D: Adjust    Q: Close",
             width / 2, height / 2 + 155

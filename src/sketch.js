@@ -167,6 +167,10 @@ function setup() {
     // Fill the browser window; windowResized() keeps it in sync.
     createCanvas(windowWidth, windowHeight);
     noSmooth();
+    // The browser may finish loading the font after p5 has started.
+    document.fonts.load('16px "Chakra Petch"').then(fonts => {
+        if (fonts.length) textFont("Chakra Petch");
+    }).catch(() => {});
 
     player = new Player(0, 0, createPlayerSprites(playerSpriteSheet));
     // Optional attack art must not hold up the initial class-selection screen.
