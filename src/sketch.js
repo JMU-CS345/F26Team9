@@ -25,6 +25,7 @@ import { Town } from "./town.js";
 import { TownRenderer } from "./townRenderer.js";
 import { FloorChoice } from "./floorChoice.js";
 import { ClassChoice } from "./classChoice.js";
+import { GameplayControls } from "./gameplayControls.js";
 import { pixelBox } from "./pixelUI.js";
 
 // Objects used throughout the game.
@@ -61,6 +62,7 @@ let heldSliderDirection = 0;
 let heldSliderFrames = 0;
 let selectedClass = null;
 const classChoice = new ClassChoice();
+const gameplayControls = new GameplayControls();
 // Opening sequence shown before the class popup.
 let intro;
 let introImages;
@@ -602,6 +604,7 @@ function chooseClass(name) {
     player.stats.applyClass(selectedClass);
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
     statBars = new StatBars(player.stats);
+    gameplayControls.show();
 }
 
 /** Clicks still work for the intro and floor choice, not class selection. */
@@ -665,7 +668,8 @@ function draw() {
         return;
     }
 
-    const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
+    const paused = selectedClass === null || gameplayControls.isOpen
+        || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null;
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (!paused && !walkingThroughGates()) {
@@ -748,6 +752,12 @@ function draw() {
     // The startup popup takes precedence over the gameplay HUD.
     if (selectedClass === null) {
         classChoice.display(inventory);
+        menu.displayBrightness();
+        return;
+    }
+
+    if (gameplayControls.isOpen) {
+        gameplayControls.display(player, inventory);
         menu.displayBrightness();
         return;
     }
@@ -873,6 +883,9 @@ function keyPressed(event) {
         }
         return false;
     }
+    const controlKey = event && event.code === "Space" ? " " : pressedKey;
+    if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
+
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
         if (!event || !event.repeat) {
