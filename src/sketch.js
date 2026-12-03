@@ -541,7 +541,9 @@ function openShop(shopId) {
             balance: () => Math.floor(player.stats.experience) },
             upgrades.offers(player.stats))
         : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
-            merchantOffers(inventory));
+            merchantOffers(inventory),
+            // A joke "microtransaction": it only opens the Venmo home page.
+            { label: "+ Buy Gold: $1 each", url: "https://venmo.com" });
 }
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */

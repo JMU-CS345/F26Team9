@@ -77,11 +77,13 @@ export class Shop {
      * @param {{name: string, balance: Function, unit: string}} currency - Currency name, a function
      *   returning how much the player has, and an optional unit for prices (defaults to the lowercase name).
      * @param {Object[]} offers - Offers as described above.
+     * @param {{label: string, url: string}} link - Optional small link in the panel's top-left corner.
      */
-    constructor(title, currency, offers) {
+    constructor(title, currency, offers, link = null) {
         this.title = title;
         this.currency = currency;
         this.offers = offers;
+        this.link = link;
         this.selected = 0;
         this.message = "";
     }
@@ -124,7 +126,7 @@ export class Shop {
 
     /**
      * Where the panel and its rows sit on a screen of the given size.
-     * @returns {{panel: Object, rows: Object[]}} Rectangles as {x, y, w, h}.
+     * @returns {{panel: Object, rows: Object[], link: Object|null}} Rectangles as {x, y, w, h}.
      */
     layout(screenWidth, screenHeight) {
         const h = Shop.TOP + this.offers.length * (Shop.ROW_HEIGHT + Shop.ROW_GAP) + Shop.BOTTOM;
@@ -135,7 +137,8 @@ export class Shop {
             w: panel.w - 48,
             h: Shop.ROW_HEIGHT
         }));
-        return { panel, rows };
+        const link = this.link ? { x: panel.x + 24, y: panel.y + 26, w: 118, h: 26 } : null;
+        return { panel, rows, link };
     }
 
     /**
@@ -147,14 +150,29 @@ export class Shop {
         return Math.min(1, screenWidth / (panel.w + 24), screenHeight / (panel.h + 24));
     }
 
+    /**
+     * Converts a screen point to panel coordinates, undoing fitMenu()'s scaling
+     * about the screen center.
+     * @returns {number[]} [x, y].
+     */
+    unscale(x, y, screenWidth, screenHeight) {
+        const fit = this.fitScale(screenWidth, screenHeight);
+        return [screenWidth / 2 + (x - screenWidth / 2) / fit, screenHeight / 2 + (y - screenHeight / 2) / fit];
+    }
+
     /** @returns {number} Index of the offer under a screen point, or -1. */
     offerAt(x, y, screenWidth, screenHeight) {
-        // Undo fitMenu()'s scaling about the screen center.
-        const fit = this.fitScale(screenWidth, screenHeight);
-        x = screenWidth / 2 + (x - screenWidth / 2) / fit;
-        y = screenHeight / 2 + (y - screenHeight / 2) / fit;
+        [x, y] = this.unscale(x, y, screenWidth, screenHeight);
         return this.layout(screenWidth, screenHeight).rows.findIndex(r =>
             x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    }
+
+    /** @returns {boolean} True if a screen point is on the corner link. */
+    linkAt(x, y, screenWidth, screenHeight) {
+        const r = this.layout(screenWidth, screenHeight).link;
+        if (!r) return false;
+        [x, y] = this.unscale(x, y, screenWidth, screenHeight);
+        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     }
 
     /**
@@ -162,6 +180,10 @@ export class Shop {
      * @returns {boolean} True if the click hit an offer.
      */
     handleClick(x, y, screenWidth, screenHeight) {
+        if (this.linkAt(x, y, screenWidth, screenHeight)) {
+            if (typeof window !== "undefined") window.open(this.link.url, "_blank", "noopener");
+            return true;
+        }
         const index = this.offerAt(x, y, screenWidth, screenHeight);
         if (index < 0) return false;
         this.selected = index;
@@ -174,7 +196,7 @@ export class Shop {
      * @param {number} fontSize - The Settings menu's text size, for the title.
      */
     display(fontSize = 18) {
-        const { panel, rows } = this.layout(width, height);
+        const { panel, rows, link } = this.layout(width, height);
         push();
         noStroke();
         fill(0, 0, 0, 160);
@@ -192,6 +214,14 @@ export class Shop {
         textAlign(RIGHT, CENTER);
         textSize(14);
         text(this.currency.name + ": " + this.currency.balance(), panel.x + panel.w - 28, panel.y + 40);
+        if (link) {
+            pixelBox(link.x, link.y, link.w, link.h, false, 3, UI.inner);
+            noStroke();
+            fill(235, 200, 110);
+            textAlign(CENTER, CENTER);
+            textSize(11);
+            text(this.link.label, link.x + link.w / 2, link.y + link.h / 2);
+        }
 
         this.offers.forEach((offer, i) => {
             const r = rows[i];
