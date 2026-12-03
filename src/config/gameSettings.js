@@ -12,6 +12,8 @@ export class GameSettings {
 
     define(key, label, initial, min, max, step, options = {}) {
         this.definitions.set(key, { key, label, initial, min, max, step, ...options });
+        const definition = this.definitions.get(key);
+        definition.defaultValue = options.sessionOnly ? initial : this.normalize(key, this.defaults[key]) ?? initial;
     }
 
     normalize(key, value) {
@@ -25,7 +27,7 @@ export class GameSettings {
     defaultValue(key) {
         const definition = this.definitions.get(key);
         if (!definition) return undefined;
-        return this.normalize(key, this.defaults[key]) ?? definition.initial;
+        return definition.defaultValue;
     }
 
     get(key) {

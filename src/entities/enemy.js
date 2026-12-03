@@ -125,9 +125,9 @@ export function spawnEnemies(world, tileSize, spritesByType, random = Math.rando
             }
         }
         if (!positions.length) continue;
+        const type = types[(i - 1) % types.length];
         const choice = Math.min(positions.length - 1, Math.floor(random() * positions.length));
         const [col, row] = positions[choice];
-        const type = types[(i - 1) % types.length];
         const speed = 0.85 + 0.3 * random();
         enemies.push(new Enemy((col + 0.5) * tileSize - SPRITE_SIZE / 2,
             (row + 0.5) * tileSize - SPRITE_SIZE / 2,
@@ -180,15 +180,16 @@ export class Enemy extends Entity {
 
     syncBalance(world, tileSize, walls, others, player) {
         if (!this.balance || !this.isAlive()) return;
-        const max = this.setting("health", this.baseHealth);
+        const max = this.isBoss ? this.baseHealth * this.setting("health", 1) : this.setting("health", this.baseHealth);
         if (max !== this.maxHealth) {
             this.health = this.health * max / this.maxHealth;
             this.maxHealth = max;
         }
-        this.damage = this.setting("damage", this.baseDamage);
+        this.damage = this.isBoss ? this.baseDamage * this.setting("damage", 1) : this.setting("damage", this.baseDamage);
         this.speed = this.baseSpeed * this.setting("speed", 1);
         this.brightness = this.setting("brightness", 1);
-        this.tryResize(this.setting("size", this.baseSize), world, tileSize, walls, others, player);
+        const size = this.isBoss ? this.baseSize * this.setting("size", 1) : this.setting("size", this.baseSize);
+        this.tryResize(size, world, tileSize, walls, others, player);
     }
 
     /** Preserve the center and leave a blocked size change pending. */
@@ -395,7 +396,7 @@ export class Enemy extends Entity {
         if (range > 0 && Math.hypot(player.x + player.size / 2 - x, player.y + player.size / 2 - y) > range) return;
         // Two balls 0.9 radians apart; a miniboss's volley adds more to the fan.
         this.throwVolley(projectiles, x, y, player.x + player.size / 2 - x,
-            player.y + player.size / 2 - y, "slime", this.setting("slime.count", 1 + this.volley), this.setting("slime.spread", 0.9));
+            player.y + player.size / 2 - y, "slime", (this.setting("slime.count", 1 + this.volley) || 1 + this.volley), this.setting("slime.spread", 0.9));
     }
 
     /** Rush along a fixed direction, checking walls and other enemies each step. */

@@ -20,6 +20,9 @@ export class LightingRenderer {
         this.ambient = ambient;
         this.lightTint = lightTint;
         this.resolution = resolution;
+        this.maxLights = MAX_LIGHTS;
+        this.shadowsEnabled = true;
+        this.particlesEnabled = true;
         this.layer = createGraphics(w, h, WEBGL);
         this.layer.pixelDensity(resolution);
         this.layer.noStroke();
@@ -86,6 +89,12 @@ export class LightingRenderer {
      * @param {number} w - New width in pixels.
      * @param {number} h - New height in pixels.
      */
+    setResolution(resolution) {
+        if (resolution === this.resolution) return;
+        this.resolution = resolution;
+        this.layer.pixelDensity(resolution);
+    }
+
     resize(w, h) {
         this.layer.resizeCanvas(w, h);
     }
@@ -118,7 +127,7 @@ export class LightingRenderer {
         light.setUniform("uZoom", zoom);
         light.setUniform("uGridSize", this.gridSize);
         light.setUniform("uTileSize", this.tileSize);
-        light.setUniform("uHasOcclusion", this.occlusion ? 1 : 0);
+        light.setUniform("uHasOcclusion", this.occlusion && this.shadowsEnabled !== false ? 1 : 0);
         if (this.occlusion) light.setUniform("uOcclusion", this.occlusion);
         this.layer.rect(0, 0, this.layer.width, this.layer.height);
         this.lightMap.end();
@@ -129,6 +138,7 @@ export class LightingRenderer {
         composite.setUniform("uTime", time);
         composite.setUniform("uScroll", scroll);
         composite.setUniform("uAmbient", this.ambient);
+        composite.setUniform("uParticles", this.particlesEnabled === false ? 0 : 1);
         composite.setUniform("uLightMap", this.lightMap);
 
         push();
@@ -206,7 +216,7 @@ export class LightingRenderer {
         const placed = [];
         let inspected = 0;
         for (const light of lights) {
-            if (placed.length === MAX_LIGHTS) break;
+            if (placed.length >= (this.maxLights ?? MAX_LIGHTS)) break;
             inspected++;
             if (!this.mayReachView(light, zoom)) continue;
             if (!this.occlusion) {
@@ -218,7 +228,7 @@ export class LightingRenderer {
             const [x, y] = LightingRenderer.onFloor(worldX, worldY, this.tileSize, isBlocked);
             const adjusted = { ...light, x: x * zoom - scroll[0], y: y * zoom - scroll[1] };
             if (!this.overlapsView(adjusted, 4 / this.resolution)) continue;
-            adjusted.shadows = LightingRenderer.wallWithin(x, y, Math.max(light.radius, 1) / zoom,
+            adjusted.shadows = this.shadowsEnabled !== false && LightingRenderer.wallWithin(x, y, Math.max(light.radius, 1) / zoom,
                 this.tileSize, isBlocked);
             placed.push(adjusted);
         }

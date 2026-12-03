@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelSlider } from "./pixelUI.js";
+import { UI, pixelSlider } from "./pixelUI.js";
 import { ITEM_CATALOG } from "./inventory.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { downloadDefaults, saveGlobalDefaults } from "../config/gameSettings.js";
@@ -74,7 +74,7 @@ export class DeveloperMenu {
         if (!this.config) return base;
         const names = new Set([...this.config.definitions.keys(), ...this.pages.keys()].map(key => key.split(".")[0]));
         const order = ["Player", "Movement & camera", "Enemies", "Minibosses", "Spells", "Lighting",
-            "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Configuration"];
+            "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Save Settings"];
         return [...order.filter(name => names.has(name)), ...[...names].filter(name => !order.includes(name))]
             .map(label => ({ label, page: label }));
     }
@@ -113,7 +113,7 @@ export class DeveloperMenu {
             const label = child.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
             rows.push({ label, child });
         }
-        if (key !== "Configuration") {
+        if (key !== "Save Settings") {
             rows.push({ label: "Reset category to global defaults", confirm: true, action: () => {
                 this.config.reset(key); this.applySettings(); this.saveSettings();
             } });
@@ -125,7 +125,7 @@ export class DeveloperMenu {
     }
 
     addConfigurationPage() {
-        this.addPage("Configuration", [
+        this.addPage("Save Settings", [
             { label: "Download settings", action: () => { downloadDefaults(this.config.snapshot()); this.status = "Settings downloaded"; } },
             { label: "Save as global defaults", confirm: true, action: async () => {
                 try { this.status = await saveGlobalDefaults(this.config.snapshot()); }
@@ -306,10 +306,10 @@ export class DeveloperMenu {
         const w = width - left;
         const x = left + 20;
         const fontSize = Math.max(9, Math.min(17, (w - 40) / 18));
-        noStroke();
         fill(UI.panel);
-        rect(left, 0, w, height);
-        pixelPanel(left + 2, 2, w - 4, height - 4, false);
+        stroke(UI.edge);
+        strokeWeight(1);
+        rect(left + 0.5, 0.5, w - 1, height - 1);
         fill(255);
         noStroke();
         textAlign(LEFT, CENTER);
@@ -320,7 +320,8 @@ export class DeveloperMenu {
         const pageRows = this.path.length ? this.pageRows : null;
         const count = pageRows ? pageRows.length : this.category ? this.category.count : this.categories.length;
         const selected = pageRows ? this.selectedSetting : this.category ? this.selectedSetting - this.category.start : this.categoryIndex;
-        const rowHeight = 49;
+        const compact = pageRows ? pageRows.every(row => !row.value) : !this.category;
+        const rowHeight = compact ? 30 : 49;
         const visible = Math.max(1, Math.floor((height - 150) / rowHeight));
         const start = Math.max(0, selected - visible + 1);
         for (let i = start; i < Math.min(count, start + visible); i++) {
@@ -335,7 +336,10 @@ export class DeveloperMenu {
             textSize(fontSize);
             if (pageRows) {
                 const row = pageRows[i];
-                text(row.label + (row.child ? "  >" : ""), x, y + 12);
+                const label = row.label + (row.child ? "  >" : "");
+                textSize(Math.max(8, Math.min(fontSize, fontSize * (w - 45) / Math.max(1, textWidth(label)))));
+                text(label, x, y + (compact ? 13 : 12));
+                textSize(fontSize);
                 if (row.value) {
                     const value = row.value();
                     if (row.min !== undefined && row.max > row.min) {
@@ -348,7 +352,7 @@ export class DeveloperMenu {
                 continue;
             }
             if (!this.category) {
-                text(this.categories[i].label + "  >", x, y + 20);
+                text(this.categories[i].label + "  >", x, y + 13);
                 continue;
             }
             const index = this.category.start + i;

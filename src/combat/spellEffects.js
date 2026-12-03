@@ -1,3 +1,5 @@
+import { gameSettings } from "../config/gameSettings.js";
+import "../config/lightingSettings.js";
 import { brightSprite } from "../rendering/spriteArt.js";
 import { Camera } from "../rendering/camera.js";
 
@@ -177,7 +179,7 @@ export class Projectile {
         const slope = amplitude * (Math.PI * 2 / wavelength) * Math.cos(phase);
         this.angle = Math.atan2(this.dy + this.dx * slope, this.dx - this.dy * slope);
 
-        this.emitSparks(frameScale);
+        if (gameSettings.get("Lighting.particles")) this.emitSparks(frameScale);
 
         const outside = this.x < 0 || this.y < 0 || this.x > w || this.y > h;
         const hitWall = walls !== null && this.hitsWall(walls, previousX, previousY);
@@ -189,7 +191,7 @@ export class Projectile {
             this.explodeAge = 0;
         }
         // Record actual positions, after wall and enemy collision has been resolved.
-        if (this.style.trail && !this.exploding) {
+        if (gameSettings.get("Lighting.trails") && this.style.trail && !this.exploding) {
             this.trailDistance += Math.hypot(this.x - previousX, this.y - previousY);
             if (this.trailDistance >= 10) {
                 this.trailPoints.push({ x: previousX, y: previousY, angle: Math.atan2(this.y - previousY, this.x - previousX) });
@@ -298,7 +300,7 @@ export class Projectile {
             const lights = [{
                 x: this.x, y: this.y, radius: lightRadius * flicker(this.age), color: lightColor
             }];
-            for (const trail of Projectile.TRAIL_LIGHTS) {
+            for (const trail of gameSettings.get("Lighting.trails") ? Projectile.TRAIL_LIGHTS : []) {
                 // Fade trail lights in over the first stretch so they never sit behind the caster.
                 const distance = this.traveled - trail.behind;
                 if (distance <= 0) continue;
@@ -341,7 +343,7 @@ export class Projectile {
 
     /** Draw bounded, fading fragments along the actual flight path. */
     displayTrail(view) {
-        if (!this.style.trail || !this.trailPoints.length) return;
+        if (!gameSettings.get("Lighting.trails") || !this.style.trail || !this.trailPoints.length) return;
         const fade = this.exploding ? Math.max(0, 1 - this.explodeAge / 24) : 1;
         if (!fade) return;
         for (let i = 0; i < this.trailPoints.length; i++) {
@@ -388,13 +390,14 @@ export class Projectile {
         else {
             noStroke();
             fill(...scaleColor(this.style.sparkColor || [255, 190, 90], brightness));
-            circle(0, 0, 8 * w / 48);
+            circle(0, 0, 8 * (this.style.sizeScale ?? 1));
         }
         pop();
     }
 
     /** Draws sparks with additive blending so overlapping sparks glow brighter. */
     displaySparks(view) {
+        if (!gameSettings.get("Lighting.particles")) return;
         const [r, g, b] = scaleColor(this.style.sparkColor || [255, 190, 90], this.style.effectBrightness ?? 1);
         push();
         noStroke();
@@ -542,7 +545,7 @@ export class LightningStrike {
         this.drawPath();
 
         translate(this.x2, this.y2);
-        this.sparkle?.drawFrame(this.age / 2, 22, 22, this.brightness);
+        if (gameSettings.get("Lighting.particles")) this.sparkle?.drawFrame(this.age / 2, 22, 22, this.brightness);
         pop();
     }
 
@@ -617,6 +620,7 @@ export class HealBurst {
 
     /** Draws each sparkle that is currently alive, drifting upward. */
     display() {
+        if (!gameSettings.get("Lighting.particles")) return;
         const [cx, cy] = this.center;
         for (const s of this.sparkles) {
             const life = this.age - s.delay;

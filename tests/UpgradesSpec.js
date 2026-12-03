@@ -106,3 +106,38 @@ describe("Permanent upgrades", function () {
         expect(upgrades.rank("bogus")).toBe(0);
     });
 });
+
+
+describe("Permanent upgrades with developer balancing", function () {
+    it("retains purchased bonuses after tuning, level changes, resets and new runs", function () {
+        const storage = memoryStorage();
+        const upgrades = new Upgrades(storage);
+        const stats = statsWithXp(500);
+        const values = { "Player.maxHealth": 200, "Player.maxMana": 80, "Player.startingMana": 10 };
+        stats.balance = { get: key => values[key] };
+        stats.syncBalance();
+        upgrades.buy("vitality", stats);
+        upgrades.buy("wisdom", stats);
+        stats.syncBalance();
+        expect(stats.maxHealth).toBe(210);
+        expect(stats.maxMana).toBe(85);
+        values["Player.maxMana"] = 40;
+        stats.syncBalance();
+        stats.changeLevel(2);
+        expect(stats.maxMana).toBe(65);
+        stats.changeLevel(-2);
+        expect(stats.maxMana).toBe(45);
+        values["Player.maxHealth"] = 0;
+        values["Player.maxMana"] = 0;
+        stats.syncBalance();
+        expect(stats.maxHealth).toBe(110);
+        expect(stats.maxMana).toBe(35);
+        stats.applyClass("Fire");
+        const inventory = new Inventory(storage);
+        inventory.startNewGame("fire_bolt");
+        upgrades.applyToRun(stats, inventory);
+        stats.syncBalance();
+        expect(stats.maxHealth).toBe(110);
+        expect(stats.maxMana).toBe(35);
+    });
+});

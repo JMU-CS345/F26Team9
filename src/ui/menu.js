@@ -260,7 +260,7 @@ export class Menu {
         rect(0, 0, width, height);
 
         fitMenu(580, 360);
-        pixelPanel(width / 2 - 290, height / 2 - 180, 580, 360);
+        pixelPanel(width / 2 - 290, height / 2 - 180, 580, 360, false);
 
         // Draw the title.
         noStroke();
@@ -273,14 +273,11 @@ export class Menu {
         for (let i = 0; i < this.settings.length; i++) {
             const rowY = height / 2 - 65 + i * 80;
 
-            // Highlight the selected setting row.
-            if (i === this.selectedSetting) {
-                fill(UI.selected);
-                stroke(UI.edge);
-                strokeWeight(2);
-                rect(width / 2 - 265, rowY - 30,
-                     530, 60);
-            }
+            // Every row has an outline; the focused row uses gold.
+            fill(i === this.selectedSetting ? UI.selected : UI.inner);
+            stroke(i === this.selectedSetting ? UI.edge : UI.rowEdge);
+            strokeWeight(i === this.selectedSetting ? 2 : 1);
+            rect(width / 2 - 265, rowY - 30, 530, 60);
 
             // Draw the setting label.
             noStroke();
