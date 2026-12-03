@@ -2,7 +2,8 @@ import { ITEM_CATALOG } from "./inventory.js";
 
 /**
  * Takes away what the player loses on death: experience toward the next level
- * and every potion. Spells, gear, bombs, gold, and character level are kept.
+ * and every potion. Spells, gear, bombs, gold, character level, and permanent
+ * upgrades are kept.
  * Health and mana are refilled so the player respawns ready to go.
  * @param {PlayerStats} stats - The player's stats.
  * @param {Inventory} inventory - The player's items.
@@ -85,7 +86,7 @@ export class GameOver {
         return [
             "Lost " + xpLost + " XP",
             potionsLost > 0 ? "Lost " + potionsLost + " potion" + (potionsLost === 1 ? "" : "s") : "No potions to lose",
-            "Your spells, gear, and gold are safe",
+            "Your spells, gear, gold, and upgrades are safe",
             "The dungeon entrance now leads to level " + respawnLevel
         ];
     }

@@ -31,6 +31,8 @@ import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
 import { ClassChoice } from "./ui/classChoice.js";
 import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox } from "./ui/pixelUI.js";
+import { Shop, merchantOffers } from "./ui/shop.js";
+import { Upgrades } from "./progression/upgrades.js";
 
 // Objects used throughout the game.
 let player;
@@ -96,6 +98,10 @@ let gateDestination = FloorChoice.CONTINUE;
 let floorChoice = null;
 // The "Game Over" screen, shown when the player's health runs out. Null while alive.
 let gameOver = null;
+// The town shop panel (merchant or wishing fountain) while open. Null when closed.
+let shop = null;
+// Permanent upgrades, bought with XP and kept through death and between runs.
+let upgrades;
 
 // The town hub: its layout, its art, and the files they load from.
 let town;
@@ -182,7 +188,9 @@ function setup() {
     lightOrb = new LightOrb(player.x, player.y);
     menu = new Menu();
     inventory = new Inventory();
+    upgrades = new Upgrades();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera);
+    developerMenu.addAction("Teleport to town", teleportToTown);
     inventoryMenu = new InventoryMenu(inventory, menu);
     spellCaster = new SpellCaster({
         ...spellImages,
@@ -298,6 +306,26 @@ function enterTown() {
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+}
+
+/**
+ * Developer shortcut: jumps straight to the town from anywhere. The dungeon
+ * level is unchanged, so the entrance leads back to the same level.
+ */
+function teleportToTown() {
+    if (developerMenu.isOpen) developerMenu.toggle();
+    if (inTown) {
+        showMessage("Already in town", 120);
+        return;
+    }
+    // Anything mid-transition is cancelled.
+    floorChoice = null;
+    gateTimer = 0;
+    player.speedBoostFrames = 0;
+    player.shieldFrames = 0;
+    enterTown();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Teleported to town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
 }
 
 /** Takes the stairs down from town to the current dungeon level. */
@@ -418,6 +446,7 @@ function returnToTown() {
 function playerDied() {
     // Anything mid-transition is cancelled; the player is going back to town instead.
     floorChoice = null;
+    shop = null;
     gateTimer = 0;
     player.stop();
     player.speedBoostFrames = 0;
@@ -454,6 +483,11 @@ function nearbyChest() {
  */
 function interact() {
     if (inTown) {
+        const shopId = town.shopAt(player);
+        if (shopId) {
+            openShop(shopId);
+            return true;
+        }
         if (!town.atEntrance(player)) return false;
         enterDungeon();
         return true;
@@ -480,10 +514,28 @@ function interact() {
     return false;
 }
 
+/**
+ * Opens a town shop: the market stall sells items for gold, and the wishing
+ * fountain sells permanent upgrades for XP.
+ * @param {string} shopId - "merchant" or "shrine".
+ */
+function openShop(shopId) {
+    player.stop();
+    shop = shopId === "shrine"
+        ? new Shop("Wishing Fountain", { name: "XP", unit: "XP",
+            balance: () => Math.floor(player.stats.experience) },
+            upgrades.offers(player.stats))
+        : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
+            merchantOffers(inventory));
+}
+
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
 function updateInteractPrompt() {
     if (inTown) {
-        interactPrompt = town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
+        const shopId = town.shopAt(player);
+        interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall"
+            : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
+            : town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
         return;
     }
     interactPrompt = nearbyChest() ? "SPACE: Open chest" : null;
@@ -629,6 +681,8 @@ function chooseClass(name) {
     selectedClass = name;
     player.stats.applyClass(selectedClass);
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+    // Permanent upgrades from earlier runs apply from the start of this one.
+    upgrades.applyToRun(player.stats, inventory);
     statBars = new StatBars(player.stats);
     gameplayControls.show();
 }
@@ -641,6 +695,10 @@ function mousePressed() {
     }
     if (gameOver) {
         if (gameOver.handleClick()) respawnAfterDeath();
+        return;
+    }
+    if (shop) {
+        shop.handleClick(mouseX, mouseY, width, height);
         return;
     }
     if (floorChoice) {
@@ -700,7 +758,7 @@ function draw() {
 
     const paused = selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
-        || floorChoice !== null || gameOver !== null;
+        || floorChoice !== null || gameOver !== null || shop !== null;
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow the inventory (chests and the developer menu change it).
@@ -831,7 +889,7 @@ function draw() {
         pop();
         hotkeyMessageFrames--;
     }
-    const menuOpen = menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
+    const menuOpen = menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen || shop !== null;
     if (interactPrompt && !menuOpen && selectedClass !== null) {
         push();
         textAlign(CENTER, CENTER);
@@ -849,6 +907,7 @@ function draw() {
 
     drawGateOverlay();
     if (floorChoice) floorChoice.display();
+    if (shop) shop.display(menu.getTextSize());
     if (gameOver) gameOver.display();
 
     // Render only the currently open overlay; brightness affects them all.
@@ -927,6 +986,12 @@ function keyPressed(event) {
     }
     const controlKey = event && event.code === "Space" ? " " : pressedKey;
     if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
+
+    // An open shop takes every key until the player leaves it.
+    if (shop) {
+        if ((!event || !event.repeat) && shop.handleKey(pressedKey)) shop = null;
+        return false;
+    }
 
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
