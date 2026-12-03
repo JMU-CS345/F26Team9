@@ -1,8 +1,8 @@
-import { WallCollider } from "../src/wallCollider.js";
-import { World, WALL, FLOOR, WALL_PIECE } from "../src/worldGenerator.js";
-import { Player } from "../src/player.js";
-import { SpellCaster } from "../src/spellCaster.js";
-import { Projectile, DIRECTION_VECTORS } from "../src/spellEffects.js";
+import { WallCollider } from "../src/world/wallCollider.js";
+import { World, WALL, FLOOR, WALL_PIECE } from "../src/world/worldGenerator.js";
+import { Player } from "../src/entities/player.js";
+import { SpellCaster } from "../src/combat/spellCaster.js";
+import { Projectile, DIRECTION_VECTORS } from "../src/combat/spellEffects.js";
 
 /** Jasmine unit tests for wall collision. */
 describe("Wall collision", function () {

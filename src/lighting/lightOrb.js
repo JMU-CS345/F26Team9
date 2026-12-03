@@ -1,5 +1,5 @@
-import { drawArt } from "./spriteArt.js";
-import { findPath } from "./pathfinding.js";
+import { drawArt } from "../rendering/spriteArt.js";
+import { findPath } from "../world/pathfinding.js";
 
 /**
  * A small glowing orb that floats around the player and lights the way.

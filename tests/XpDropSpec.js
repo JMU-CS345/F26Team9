@@ -1,7 +1,7 @@
-import { XpDrop } from "../src/xpDrop.js";
-import { Player } from "../src/player.js";
-import { Enemy } from "../src/enemy.js";
-import { SpellCaster } from "../src/spellCaster.js";
+import { XpDrop } from "../src/world/xpDrop.js";
+import { Player } from "../src/entities/player.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { SpellCaster } from "../src/combat/spellCaster.js";
 
 describe("Enemy XP drops", function () {
     it("stays on the floor until the player walks close enough", function () {

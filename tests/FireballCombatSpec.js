@@ -1,5 +1,5 @@
-import { Enemy } from "../src/enemy.js";
-import { SpellCaster, SPELLS } from "../src/spellCaster.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { SpellCaster, SPELLS } from "../src/combat/spellCaster.js";
 
 function fire(enemies, walls = null, step = 1) {
     const spells = new SpellCaster({ fireball: {}, iceball: {}, sparkle: {} });

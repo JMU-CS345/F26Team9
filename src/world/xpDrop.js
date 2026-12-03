@@ -1,4 +1,4 @@
-import { drawArt } from "./spriteArt.js";
+import { drawArt } from "../rendering/spriteArt.js";
 /** A small pickup left where a defeated enemy stood. */
 export class XpDrop {
     constructor(x, y, amount = 20) {

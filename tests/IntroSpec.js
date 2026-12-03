@@ -1,4 +1,4 @@
-import { Intro, INTRO_TIMES, fadeProgress, torchFlicker } from "../src/intro.js";
+import { Intro, INTRO_TIMES, fadeProgress, torchFlicker } from "../src/ui/intro.js";
 
 /** Jasmine unit tests for the opening sequence's timeline and skipping. */
 describe("Intro", function () {

@@ -1,4 +1,4 @@
-import { createEnemyItemSprites, ENEMY_ITEM_PATH, createEnemySprites } from "../src/enemy.js";
+import { createEnemyItemSprites, ENEMY_ITEM_PATH, createEnemySprites } from "../src/entities/enemy.js";
 
 describe("Enemy item artwork", function () {
     const sheet = { get: (x, y, w, h) => ({ x, y, w, h }) };

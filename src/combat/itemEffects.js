@@ -1,4 +1,4 @@
-import { drawArt } from "./spriteArt.js";
+import { drawArt } from "../rendering/spriteArt.js";
 /**
  * What happens when the player presses the hotkey of a non-spell item.
  * Spells are handled by SpellCaster; everything else (potions, tools, gear) is here.

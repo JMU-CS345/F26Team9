@@ -1,6 +1,6 @@
-import { GameOver, applyDeathPenalty } from "../src/gameOver.js";
-import { Inventory } from "../src/inventory.js";
-import { PlayerStats } from "../src/player.js";
+import { GameOver, applyDeathPenalty } from "../src/ui/gameOver.js";
+import { Inventory } from "../src/ui/inventory.js";
+import { PlayerStats } from "../src/entities/player.js";
 
 function setup() {
     const saved = {};

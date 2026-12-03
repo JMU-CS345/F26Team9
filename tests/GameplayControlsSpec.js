@@ -1,4 +1,4 @@
-import { GameplayControls } from "../src/gameplayControls.js";
+import { GameplayControls } from "../src/ui/gameplayControls.js";
 
 describe("Gameplay controls popup", function () {
     it("starts closed and does not consume gameplay input", function () {

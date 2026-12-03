@@ -1,4 +1,4 @@
-import { Town, TownCollider } from "../src/town.js";
+import { Town, TownCollider } from "../src/world/town.js";
 
 describe("Town collision and entrance", function () {
     function collider() {

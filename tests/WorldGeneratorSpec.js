@@ -1,7 +1,7 @@
-import { TileLayer } from "../src/tileLayer.js";
+import { TileLayer } from "../src/world/tileLayer.js";
 import {
     FLOOR, FLOOR_VARIANTS, WALL, World, createRandom, generateWorld, roomsOverlap, roomCenter
-} from "../src/worldGenerator.js";
+} from "../src/world/worldGenerator.js";
 
 /** Jasmine unit tests for tile layers and world generation. */
 describe("TileLayer", function () {

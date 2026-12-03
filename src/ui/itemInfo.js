@@ -1,7 +1,7 @@
 import { HEAL_POTION_AMOUNT, MANA_POTION_AMOUNT, SPEED_POTION_FRAMES, SHIELD_POTION_FRAMES,
-         BOMB_DAMAGE, STAFF_SPELL_POWER, BOOTS_SPEED_BONUS } from "./itemEffects.js";
-import { SPELLS, HEAL_AMOUNT } from "./spellCaster.js";
-import { Player } from "./player.js";
+         BOMB_DAMAGE, STAFF_SPELL_POWER, BOOTS_SPEED_BONUS } from "../combat/itemEffects.js";
+import { SPELLS, HEAL_AMOUNT } from "../combat/spellCaster.js";
+import { Player } from "../entities/player.js";
 
 /**
  * Words shown for each item in the inventory's description section and in the

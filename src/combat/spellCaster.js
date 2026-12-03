@@ -30,7 +30,7 @@ export const SPELLS = {
         cooldown: 30,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.fireball, compact: art.compact ? "elemental" : null, trail: art.fireTrail, speed: 7, range: 520, damage: spellDamage(1, caster),
+            sheet: art.fireball, compact: (art.fireCompact ?? art.compact) ? "elemental" : null, trail: art.fireTrail, speed: 7, range: 520, damage: spellDamage(1, caster),
             lightRadius: 85, lightColor: [1.0, 0.55, 0.2], sparkColor: [255, 170, 70],
             wobble: { amplitude: 3, wavelength: 220 }
         })
@@ -39,7 +39,7 @@ export const SPELLS = {
         cooldown: 30,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.iceball, compact: art.compact ? "elemental" : null, trail: art.iceTrail, speed: 8, range: 460, damage: spellDamage(1, caster),
+            sheet: art.iceball, compact: (art.iceCompact ?? art.compact) ? "elemental" : null, trail: art.iceTrail, speed: 8, range: 460, damage: spellDamage(1, caster),
             lightRadius: 80, lightColor: [0.45, 0.75, 1.0], sparkColor: [140, 200, 255],
             wobble: { amplitude: 2, wavelength: 240 }
         })
@@ -49,7 +49,7 @@ export const SPELLS = {
         cooldown: 36,
         manaCost: 12,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.mind || art.iceball, compact: art.mind ? "mind" : null, trail: art.mindTrail,
+            sheet: art.mind || art.iceball, compact: art.mind ? "mind" : (art.iceCompact ?? art.compact) ? "elemental" : null, trail: art.mindTrail,
             tint: art.mind ? null : [205, 140, 255], speed: 9, range: 520, damage: spellDamage(2, caster),
             lightRadius: 80, lightColor: [0.75, 0.45, 1.0], sparkColor: [200, 150, 255],
             wobble: { amplitude: 4, wavelength: 160 }
@@ -60,7 +60,7 @@ export const SPELLS = {
         cooldown: 40,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.stone || art.fireball, compact: art.stone ? "stone" : null, trail: art.stoneTrail,
+            sheet: art.stone || art.fireball, compact: art.stone ? "stone" : (art.fireCompact ?? art.compact) ? "elemental" : null, trail: art.stoneTrail,
             tint: art.stone ? null : [175, 140, 105], size: [40, 40], speed: 5, range: 340,
             damage: spellDamage(2, caster),
             lightRadius: 60, lightColor: [0.7, 0.55, 0.35], sparkColor: [170, 140, 100]

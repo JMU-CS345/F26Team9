@@ -1,10 +1,10 @@
 import { Entity } from "./entity.js";
-import { EnemyProjectile } from "./enemyProjectile.js";
-import { EnemyBomb } from "./enemyBomb.js";
+import { EnemyProjectile } from "../combat/enemyProjectile.js";
+import { EnemyBomb } from "../combat/enemyBomb.js";
 
 // Resolve the existing sprite sheet relative to this module for Vite builds.
-export const ENEMY_SPRITE_PATH = new URL("./enemy_sprites (1).png", import.meta.url).href;
-export const ENEMY_ITEM_PATH = new URL("./assets/enemy_items.png", import.meta.url).href;
+export const ENEMY_SPRITE_PATH = new URL("../enemy_sprites (1).png", import.meta.url).href;
+export const ENEMY_ITEM_PATH = new URL("../assets/enemy_items.png", import.meta.url).href;
 
 // enemy_items.png is four 25px frames wide; rows are counted from zero.
 export function createEnemyItemSprites(sheet) {

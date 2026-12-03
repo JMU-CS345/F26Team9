@@ -1,7 +1,7 @@
-import { Chest, rollChestLoot, spawnChests, LOOT_TABLE, MIN_CHESTS, MAX_CHESTS, VAULT_BONUS_GOLD } from "../src/chest.js";
-import { Inventory, ITEM_CATALOG } from "../src/inventory.js";
-import { Player } from "../src/player.js";
-import { createRandom, generateWorld } from "../src/worldGenerator.js";
+import { Chest, rollChestLoot, spawnChests, LOOT_TABLE, MIN_CHESTS, MAX_CHESTS, VAULT_BONUS_GOLD } from "../src/world/chest.js";
+import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
+import { Player } from "../src/entities/player.js";
+import { createRandom, generateWorld } from "../src/world/worldGenerator.js";
 
 function memoryStorage() {
     const saved = {};

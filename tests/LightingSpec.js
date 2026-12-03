@@ -1,5 +1,5 @@
-import { LightingRenderer } from "../src/lightingRenderer.js";
-import { MAX_LIGHTS } from "../src/shaders/lighting.js";
+import { LightingRenderer } from "../src/lighting/lightingRenderer.js";
+import { MAX_LIGHTS } from "../src/lighting/shaders/lighting.js";
 
 /** Jasmine unit tests for packing lights into shader uniforms. */
 describe("LightingRenderer.packLights", function () {

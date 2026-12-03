@@ -1,7 +1,7 @@
-import { Enemy, createEnemyItemSprites } from "../src/enemy.js";
-import { EnemyBomb } from "../src/enemyBomb.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
+import { Enemy, createEnemyItemSprites } from "../src/entities/enemy.js";
+import { EnemyBomb } from "../src/combat/enemyBomb.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 function arena(wall = false) {
     const world = new World(14, 7);
     for (let y = 1; y < 6; y++) for (let x = 1; x < 13; x++) world.floor.set(x, y, FLOOR.BRICK);

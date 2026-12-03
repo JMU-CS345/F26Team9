@@ -1,4 +1,4 @@
-import { steppedCorners } from "../src/pixelUI.js";
+import { steppedCorners } from "../src/ui/pixelUI.js";
 
 describe("Pixel menu borders", function () {
     it("cuts each corner while keeping the full width and height", function () {

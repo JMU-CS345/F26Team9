@@ -1,4 +1,4 @@
-import { FloorChoice } from "../src/floorChoice.js";
+import { FloorChoice } from "../src/ui/floorChoice.js";
 
 describe("Floor transition choice", function () {
     it("defaults to continuing and confirms only on a confirmation key", function () {

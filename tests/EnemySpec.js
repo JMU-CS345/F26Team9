@@ -1,5 +1,5 @@
-import { Entity } from "../src/entity.js";
-import { Enemy, createEnemySprites, ENEMY_SPRITE_PATH } from "../src/enemy.js";
+import { Entity } from "../src/entities/entity.js";
+import { Enemy, createEnemySprites, ENEMY_SPRITE_PATH } from "../src/entities/enemy.js";
 
 describe("Enemy", function () {
     it("inherits Entity's movement and display behavior", function () {

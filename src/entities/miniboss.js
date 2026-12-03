@@ -1,4 +1,4 @@
-import { drawArt } from "./spriteArt.js";
+import { drawArt } from "../rendering/spriteArt.js";
 import { Enemy } from "./enemy.js";
 
 /**

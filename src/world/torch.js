@@ -1,4 +1,4 @@
-import { drawArt } from "./spriteArt.js";
+import { drawArt } from "../rendering/spriteArt.js";
 /**
  * A wall torch: a small pixel-art flame on a bracket that flickers and lights
  * the area around it. It is emissive: draw it after the lighting pass.
