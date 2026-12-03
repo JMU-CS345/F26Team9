@@ -134,6 +134,18 @@ export class Inventory {
         this.save();
     }
 
+    /**
+     * Takes gold away, such as when buying from the town shop.
+     * @param {number} amount - Gold to spend.
+     * @returns {boolean} False, and nothing is spent, if there is not enough gold.
+     */
+    spendGold(amount) {
+        if (!(amount >= 0) || amount > this.gold) return false;
+        this.gold -= Math.round(amount);
+        this.save();
+        return true;
+    }
+
     /** @returns {Object|null} The item assigned to the given hotkey. */
     getAssigned(key) {
         const id = this.bindings[String(key).toLowerCase()];

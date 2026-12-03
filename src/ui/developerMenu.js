@@ -50,6 +50,16 @@ export class DeveloperMenu {
         this.applySettings();
     }
 
+    /**
+     * Adds a row at the bottom that runs a developer shortcut when A or D is pressed.
+     * @param {string} label - Row label, such as "Teleport to town".
+     * @param {Function} run - Called when the row is used.
+     */
+    addAction(label, run) {
+        this.statRows.push({ label: label + " (A/D)", color: [150, 98, 214],
+            value: () => "Go", change: () => run() });
+    }
+
     /** @returns {number} Inventory rows shown after the movement settings. */
     get itemRowCount() {
         return this.inventory ? ITEM_CATALOG.length : 0;
@@ -201,7 +211,7 @@ export class DeveloperMenu {
         textSize(Math.min(fontSize + 8, 28));
         text("Developer Settings", width / 2, height / 2 - 220);
         textSize(14);
-        text("Movement + Inventory Test Items + Player Stats", width / 2, height / 2 - 190);
+        text("Movement + Inventory Test Items + Player Stats + Shortcuts", width / 2, height / 2 - 190);
 
         for (let visible = 0; visible < visibleRows; visible++) {
             const index = start + visible;

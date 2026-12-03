@@ -38,4 +38,15 @@ describe("Town collision and entrance", function () {
         player.getHitbox = () => ({ x: 6, y: 10, w: 4, h: 4 });
         expect(town.atEntrance(player)).toBe(false);
     });
+
+    it("reports which shop the player is standing at", function () {
+        const data = { width: 30, height: 30, cellSize: 5, spawn: [5, 5],
+            entrance: { x: 0, y: 0, w: 1, h: 1 },
+            shops: [{ id: "merchant", x: 10, y: 10, w: 5, h: 5 }] };
+        const town = new Town(data, new Uint8Array(36));
+        const player = { getHitbox: () => ({ x: 10, y: 10, w: 4, h: 4 }) };
+        expect(town.shopAt(player)).toBe("merchant");
+        player.getHitbox = () => ({ x: 20, y: 20, w: 4, h: 4 });
+        expect(town.shopAt(player)).toBeNull();
+    });
 });

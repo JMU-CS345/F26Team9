@@ -835,3 +835,18 @@ describe("Mage frame margin cleanup", function () {
         expect(pixels[(63 * 64 + 63) * 4 + 3]).toBe(0);
     });
 });
+
+describe("Developer menu shortcuts", function () {
+    it("runs an added action from its row with A or D", function () {
+        const storage = { getItem: () => null, setItem: () => {} };
+        const player = { stats: null };
+        const devMenu = new DeveloperMenu(player, { getTextSize: () => 18 }, storage);
+        const teleport = jasmine.createSpy("teleport");
+        devMenu.addAction("Teleport to town", teleport);
+        devMenu.isOpen = true;
+        devMenu.selectedSetting = devMenu.rowCount - 1;
+        devMenu.handleInput("d");
+        devMenu.handleInput("a");
+        expect(teleport).toHaveBeenCalledTimes(2);
+    });
+});

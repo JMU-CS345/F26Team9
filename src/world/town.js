@@ -16,6 +16,8 @@ export class Town {
         this.rows = Math.ceil(data.height / tileSize);
         this.spawn = data.spawn;
         this.entrance = data.entrance;
+        // Spots where the player can shop: {id, x, y, w, h}. See shopAt().
+        this.shops = data.shops || [];
 
         const cellSize = data.cellSize;
         this.collider = new TownCollider(solidCells,
@@ -57,6 +59,17 @@ export class Town {
         const [x, y] = Town.feet(player);
         const e = this.entrance;
         return x >= e.x && x <= e.x + e.w && y >= e.y && y <= e.y + e.h;
+    }
+
+    /**
+     * @param {Entity} player - Player to check.
+     * @returns {string|null} ID of the shop the player is standing at
+     *   ("merchant" for the market stall, "shrine" for the wishing fountain), or null.
+     */
+    shopAt(player) {
+        const [x, y] = Town.feet(player);
+        const shop = this.shops.find(s => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h);
+        return shop ? shop.id : null;
     }
 }
 
