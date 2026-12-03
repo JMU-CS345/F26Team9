@@ -1,5 +1,16 @@
 import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
+import { gameSettings } from "../config/gameSettings.js";
+
+// -1 means use the selected class's default starting mana; 0 means empty.
+for (const [key, label, initial, min, max, step, priority] of [
+    ["maxHealth", "Base max health (0 = class)", 0, 0, 1000, 5, 0],
+    ["maxMana", "Base max mana (0 = class)", 0, 0, 500, 5, 2],
+    ["startingMana", "Starting mana (-1 = full)", -1, -1, 500, 1, 4],
+    ["regen", "Mana regen / second", 3, 0, 30, 0.5, 5]
+]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority });
+gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20 });
+gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21 });
 
 /**
  * The player's health, mana, and experience. Model only: no drawing.
@@ -35,6 +46,11 @@ export class PlayerStats {
         this.attack = start.attack ?? 0;
         this.defense = start.defense ?? 0;
         this.wizardClass = null;
+        this.balance = null;
+        this.upgradeHealth = 0;
+        this.upgradeMana = 0;
+        this.initialMaxHealth = this.maxHealth;
+        this.initialMaxMana = this.maxMana;
         this.level = 1;
         this.experience = 0;
     }
@@ -54,6 +70,33 @@ export class PlayerStats {
         this.mana = base.maxMana;
         this.attack = base.attack;
         this.defense = base.defense;
+        this.upgradeHealth = 0;
+        this.upgradeMana = 0;
+        this.initialMaxHealth = base.maxHealth;
+        this.initialMaxMana = base.maxMana;
+        this.syncBalance();
+        this.health = this.maxHealth;
+        const starting = this.balance?.get("Player.startingMana") ?? -1;
+        this.mana = starting < 0 ? this.maxMana : Math.min(starting, this.maxMana);
+    }
+
+    /** Keep level growth while applying changes to the class's base stats. */
+    syncBalance() {
+        if (!this.balance) return;
+        const health = (this.balance.get("Player.maxHealth") || this.initialMaxHealth)
+            + this.upgradeHealth
+            + (this.level - 1) * PlayerStats.HEALTH_PER_LEVEL;
+        const mana = (this.balance.get("Player.maxMana") || this.initialMaxMana)
+            + this.upgradeMana
+            + (this.level - 1) * PlayerStats.MANA_PER_LEVEL;
+        if (health !== this.maxHealth) {
+            this.health = Math.min(health, this.health * health / this.maxHealth);
+            this.maxHealth = health;
+        }
+        if (mana !== this.maxMana) {
+            this.mana = Math.min(mana, this.mana * mana / this.maxMana);
+            this.maxMana = mana;
+        }
     }
 
     /** @returns {number} Experience needed to finish the current level. */
@@ -71,6 +114,7 @@ export class PlayerStats {
      * @param {number} amount - Damage taken; zero or negative does nothing.
      */
     takeDamage(amount) {
+        if (this.balance?.get("Player.invincible")) return;
         if (amount > 0) this.health = Math.max(0, this.health - amount);
     }
 
@@ -88,6 +132,7 @@ export class PlayerStats {
      * @returns {boolean} True if the mana was spent; false if there was not enough.
      */
     spendMana(amount) {
+        if (this.balance?.get("Player.infiniteMana")) return true;
         if (amount > this.mana) return false;
         this.mana -= Math.max(0, amount);
         return true;
@@ -151,7 +196,8 @@ export class PlayerStats {
      * @param {number} frameScale - Elapsed time in 60 FPS frames.
      */
     update(frameScale) {
-        if (this.isAlive()) this.restoreMana(PlayerStats.MANA_REGEN * frameScale);
+        const rate = this.balance ? this.balance.get("Player.regen") / 60 : PlayerStats.MANA_REGEN;
+        if (this.isAlive()) this.restoreMana(rate * frameScale);
     }
 }
 
@@ -416,7 +462,7 @@ export class StatBars {
     }
 
     /** Flashes the edges of the screen red just after the player is hurt. */
-    displayHurtFlash() {
+    displayHurtFlash(viewWidth = width) {
         if (this.hurt <= 0) return;
         push();
         noFill();
@@ -424,7 +470,7 @@ export class StatBars {
         for (let i = 0; i < depth; i += 4) {
             stroke(200, 20, 30, 150 * this.hurt * (1 - i / depth));
             strokeWeight(4);
-            rect(i, i, width - 2 * i, height - 2 * i);
+            rect(i, i, viewWidth - 2 * i, height - 2 * i);
         }
         pop();
     }

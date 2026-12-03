@@ -1,6 +1,8 @@
+import { brightSprite } from "../rendering/spriteArt.js";
+
 /** Shared movement and sprite drawing for thrown enemy attacks. */
 export class EnemyProjectile {
-    constructor(x, y, dx, dy, kind = "sword", damage = 1) {
+    constructor(x, y, dx, dy, kind = "sword", damage = 1, options = {}) {
         const length = Math.hypot(dx, dy);
         if (!length) throw new Error("Projectile needs a direction");
         this.x = x;
@@ -9,11 +11,14 @@ export class EnemyProjectile {
         this.dy = dy / length;
         this.kind = kind;
         this.damage = damage;
-        this.speed = kind === "slime" ? 2.6 : 4;
-        this.radius = kind === "slime" ? 4 : 3;
+        this.speed = options.speed ?? (kind === "slime" ? 2.6 : 4);
+        this.size = options.size ?? 16;
+        this.brightness = options.brightness ?? 1;
+        this.maxBounces = options.bounces ?? 2;
+        this.radius = (kind === "slime" ? 4 : 3) * this.size / 16;
         this.bounces = 0;
         this.distance = 0;
-        this.life = kind === "slime" ? 200 : 80;
+        this.life = options.life ?? (kind === "slime" ? 200 : 80);
         this.frame = 0;
         this.done = false;
     }
@@ -57,7 +62,7 @@ export class EnemyProjectile {
             const hitY = this.blocked(this.x, nextY, walls, world, tileSize);
             const corner = !hitX && !hitY && this.blocked(nextX, nextY, walls, world, tileSize);
             if (hitX || hitY || corner) {
-                if (this.kind !== "slime" || ++this.bounces > 2) {
+                if (this.kind !== "slime" || ++this.bounces > this.maxBounces) {
                     this.done = true;
                 } else {
                     if (hitX || corner) this.dx *= -1;
@@ -87,7 +92,7 @@ export class EnemyProjectile {
             rotate(Math.atan2(this.dy, this.dx) + Math.PI / 2);
         }
         imageMode(CENTER);
-        image(sprite, 0, 0, 16, 16);
+        image(brightSprite(sprite, this.brightness), 0, 0, this.size, this.size);
         pop();
     }
 }

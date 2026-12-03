@@ -98,8 +98,8 @@ export class LightingRenderer {
      * @param {number[]} scroll - Camera offset in screen pixels, so particles move with the world.
      * @param {number} zoom - Camera zoom, used to find lights and walls in the world.
      */
-    display(lights, time, scroll = [0, 0], zoom = 1) {
-        const placed = this.placeLights(lights, scroll, zoom);
+    display(lights, time, scroll = [0, 0], zoom = 1, diagnostics = false) {
+        const placed = this.placeLights(lights, scroll, zoom, diagnostics);
         const packed = LightingRenderer.packLights(placed);
         const resolution = [this.layer.width, this.layer.height];
 
@@ -140,12 +140,12 @@ export class LightingRenderer {
         // Pass 0: multiply by the light map to darken unlit areas.
         this.renderPass(0);
         blendMode(MULTIPLY);
-        image(this.layer, 0, 0, width, height);
+        image(this.layer, 0, 0, this.layer.width, this.layer.height);
 
         // Pass 1: add particles and glow on top.
         this.renderPass(1);
         blendMode(ADD);
-        image(this.layer, 0, 0, width, height);
+        image(this.layer, 0, 0, this.layer.width, this.layer.height);
 
         blendMode(BLEND);
         pop();
@@ -199,13 +199,15 @@ export class LightingRenderer {
      * @param {number} zoom - Screen pixels per world pixel.
      * @returns {Object[]} Visible lights, up to MAX_LIGHTS, with shadow flags.
      */
-    placeLights(lights, scroll, zoom) {
+    placeLights(lights, scroll, zoom, diagnostics = false) {
         const [cols, rows] = this.gridSize;
         const isBlocked = (col, row) => col < 0 || row < 0 || col >= cols || row >= rows
             || this.blocked[row * cols + col];
         const placed = [];
+        let inspected = 0;
         for (const light of lights) {
             if (placed.length === MAX_LIGHTS) break;
+            inspected++;
             if (!this.mayReachView(light, zoom)) continue;
             if (!this.occlusion) {
                 placed.push(light);
@@ -220,6 +222,8 @@ export class LightingRenderer {
                 this.tileSize, isBlocked);
             placed.push(adjusted);
         }
+        if (diagnostics) this.diagnostics = { submitted: lights.length, rendered: placed.length,
+            rejected: inspected - placed.length, skipped: lights.length - inspected };
         return placed;
     }
 
