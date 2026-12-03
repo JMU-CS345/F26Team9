@@ -1,12 +1,15 @@
 import { loadArt, drawArt } from "./rendering/spriteArt.js";
 import { Player, PlayerStats, StatBars } from "./entities/player.js";
-import { ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
+import { Enemy, ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
 import { Menu } from "./ui/menu.js";
 import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
 import { InventoryMenu } from "./ui/inventoryMenu.js";
 import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
 import { PerformanceMonitor } from "./ui/developerStats.js";
+import { Projectile } from "./combat/spellEffects.js";
+import { debugEnabled, safePlacement, removeOrdinaryEnemies } from "./config/debugSettings.js";
+import { ambientColor, tuneLight } from "./config/lightingSettings.js";
 import { gameSettings } from "./config/gameSettings.js";
 import { DeveloperMenu } from "./ui/developerMenu.js";
 import { LightingRenderer } from "./lighting/lightingRenderer.js";
@@ -204,14 +207,15 @@ function setup() {
     });
     spellCaster.balance = gameSettings;
     spellCaster.walls = walls;
-    bossCaster = new SpellCaster(spellCaster.art);
+    bossCaster = new SpellCaster(spellCaster.art, gameSettings);
     bossCaster.walls = walls;
     bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
     player.stats.balance = gameSettings;
-    developerMenu.onApply = () => { player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); };
+    developerMenu.onApply = () => { player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); applyLightingSettings(); };
     developerMenu.applySettings();
     addPlayerControls();
+    addDebugControls();
     intro = new Intro(introImages);
     GameOver.loadFonts();
 }
@@ -222,7 +226,7 @@ function setup() {
  */
 function createWorld() {
     inTown = false;
-    lighting.ambient = DUNGEON_AMBIENT;
+    lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
     // A new seed every time, so each run gets a different layout.
     const random = createRandom(Date.now());
     // 2-3 chests per level. One is locked in a vault; with three, two are.
@@ -241,7 +245,7 @@ function createWorld() {
     if (bossRoom) {
         enemies = enemies.filter(enemy =>
             !inRoom(bossRoom, enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, TILE_SIZE));
-        boss = spawnMiniboss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random);
+        boss = spawnMiniboss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
         enemies.push(boss);
     }
     // Spells still flying on the old level must not carry over.
@@ -273,6 +277,7 @@ function createWorld() {
     // The orb would otherwise fly in from where the player stood on the old level.
     if (lightOrb) lightOrb.snapTo(player, walls);
 
+    interactPrompt = null;
     syncEnemies();
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
@@ -290,7 +295,7 @@ function enterTown() {
     inTown = true;
     world = town;
     walls = town.collider;
-    lighting.ambient = TOWN_AMBIENT;
+    lighting.ambient = ambientColor(TOWN_AMBIENT, true);
     // The town has no floor/wall tiles, so lights are not blocked there.
     lighting.occlusion = null;
     enemies = [];
@@ -391,7 +396,7 @@ const ARRIVE_FRAMES = 45;
  * @param {Miniboss} dead - The defeated boss.
  */
 function defeatBoss(dead) {
-    const reward = minibossReward(dead.tier);
+    const reward = minibossReward(dead.tier, dead);
     // Given straight away, since the player leaves before pickups could be collected.
     player.stats.gainExperience(reward.xp);
     inventory.addGold(reward.gold);
@@ -541,9 +546,7 @@ function openShop(shopId) {
             balance: () => Math.floor(player.stats.experience) },
             upgrades.offers(player.stats))
         : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
-            merchantOffers(inventory),
-            // A joke "microtransaction": it only opens the Venmo home page.
-            { label: "+ Buy Gold: $1 each", url: "https://venmo.com" });
+            merchantOffers(inventory));
 }
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
@@ -710,6 +713,75 @@ function addPlayerControls() {
     ]);
 }
 
+function addDebugControls() {
+    const activeDungeon = () => !inTown && !gateTimer && !floorChoice && !gameOver;
+    const living = () => enemies.filter(enemy => enemy.isAlive());
+    developerMenu.addPage("Debugging", [
+        { label: "Remove all ordinary enemies (no XP)", confirm: true, priority: 2, action: () => {
+            if (activeDungeon()) showMessage(`Removed ${removeOrdinaryEnemies(enemies)} enemies`, 120);
+        } }
+    ]);
+    developerMenu.addAction("Teleport to miniboss room", () => {
+        if (!activeDungeon() || !bossRoom || !boss?.isAlive()) return;
+        const position = safePlacement(world, walls, TILE_SIZE, bossRoom, player.size, living(),
+            { x: (bossRoom.x + 1) * TILE_SIZE, y: (bossRoom.y + 1) * TILE_SIZE });
+        if (!position) { showMessage("No safe teleport position", 120); return; }
+        Object.assign(player, position);
+        player.stop();
+        camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+        lightOrb.snapTo(player, walls);
+        updateInteractPrompt();
+    }, true);
+    developerMenu.addPage("Debugging.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
+        if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
+        const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
+        const row = Math.floor((player.y + player.size / 2) / TILE_SIZE);
+        const room = world.rooms.find(room => col >= room.x && col < room.x + room.w && row >= room.y && row < room.y + room.h);
+        if (!room) { showMessage("Move into a room to spawn an enemy", 120); return; }
+        const size = gameSettings.get("Enemies." + type + ".size");
+        const position = safePlacement(world, walls, TILE_SIZE, room, size, [...living(), player], player);
+        if (!position) { showMessage("No safe spawn position", 120); return; }
+        const enemy = new Enemy(position.x + (size - 25) / 2, position.y + (size - 25) / 2,
+            enemySprites[type] || {}, { type, health: 2, balance: gameSettings });
+        enemies.push(enemy);
+        enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
+        showMessage("Spawned " + type, 120);
+    } })));
+}
+
+/** Draw debug geometry in world coordinates, without changing collisions. */
+function drawDebugGeometry() {
+    const playerBox = debugEnabled("playerHitbox"), enemyBoxes = debugEnabled("enemyHitboxes");
+    const shots = debugEnabled("projectileHitboxes"), ranges = debugEnabled("attackRanges");
+    if (!playerBox && !enemyBoxes && !shots && !ranges) return;
+    push();
+    noFill();
+    strokeWeight(1 / camera.zoom);
+    const box = entity => { const b = entity.getHitbox(); rect(b.x, b.y, b.w, b.h); };
+    if (playerBox) { stroke(100, 255, 180); box(player); }
+    if (enemyBoxes) { stroke(255, 100, 100); for (const enemy of enemies) if (enemy.isAlive()) box(enemy); }
+    if (shots) {
+        stroke(255, 200, 80);
+        for (const shot of enemyProjectiles) circle(shot.x, shot.y, shot.radius * 2);
+        for (const bomb of enemyBombs) circle(bomb.x, bomb.y, bomb.radius * 2);
+        for (const caster of [spellCaster, bossCaster]) for (const effect of caster.effects) {
+            if (effect instanceof Projectile && !effect.exploding) circle(effect.x, effect.y, Math.max(1, effect.style.collisionRadius * 2 || 0));
+        }
+    }
+    if (ranges) {
+        stroke(175, 125, 255, 150);
+        for (const enemy of enemies) if (enemy.isAlive()) {
+            const kinds = { skeleton: ["sword"], goblin: ["knife", "rush"], slime: ["slime"], bat: ["swoop"] };
+            for (const kind of kinds[enemy.type] || []) {
+                const range = enemy.setting(kind + ".range", 0);
+                if (range > 0) circle(enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, range * 2);
+            }
+            if (enemy.isBoss) circle(enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, enemy.setting("spellRange", 240) * 2);
+        }
+    }
+    pop();
+}
+
 /** Applies the class and sets up the new player's starting kit. */
 function chooseClass(name) {
     selectedClass = name;
@@ -825,11 +897,18 @@ function draw() {
 
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
         const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
+        const freeze = debugEnabled("freeze"), disableAttacks = debugEnabled("disableAttacks");
         for (const enemy of enemies) {
             if (enemy.isAlive() && enemy.pendingSize != null && frameCount % 15 === 0) {
                 enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, enemies, player);
             }
             enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
+            if (freeze) continue;
+            if (disableAttacks) {
+                enemy.swoopFrames = 0; enemy.rushFrames = 0;
+                enemy.updateWander(world, TILE_SIZE, walls, enemies, frameScale);
+                continue;
+            }
             const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, enemies, frameScale);
             const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
                 walls, enemies, enemyBombs, frameScale);
@@ -884,7 +963,7 @@ function draw() {
     if (inTown) townRenderer.display(camera);
     else worldRenderer.display();
     for (const vault of vaults) vault.display();
-    for (const chest of chests) if (visible(chest.x - 10, chest.y - 10, 20, 20)) chest.display();
+    for (const chest of chests) if (visible(chest.x - chest.size / 2, chest.y - chest.size / 2, chest.size, chest.size)) chest.display();
     for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
     for (const shot of enemyProjectiles) {
         const r = Math.max(12, shot.size * Math.SQRT1_2);
@@ -898,9 +977,9 @@ function draw() {
     // Torches, drops, and sparkles are drawn before lighting, so they fade into the
     // dark like everything else instead of showing through walls in unlit rooms.
     for (const torch of torches) if (visible(torch.x - 3, torch.y - 10, 6, 10)) torch.display();
-    for (const drop of xpDrops) if (visible(drop.x - 6, drop.y - 6, 12, 12)) drop.display();
+    for (const drop of xpDrops) if (visible(drop.x - drop.size / 2, drop.y - drop.size / 2, drop.size, drop.size)) drop.display();
     for (const vault of vaults) vault.displayOverlay();
-    for (const chest of chests) if (!chest.rich && visible(chest.x - 10, chest.y - 32, 20, 42)) chest.displayOverlay();
+    for (const chest of chests) if (!chest.rich && visible(chest.x - chest.size / 2 - 8, chest.y - chest.size / 2 - 24, chest.size + 16, chest.size + 24)) chest.displayOverlay();
     // Tree tops cover the player, so they can walk under trees.
     if (inTown) townRenderer.displayCanopy(camera, player);
     pop();
@@ -915,7 +994,13 @@ function draw() {
     spellCaster.display(view);
     bossCaster.display(view);
     lightOrb.display();
+    drawDebugGeometry();
     pop();
+    if (debugEnabled("lightRadii")) {
+        push(); noFill(); stroke(255, 220, 120, 140);
+        for (const light of lights) circle(light.x, light.y, light.radius * 2);
+        pop();
+    }
 
     drawingContext.restore();
 
@@ -1002,6 +1087,14 @@ function draw() {
  * Lights are kept in world pixels and converted to the screen for the lighting pass.
  * @returns {Object[]} Lights as {x, y, radius, color: [r, g, b]} in screen pixels.
  */
+function applyLightingSettings() {
+    lighting.ambient = ambientColor(inTown ? TOWN_AMBIENT : DUNGEON_AMBIENT, inTown);
+    lighting.setResolution(gameSettings.get("Lighting.resolution"));
+    lighting.maxLights = gameSettings.get("Lighting.maxLights");
+    lighting.shadowsEnabled = Boolean(gameSettings.get("Lighting.shadows"));
+    lighting.particlesEnabled = Boolean(gameSettings.get("Lighting.particles"));
+}
+
 function getLights() {
     const toScreen = light => {
         const [x, y] = camera.toScreen(light.x, light.y);
@@ -1010,11 +1103,16 @@ function getLights() {
     const centerX = camera.viewWidth / 2;
     const distanceToCenter = light => (light.x - centerX) ** 2 + (light.y - height / 2) ** 2;
 
-    const allTorches = torches.flatMap(torch => torch.getLights()).map(toScreen);
+    const torchBrightness = gameSettings.get("Lighting.torchBrightness");
+    const torchRadius = gameSettings.get("Lighting.torchRadius");
+    const allTorches = torches.flatMap(torch => torch.getLights())
+        .map(light => toScreen(tuneLight(light, torchBrightness, torchRadius)));
     const torchLights = allTorches.filter(light => lighting.mayReachView(light, camera.zoom))
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
-    return [...lightOrb.getLights(), ...spellCaster.getLights(), ...bossCaster.getLights(),
+    const orbLights = lightOrb.getLights().map(light => tuneLight(light,
+        gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")));
+    return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
         ...(boss ? boss.getLights() : [])].map(toScreen)
         .concat(torchLights);
 }

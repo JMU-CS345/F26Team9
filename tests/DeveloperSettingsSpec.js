@@ -57,7 +57,7 @@ describe("Shared developer settings", () => {
         expect(dev.pageKey).toBe("Enemies");
         dev.handleInput("shiftright");
         expect(dev.path.length).toBe(0);
-        dev.categoryIndex = dev.categories.findIndex(c => c.label === "Configuration");
+        dev.categoryIndex = dev.categories.findIndex(c => c.label === "Save Settings");
         dev.handleInput("enter");
         expect(dev.pageRows.map(row => row.label)).toEqual(["Download settings", "Save as global defaults", "Import settings", "Reset to global defaults"]);
     });

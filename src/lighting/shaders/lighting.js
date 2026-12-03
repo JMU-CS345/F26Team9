@@ -214,6 +214,7 @@ uniform float uTime;
 uniform vec2 uScroll;     // camera offset, so motes stay put in the world
 uniform vec3 uAmbient;    // color where no light reaches
 uniform int uPass;
+uniform float uParticles;
 uniform sampler2D uLightMap; // light totals from LIGHTING_FRAG, same size as this layer
 
 float hash(vec2 p) {
@@ -282,7 +283,8 @@ void main() {
         // Motes are faint in the dark and bright near a light.
         vec3 lit = uAmbient + light;
         float brightness = clamp(max(lit.r, max(lit.g, lit.b)), 0.0, 1.0);
-        vec3 moteColor = vec3(1.0, 0.9, 0.65) * motes(pos + uScroll) * (0.2 + 0.8 * brightness);
+        vec3 moteColor = vec3(0.0);
+        if (uParticles > 0.5) moteColor = vec3(1.0, 0.9, 0.65) * motes(pos + uScroll) * (0.2 + 0.8 * brightness);
         vec3 glow = light * 0.12;
         gl_FragColor = vec4(dither(moteColor + glow), 1.0);
     }

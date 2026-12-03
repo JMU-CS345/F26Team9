@@ -1,3 +1,4 @@
+import { gameSettings } from "../config/gameSettings.js";
 import { drawArt } from "../rendering/spriteArt.js";
 import { drawItemIcon } from "../ui/itemIcons.js";
 
@@ -41,6 +42,17 @@ export const LOOT_TABLE = [
     { kind: "gear", ids: WEAPON_SPELLS, weight: 10 }
 ];
 
+const chestPrefix = "Drops & objects.";
+const lootLabels = ["Gold", "Healing potion", "Any potion", "Fire bomb", "Equipment", "Spell"];
+gameSettings.define(chestPrefix + "chestSize", "Chest size", 20, 10, 40, 2, { priority: 1 });
+gameSettings.define(chestPrefix + "chestRange", "Chest interaction distance", OPEN_RANGE, 8, 80, 2);
+gameSettings.define(chestPrefix + "goldMin", "Chest gold minimum", GOLD_MIN, 0, 500, 5);
+gameSettings.define(chestPrefix + "goldMax", "Chest gold maximum", GOLD_MAX, 0, 500, 5);
+gameSettings.define(chestPrefix + "vaultGold", "Vault bonus gold", VAULT_BONUS_GOLD, 0, 500, 5);
+LOOT_TABLE.forEach((entry, i) => gameSettings.define(chestPrefix + "Loot weights." + i,
+    lootLabels[i] + " weight", entry.weight, 0, 100, 5));
+const chestSetting = key => gameSettings.get(chestPrefix + key);
+
 /**
  * Picks a chest's reward.
  * @param {function(): number} random - Random number source in [0, 1).
@@ -49,10 +61,14 @@ export const LOOT_TABLE = [
  * @returns {Object} {type: "gold", amount} or {type: "item", id}.
  */
 export function rollChestLoot(random, inventory, rich = false) {
-    const gold = () => ({ type: "gold", amount: GOLD_MIN + Math.floor(random() * (GOLD_MAX - GOLD_MIN + 1)) });
+    const min = Math.min(chestSetting("goldMin"), chestSetting("goldMax"));
+    const max = Math.max(chestSetting("goldMin"), chestSetting("goldMax"));
+    const gold = () => ({ type: "gold", amount: min + Math.floor(random() * (max - min + 1)) });
     const pick = list => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
 
-    const table = rich ? LOOT_TABLE.filter(entry => entry.kind !== "gold") : LOOT_TABLE;
+    const table = LOOT_TABLE.map((entry, i) => ({ ...entry, weight: chestSetting("Loot weights." + i) }))
+        .filter(entry => entry.weight > 0 && (!rich || entry.kind !== "gold"));
+    if (!table.length) return gold();
     const total = table.reduce((sum, entry) => sum + entry.weight, 0);
     let roll = random() * total;
     let entry = table[table.length - 1];
@@ -94,7 +110,7 @@ export class Chest {
         const cx = player.x + player.size / 2;
         // Use the player's feet, which is where they stand on the floor.
         const cy = player.y + player.size * 0.8;
-        return Math.hypot(this.x - cx, this.y - cy) <= OPEN_RANGE;
+        return Math.hypot(this.x - cx, this.y - cy) <= chestSetting("chestRange");
     }
 
     /**
@@ -114,15 +130,16 @@ export class Chest {
         } else {
             if (reward.type !== "gold") {
                 reward.type = "gold";
-                reward.amount = GOLD_MIN;
+                reward.amount = Math.min(chestSetting("goldMin"), chestSetting("goldMax"));
             }
             inventory.addGold(reward.amount);
             reward.name = reward.amount + " gold";
         }
         if (this.rich) {
-            inventory.addGold(VAULT_BONUS_GOLD);
-            reward.bonusGold = VAULT_BONUS_GOLD;
-            reward.name += " + " + VAULT_BONUS_GOLD + " gold";
+            const bonus = chestSetting("vaultGold");
+            inventory.addGold(bonus);
+            reward.bonusGold = bonus;
+            reward.name += " + " + bonus + " gold";
         }
         this.reward = reward;
         return reward;
@@ -133,14 +150,19 @@ export class Chest {
         if (this.opened) this.openAge += frameScale;
     }
 
+    get size() { return chestSetting("chestSize"); }
+
     /** Draws a 16 x 12 pixel-art chest; open chests show an empty, dark inside. */
     display() {
         if (drawArt("dungeon/chest.png", this.opened ? 1 : 0, 0, 2, 1,
-            Math.round(this.x - 10), Math.round(this.y - 10), 20, 20)) return;
+            Math.round(this.x - this.size / 2), Math.round(this.y - this.size / 2), this.size, this.size)) return;
         const left = Math.round(this.x - 8);
         const top = Math.round(this.y - 6);
         push();
         noStroke();
+        translate(this.x, this.y);
+        scale(this.size / 20);
+        translate(-this.x, -this.y);
         // Shadow.
         fill(0, 0, 0, 90);
         rect(left, top + 11, 16, 2);
@@ -185,6 +207,9 @@ export class Chest {
         push();
         noStroke();
         if (!this.opened) {
+            translate(this.x, this.y);
+            scale(this.size / 20);
+            translate(-this.x, -this.y);
             const t = (typeof millis === "function" ? millis() : 0) / 1000 + this.x * 0.01;
             const glint = (Math.sin(t * 3) + 1) / 2;
             if (drawArt("effects/glint.png", Math.floor(t * 6) % 3, 0, 3, 1,
@@ -200,7 +225,7 @@ export class Chest {
         } else if (this.reward && this.openAge < 70) {
             const rise = Math.min(1, this.openAge / 30);
             const alpha = 255 * Math.min(1, (70 - this.openAge) / 20);
-            const y = this.y - 10 - rise * 12;
+            const y = this.y - this.size / 2 - rise * 12;
             if (this.reward.item) {
                 drawItemIcon(this.reward.item, this.x - 8, y - 8, 16, alpha);
             } else if (!drawArt("pickups/gold-coin.png", 0, 0, 1, 1, this.x - 4, y - 4, 8, 8, alpha)) {

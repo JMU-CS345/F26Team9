@@ -1,0 +1,40 @@
+import { gameSettings } from "./gameSettings.js";
+
+for (const [key, label] of [
+    ["freeze", "Freeze enemies"], ["disableAttacks", "Disable enemy attacks"],
+    ["playerHitbox", "Show player hitbox"], ["enemyHitboxes", "Show enemy hitboxes"],
+    ["projectileHitboxes", "Show projectile hitboxes"], ["attackRanges", "Show attack ranges"],
+    ["lightRadii", "Show light radii"]
+]) gameSettings.define("Debugging." + key, label + " (0 off / 1 on)", 0, 0, 1, 1,
+    { sessionOnly: true, priority: key === "freeze" || key === "disableAttacks" ? 0 : 10 });
+
+export const debugEnabled = key => Boolean(gameSettings.get("Debugging." + key));
+
+// Find a floor tile whose full body fits, not just its center.
+export function safePlacement(world, walls, tileSize, room, size, occupied, origin) {
+    const candidates = [];
+    for (let row = room.y; row < room.y + room.h; row++) {
+        for (let col = room.x; col < room.x + room.w; col++) {
+            const x = (col + 0.5) * tileSize - size / 2;
+            const y = (row + 0.5) * tileSize - size / 2;
+            if (!world.isFloor(col, row)) continue;
+            let floor = true;
+            for (let r = Math.floor(y / tileSize); r <= Math.floor((y + size - 0.001) / tileSize); r++)
+                for (let c = Math.floor(x / tileSize); c <= Math.floor((x + size - 0.001) / tileSize); c++)
+                    if (!world.isFloor(c, r)) floor = false;
+            if (!floor || walls.overlaps({ x, y, w: size, h: size })) continue;
+            if (occupied.some(e => x < e.x + e.size && x + size > e.x && y < e.y + e.size && y + size > e.y)) continue;
+            candidates.push({ x, y });
+        }
+    }
+    candidates.sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y));
+    return candidates[0] || null;
+}
+
+export function removeOrdinaryEnemies(enemies) {
+    let count = 0;
+    for (const enemy of enemies) {
+        if (!enemy.isBoss && enemy.isAlive()) { enemy.health = 0; count++; }
+    }
+    return count;
+}

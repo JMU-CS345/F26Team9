@@ -43,7 +43,7 @@ export function defineSpellSettings(prefix, id, boss = false) {
 
 function projectileStyle(tuning, caster, size = [48, 36]) {
     return { speed: tuning.speed, range: tuning.range, damage: spellDamage(tuning.damage, caster),
-        size: size.map(value => value * (tuning.size ?? 1)), lightRadius: tuning.lightRadius * (tuning.lightScale ?? 1),
+        size: size.map(value => value * (tuning.size ?? 1)), sizeScale: tuning.size ?? 1, lightRadius: tuning.lightRadius * (tuning.lightScale ?? 1),
         spriteBrightness: tuning.spriteBrightness ?? 1, effectBrightness: tuning.effectBrightness ?? 1,
         collisionRadius: tuning.collisionRadius ?? 0 };
 }
@@ -55,7 +55,8 @@ function projectileStyle(tuning, caster, size = [48, 36]) {
  * @returns {number} Total damage.
  */
 export function spellDamage(base, caster) {
-    return base + ((caster && caster.spellPower) || 0);
+    const power = base + ((caster && caster.spellPower) || 0);
+    return caster?.isBoss ? power * (caster.setting?.("spellDamage", 1) ?? 1) : power;
 }
 
 /**

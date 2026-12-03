@@ -1,5 +1,7 @@
 import { drawArt } from "../rendering/spriteArt.js";
 import { Enemy } from "./enemy.js";
+import { gameSettings } from "../config/gameSettings.js";
+import { defineSpellSettings } from "../combat/spellCaster.js";
 
 /**
  * Minibosses: one per dungeon level, guarding the room farthest from the start.
@@ -49,6 +51,35 @@ const SPELL_RANGE = 240;
 // Below this fraction of its health a boss is enraged and casts faster.
 const ENRAGE_AT = 0.5;
 
+// Each boss inherits attack mechanics, not the ordinary enemy's settings.
+for (const type of MINIBOSS_TYPES) {
+    const prefix = "Minibosses." + type;
+    const define = (key, label, initial, min, max, step, priority = 10) =>
+        gameSettings.define(prefix + "." + key, label, initial, min, max, step, { priority });
+    define("health", "Health (x tier)", 1, 0.25, 5, 0.25, 0);
+    define("damage", "Attack damage (x tier)", 1, 0, 5, 0.25, 1);
+    define("size", "Physical size (x)", 1, 0.5, 1.5, 0.1, 2);
+    define("brightness", "Sprite brightness (x)", 1, 0, 1.5, 0.05, 3);
+    define("spellDamage", "Spell damage (x tier)", 1, 0, 5, 0.25, 4);
+    define("speed", "Movement speed (x tier)", 1, 0.25, 3, 0.25, 5);
+    define("xp", "XP reward (x tier)", 1, 0, 5, 0.25, 6);
+    define("gold", "Gold reward (x tier)", 1, 0, 5, 0.25, 7);
+    define("spellCooldown", "Spell interval (x tier)", 1, 0.25, 3, 0.25);
+    define("spellRange", "Spell cast range", SPELL_RANGE, 25, 600, 10);
+    define("enrage", "Enrage health fraction", ENRAGE_AT, 0, 1, 0.05);
+    if (MINIBOSS_SPELLS[type].includes("heal_spell")) define("heal", "Heal fraction", 0.25, 0, 1, 0.05);
+    const attackPrefix = "Enemies." + type + ".";
+    for (const [key, def] of [...gameSettings.definitions]) {
+        if (!key.startsWith(attackPrefix)) continue;
+        const rest = key.slice(attackPrefix.length);
+        if (!rest.includes(".")) continue;
+        // A zero count means the tier's normal volley, not zero projectiles.
+        if (rest === "slime.count") define(rest, "Projectile count (0 = tier)", 0, 0, 12, 1);
+        else define(rest, def.label, def.initial, def.min, def.max, def.step, def.priority);
+    }
+    for (const id of MINIBOSS_SPELLS[type]) defineSpellSettings(prefix + ".Spells", id, true);
+}
+
 /**
  * Stats for the boss of a given tier. Tier 1 is the first boss; each boss
  * defeated raises the tier by one.
@@ -85,13 +116,15 @@ export class Miniboss extends Enemy {
      * @param {number} tier - Difficulty tier, 1 or higher.
      * @param {function(): number} random - Random number source.
      */
-    constructor(x, y, sprites = {}, tier = 1, random = Math.random) {
+    constructor(x, y, sprites = {}, tier = 1, random = Math.random, balance = null) {
         const stats = minibossStats(tier);
-        super(x, y, sprites, { ...stats, random });
+        super(x, y, sprites, { ...stats, random, balance });
         this.isBoss = true;
+        this.balancePrefix = "Minibosses." + this.type;
         this.tier = Math.max(1, Math.floor(tier));
         this.name = MINIBOSS_NAMES[this.type];
         this.size = BASE_SIZE * MINIBOSS_SCALE;
+        this.baseSize = this.size;
         this.hitbox = { x: 0, y: 0, w: this.size, h: this.size };
         this.spellPower = stats.spellPower;
         this.spells = stats.spells;
@@ -102,13 +135,13 @@ export class Miniboss extends Enemy {
 
     /** @returns {boolean} True below half health, when spells come faster. */
     get enraged() {
-        return this.health < this.maxHealth * ENRAGE_AT;
+        return this.health < this.maxHealth * this.setting("enrage", ENRAGE_AT);
     }
 
     /** The heal spell restores a quarter of the boss's health. */
     heal() {
         if (this.isAlive()) {
-            this.health = Math.min(this.maxHealth, this.health + Math.ceil(this.maxHealth / 4));
+            this.health = Math.min(this.maxHealth, this.health + Math.ceil(this.maxHealth * this.setting("heal", 0.25)));
         }
     }
 
@@ -186,7 +219,7 @@ export class Miniboss extends Enemy {
         const dx = player.x + player.size / 2 - x;
         const dy = player.y + player.size / 2 - y;
         const distance = Math.hypot(dx, dy);
-        if (distance < 1 || distance > SPELL_RANGE) return null;
+        if (distance < 1 || distance > this.setting("spellRange", SPELL_RANGE)) return null;
         const aim = [dx / distance, dy / distance];
         if (caster.walls && caster.walls.castRay(x, y, aim, distance) < distance - 2) return null;
 
@@ -196,7 +229,7 @@ export class Miniboss extends Enemy {
         caster.cooldowns[id] = 0;
         if (!caster.cast(id, this, aim)) return null;
         this.updateDirection(dx, dy);
-        this.spellCooldown = this.spellCooldownLength * (this.enraged ? 0.6 : 1);
+        this.spellCooldown = this.spellCooldownLength * this.setting("spellCooldown", 1) * (this.enraged ? 0.6 : 1);
         return id;
     }
 }
@@ -245,14 +278,14 @@ export function inRoom(room, x, y, tileSize) {
  * @param {function(): number} random - Random number source.
  * @returns {Miniboss}
  */
-export function spawnMiniboss(world, room, tileSize, spritesByType, tier, random = Math.random) {
+export function spawnMiniboss(world, room, tileSize, spritesByType, tier, random = Math.random, balance = null) {
     const type = minibossStats(tier).type;
     const size = BASE_SIZE * MINIBOSS_SCALE;
     const col = room.x + Math.floor(room.w / 2);
     const row = room.y + Math.floor(room.h / 2);
     return new Miniboss(col * tileSize - size / 2 + tileSize / 2,
         row * tileSize - size / 2 + tileSize / 2,
-        (spritesByType && spritesByType[type]) || {}, tier, random);
+        (spritesByType && spritesByType[type]) || {}, tier, random, balance);
 }
 
 /**
@@ -277,6 +310,7 @@ export function playerAsTarget(player) {
  * @param {number} tier - The boss's tier.
  * @returns {Object} {xp, gold}.
  */
-export function minibossReward(tier) {
-    return { xp: 60 + 40 * tier, gold: 25 * tier };
+export function minibossReward(tier, boss = null) {
+    return { xp: Math.round((60 + 40 * tier) * (boss?.setting("xp", 1) ?? 1)),
+        gold: Math.round(25 * tier * (boss?.setting("gold", 1) ?? 1)) };
 }
