@@ -43,7 +43,7 @@ export function applyGear(player, inventory) {
  * @returns {Object} {used: boolean, message: string}
  */
 export function useItem(id, context) {
-    const { player, inventory, enemies = [], effects = null, onDefeat = null } = context;
+    const { player, inventory, enemies = [], effects = null, onDefeat = null, walls = null } = context;
     const stats = player.stats;
     if (!inventory.has(id)) return { used: false, message: "You have no " + id };
 
@@ -80,6 +80,9 @@ export function useItem(id, context) {
                 const ex = enemy.x + enemy.size / 2;
                 const ey = enemy.y + enemy.size / 2;
                 if (Math.hypot(ex - cx, ey - cy) > BOMB_RADIUS + enemy.size / 4) continue;
+                const distance=Math.hypot(ex-cx,ey-cy);
+                if (walls?.world?.roomIds && distance>0 &&
+                    walls.castRay(cx,cy,[(ex-cx)/distance,(ey-cy)/distance],distance)<distance) continue;
                 enemy.takeDamage(BOMB_DAMAGE);
                 hits++;
                 if (!enemy.isAlive() && onDefeat) onDefeat(enemy);

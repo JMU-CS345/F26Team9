@@ -1,3 +1,4 @@
+import { boxInRoom } from "../world/roomEncounter.js";
 import { gameSettings } from "./gameSettings.js";
 
 for (const [key, label] of [
@@ -22,7 +23,8 @@ export function safePlacement(world, walls, tileSize, room, size, occupied, orig
             for (let r = Math.floor(y / tileSize); r <= Math.floor((y + size - 0.001) / tileSize); r++)
                 for (let c = Math.floor(x / tileSize); c <= Math.floor((x + size - 0.001) / tileSize); c++)
                     if (!world.isFloor(c, r)) floor = false;
-            if (!floor || walls.overlaps({ x, y, w: size, h: size })) continue;
+            if (!floor || !boxInRoom(world, room.id, { x, y, w: size, h: size }, tileSize) ||
+                walls.overlaps({ x, y, w: size, h: size })) continue;
             if (occupied.some(e => x < e.x + e.size && x + size > e.x && y < e.y + e.size && y + size > e.y)) continue;
             candidates.push({ x, y });
         }

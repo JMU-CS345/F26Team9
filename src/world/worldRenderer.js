@@ -29,6 +29,8 @@ export class WorldRenderer {
         this.wallSheet = wallSheet;
         this.tileSize = tileSize;
         this.cache = null;
+        this.chunks = [];
+        this.cacheBytes = 0;
         this.x = 0;
         this.y = 0;
     }
@@ -42,15 +44,47 @@ export class WorldRenderer {
     build(world, x, y) {
         this.x = x;
         this.y = y;
-        if (this.cache) this.cache.remove();
+        for (const chunk of this.chunks) chunk.graphics.remove();
+        this.chunks = [];
+        this.cache = null;
+        this.cacheBytes = 0;
 
         const size = this.tileSize;
-        this.cache = createGraphics(world.cols * size, world.rows * size);
-        this.cache.noSmooth();
+        const fullWidth = world.cols * size;
+        const fullHeight = world.rows * size;
+        // Large/elongated maps can exceed browser canvas or GPU texture limits.
+        // Cache only nonempty chunks when the full buffer would exceed 16 MiB or 4096px.
+        const chunkSize = fullWidth > 4096 || fullHeight > 4096 || fullWidth * fullHeight * 4 > 16 * 1024 * 1024
+            ? 32 : Math.max(world.cols, world.rows);
+        for (let top = 0; top < world.rows; top += chunkSize) {
+            for (let left = 0; left < world.cols; left += chunkSize) {
+                const right = Math.min(left + chunkSize, world.cols);
+                const bottom = Math.min(top + chunkSize, world.rows);
+                let hasTiles = false;
+                for (let row = top; row < bottom && !hasTiles; row++) {
+                    for (let col = left; col < right; col++) {
+                        if (world.isFloor(col, row) || world.isWall(col, row)) { hasTiles = true; break; }
+                    }
+                }
+                if (!hasTiles) continue;
+                const w = (right - left) * size, h = (bottom - top) * size;
+                this.cache = createGraphics(w, h);
+                this.cache.pixelDensity(1);
+                this.cache.noSmooth();
+                this.cache.push();
+                this.cache.translate(-left * size, -top * size);
+                this.drawRegion(world, left, top, right, bottom);
+                this.cache.pop();
+                this.chunks.push({ graphics: this.cache, x: left * size, y: top * size, w, h });
+                this.cacheBytes += w * h * 4;
+            }
+        }
+    }
 
-        for (let row = 0; row < world.rows; row++) {
-            for (let col = 0; col < world.cols; col++) {
-                // Only real floor: the space behind a wall stays dark.
+    /** Draw using world coordinates; the chunk's transform translates to local pixels. */
+    drawRegion(world, left, top, right, bottom) {
+        for (let row = top; row < bottom; row++) {
+            for (let col = left; col < right; col++) {
                 const floor = world.floor.get(col, row);
                 if (floor !== FLOOR.EMPTY) {
                     this.drawTile(this.floorSheet, WorldRenderer.FLOOR_SHEET_COLS, floor, col, row);
@@ -58,9 +92,8 @@ export class WorldRenderer {
                 }
             }
         }
-
-        for (let row = 0; row < world.rows; row++) {
-            for (let col = 0; col < world.cols; col++) {
+        for (let row = top; row < bottom; row++) {
+            for (let col = left; col < right; col++) {
                 const wall = world.walls.get(col, row);
                 if (wall === WALL.NONE) continue;
                 const materialOffset = (wall - 1) * WALL_ROWS_PER_MATERIAL * WALL_SHEET_COLS;
@@ -123,7 +156,12 @@ export class WorldRenderer {
     }
 
     /** Draws the world onto the canvas. */
-    display() {
-        if (this.cache) image(this.cache, this.x, this.y);
+    display(view = null) {
+        for (const chunk of this.chunks) {
+            const x = this.x + chunk.x, y = this.y + chunk.y;
+            if (view && (x + chunk.w < view.left || x > view.right ||
+                y + chunk.h < view.top || y > view.bottom)) continue;
+            image(chunk.graphics, x, y);
+        }
     }
 }
