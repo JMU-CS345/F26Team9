@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 /** A small pickup left where a defeated enemy stood. */
 export class XpDrop {
     constructor(x, y, amount = 20) {
@@ -18,13 +19,14 @@ export class XpDrop {
         return true;
     }
 
-    /** Two pixel-art squares make a visible gold XP pickup. */
+    /** Draws the blue XP crystal, with a procedural fallback. */
     display() {
+        if (drawArt("pickups/xp-crystal.png", 0, 0, 1, 1, this.x - 6, this.y - 6, 12, 12)) return;
         push();
         noStroke();
-        fill(235, 179, 55);
+        fill(65, 150, 245);
         rect(this.x - 5, this.y - 5, 10, 10);
-        fill(255, 244, 161);
+        fill(180, 230, 255);
         rect(this.x - 2, this.y - 2, 4, 4);
         pop();
     }

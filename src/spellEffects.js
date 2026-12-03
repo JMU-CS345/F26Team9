@@ -1,3 +1,5 @@
+import { Camera } from "./camera.js";
+
 /**
  * Visual spell effects. Each effect updates itself, reports the lights it gives off,
  * and draws itself. Effects are emissive: they are drawn after the lighting pass
@@ -68,6 +70,7 @@ export class SpriteSheet {
         const frameHeight = this.image.height / this.rows;
         const sx = (frame % this.cols) * frameWidth;
         const sy = Math.floor(frame / this.cols) * frameHeight;
+        imageMode(CORNER);
         image(this.image, -w / 2, -h / 2, w, h, sx, sy, frameWidth, frameHeight);
     }
 }
@@ -117,6 +120,8 @@ export class Projectile {
         this.done = false;
         this.sparks = [];
         this.sparkTimer = 0;
+        this.trailPoints = [];
+        this.trailDistance = 0;
     }
 
     /** @returns {boolean} True once the bolt has hit something. */
@@ -181,6 +186,15 @@ export class Projectile {
             this.x = Math.max(0, Math.min(this.x, w));
             this.y = Math.max(0, Math.min(this.y, h));
             this.explodeAge = 0;
+        }
+        // Record actual positions, after wall and enemy collision has been resolved.
+        if (this.style.trail && !this.exploding) {
+            this.trailDistance += Math.hypot(this.x - previousX, this.y - previousY);
+            if (this.trailDistance >= 10) {
+                this.trailPoints.push({ x: previousX, y: previousY, angle: Math.atan2(this.y - previousY, this.x - previousX) });
+                if (this.trailPoints.length > 4) this.trailPoints.shift();
+                this.trailDistance = 0;
+            }
         }
     }
 
@@ -299,9 +313,49 @@ export class Projectile {
         }];
     }
 
+    /** Map logical animation slots to the compact sheets without changing their timing. */
+    spriteFrame(frame) {
+        const kind = this.style.compact;
+        if (!kind) return frame;
+        const slot = Math.floor(frame);
+        if (slot < Projectile.EXPLODE_FIRST) {
+            const travel = slot - Projectile.TRAVEL_FIRST;
+            if (kind === "mind") return travel % 2;
+            if (kind === "stone") return travel % 4;
+            return Math.floor(travel / 2);
+        }
+        const impact = slot - Projectile.EXPLODE_FIRST;
+        if (kind === "mind") return Math.min(11, 2 + impact);
+        if (kind === "stone") return Math.min(13, 4 + impact);
+        return 8 + Math.floor(impact / 2);
+    }
+
+    /** Draw bounded, fading fragments along the actual flight path. */
+    displayTrail(view) {
+        if (!this.style.trail || !this.trailPoints.length) return;
+        const fade = this.exploding ? Math.max(0, 1 - this.explodeAge / 24) : 1;
+        if (!fade) return;
+        for (let i = 0; i < this.trailPoints.length; i++) {
+            const point = this.trailPoints[i];
+            if (view && !Camera.visible(view, point.x - 12, point.y - 12, 24, 24)) continue;
+            const strength = (i + 1) / this.trailPoints.length;
+            const slot = Math.floor(this.age / 3 + i) % 4;
+            const stone = this.style.compact === "stone";
+            push();
+            translate(point.x, point.y);
+            rotate(point.angle);
+            tint(255, 180 * strength * fade);
+            this.style.trail.drawFrame(stone ? slot % 2 : Math.floor(slot / 2),
+                (stone ? 12 : 22) * strength, 8 * strength);
+            pop();
+        }
+    }
+
     /** Draws the sparks, then the bolt's current frame turned to follow its path. */
-    display() {
-        this.displaySparks();
+    display(view) {
+        this.displayTrail(view);
+        this.displaySparks(view);
+        if (view && !Camera.visible(view, this.x - 31, this.y - 31, 62, 62)) return;
 
         const explodeEnd = Projectile.EXPLODE_FIRST + Projectile.EXPLODE_COUNT;
         if (this.exploding && this.explodeAge / Projectile.FRAME_TIME >= Projectile.EXPLODE_COUNT) {
@@ -319,17 +373,18 @@ export class Projectile {
         // Optional tint and size let one sprite sheet serve several spells.
         if (this.style.tint) tint(...this.style.tint);
         const [w, h] = this.style.size || [48, 36];
-        this.style.sheet.drawFrame(frame, w, h);
+        this.style.sheet.drawFrame(this.spriteFrame(frame), w, h);
         pop();
     }
 
     /** Draws sparks with additive blending so overlapping sparks glow brighter. */
-    displaySparks() {
+    displaySparks(view) {
         const [r, g, b] = this.style.sparkColor || [255, 190, 90];
         push();
         noStroke();
         blendMode(ADD);
         for (const spark of this.sparks) {
+            if (view && !Camera.visible(view, spark.x - 2, spark.y - 2, 4, 4)) continue;
             const fade = 1 - spark.age / spark.life;
             fill(r, g, b, 255 * fade);
             circle(spark.x, spark.y, spark.size * (0.5 + 0.5 * fade));

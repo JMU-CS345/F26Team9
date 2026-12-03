@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 /**
  * What happens when the player presses the hotkey of a non-spell item.
  * Spells are handled by SpellCaster; everything else (potions, tools, gear) is here.
@@ -127,6 +128,9 @@ export class Blast {
 
     display() {
         const t = this.progress;
+        const size = this.radius * 2;
+        if (drawArt("effects/fire-bomb-blast.png", Math.min(5, Math.floor(t * 6)), 0, 6, 1,
+            this.x - size / 2, this.y - size / 2, size, size, 255 * (1 - t))) return;
         push();
         noFill();
         stroke(255, 160, 60, 255 * (1 - t));
@@ -168,6 +172,9 @@ export class PotionGlow {
     display() {
         const [x, y] = this.center;
         const t = this.age / PotionGlow.DURATION;
+        const size = 16 + 24 * t;
+        if (drawArt("effects/potion-pulse.png", Math.min(3, Math.floor(t * 4)), 0, 4, 1,
+            x - size / 2, y - size / 2, size, size, 200 * (1 - t), this.color)) return;
         push();
         noFill();
         stroke(...this.color, 200 * (1 - t));

@@ -20,6 +20,9 @@ export class WallCollider {
         // gate's tiles are fully solid, so the player, enemies, and every spell or
         // projectile that checks walls is stopped by it.
         this.gates = [];
+        this.cache = new Array(world.cols * world.rows);
+        this.floorRevision = world.floor?.revision;
+        this.wallRevision = world.walls?.revision;
     }
 
     /**
@@ -43,18 +46,34 @@ export class WallCollider {
      * @returns {Object[]} Rectangles as {x, y, w, h} in world pixels; empty if not a wall.
      */
     solidRects(col, row) {
+        return this.#cachedRects(col, row).map(rect => ({ ...rect }));
+    }
+
+    /** Internal static geometry; live gates always take precedence. */
+    #cachedRects(col, row) {
         const left = col * this.tileSize;
         const top = row * this.tileSize;
         const unit = this.unit;
         if (this.gateBlocks(col, row)) {
             return [{ x: left, y: top, w: this.tileSize, h: this.tileSize }];
         }
-        return this.world.wallPieces(col, row).flatMap(piece => piece.rects.map(rect => ({
+        const world = this.world;
+        if (this.floorRevision !== world.floor?.revision || this.wallRevision !== world.walls?.revision) {
+            this.cache.fill(undefined);
+            this.floorRevision = world.floor?.revision;
+            this.wallRevision = world.walls?.revision;
+        }
+        const inBounds = col >= 0 && row >= 0 && col < world.cols && row < world.rows;
+        const index = row * world.cols + col;
+        if (inBounds && this.cache[index]) return this.cache[index];
+        const rects = world.wallPieces(col, row).flatMap(piece => piece.rects.map(rect => ({
             x: left + rect.x * unit,
             y: top + rect.y * unit,
             w: rect.w * unit,
             h: rect.h * unit
         })));
+        if (inBounds) this.cache[index] = rects;
+        return rects;
     }
 
     /**
@@ -63,6 +82,15 @@ export class WallCollider {
      * @returns {Object[]} Overlapping solid rectangles.
      */
     hits(box) {
+        return this.findHits(box, false);
+    }
+
+    /** True if any solid rectangle strictly overlaps the box. */
+    overlaps(box) {
+        return this.findHits(box, true);
+    }
+
+    findHits(box, firstOnly) {
         const size = this.tileSize;
         const firstCol = Math.floor(box.x / size);
         const lastCol = Math.floor((box.x + box.w) / size);
@@ -72,15 +100,16 @@ export class WallCollider {
         const found = [];
         for (let row = firstRow; row <= lastRow; row++) {
             for (let col = firstCol; col <= lastCol; col++) {
-                for (const rect of this.solidRects(col, row)) {
+                for (const rect of this.#cachedRects(col, row)) {
                     if (box.x < rect.x + rect.w && rect.x < box.x + box.w
                             && box.y < rect.y + rect.h && rect.y < box.y + box.h) {
-                        found.push(rect);
+                        if (firstOnly) return true;
+                        found.push({ ...rect });
                     }
                 }
             }
         }
-        return found;
+        return firstOnly ? false : found;
     }
 
     /**
@@ -91,7 +120,7 @@ export class WallCollider {
     blocksPoint(x, y) {
         const col = Math.floor(x / this.tileSize);
         const row = Math.floor(y / this.tileSize);
-        return this.solidRects(col, row).some(rect =>
+        return this.#cachedRects(col, row).some(rect =>
             x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h);
     }
 

@@ -12,6 +12,7 @@ export class TileLayer {
         this.cols = cols;
         this.rows = rows;
         this.fill = fill;
+        this.revision = 0;
         this.cells = new Array(cols * rows).fill(fill);
     }
 
@@ -40,6 +41,9 @@ export class TileLayer {
      * @param {number} value - New value.
      */
     set(col, row, value) {
-        if (this.inBounds(col, row)) this.cells[row * this.cols + col] = value;
+        if (this.inBounds(col, row) && this.get(col, row) !== value) {
+            this.cells[row * this.cols + col] = value;
+            this.revision++;
+        }
     }
 }

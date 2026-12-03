@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 import { drawItemIcon } from "./itemIcons.js";
 
 /**
@@ -134,6 +135,8 @@ export class Chest {
 
     /** Draws a 16 x 12 pixel-art chest; open chests show an empty, dark inside. */
     display() {
+        if (drawArt("dungeon/chest.png", this.opened ? 1 : 0, 0, 2, 1,
+            Math.round(this.x - 10), Math.round(this.y - 10), 20, 20)) return;
         const left = Math.round(this.x - 8);
         const top = Math.round(this.y - 6);
         push();
@@ -184,6 +187,11 @@ export class Chest {
         if (!this.opened) {
             const t = (typeof millis === "function" ? millis() : 0) / 1000 + this.x * 0.01;
             const glint = (Math.sin(t * 3) + 1) / 2;
+            if (drawArt("effects/glint.png", Math.floor(t * 6) % 3, 0, 3, 1,
+                Math.round(this.x + 2), Math.round(this.y - 9), 5, 5, 60 + 160 * glint)) {
+                pop();
+                return;
+            }
             fill(255, 240, 170, 60 + 160 * glint);
             rect(Math.round(this.x + 4), Math.round(this.y - 6), 1, 1);
             fill(255, 240, 170, 200 * glint);
@@ -195,7 +203,7 @@ export class Chest {
             const y = this.y - 10 - rise * 12;
             if (this.reward.item) {
                 drawItemIcon(this.reward.item, this.x - 8, y - 8, 16, alpha);
-            } else {
+            } else if (!drawArt("pickups/gold-coin.png", 0, 0, 1, 1, this.x - 4, y - 4, 8, 8, alpha)) {
                 fill(235, 190, 60, alpha);
                 rect(this.x - 4, y - 4, 8, 8, 1);
                 fill(255, alpha);

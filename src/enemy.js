@@ -141,7 +141,7 @@ export class Enemy extends Entity {
                 if (!world.isFloor(col + dx, row + dy)) return false;
                 const x = (col + dx + 0.5) * tileSize - this.size / 2;
                 const y = (row + dy + 0.5) * tileSize - this.size / 2;
-                return walls.hits({ x, y, w: this.size, h: this.size }).length === 0;
+                return !walls.overlaps({ x, y, w: this.size, h: this.size });
             });
             if (!choices.length) {
                 this.updateAnimation(false, time);
@@ -169,7 +169,7 @@ export class Enemy extends Entity {
         const overlapping = others.some(other => other !== this && other.isAlive() &&
             x < other.x + other.size && x + this.size > other.x &&
             y < other.y + other.size && y + this.size > other.y);
-        if (overlapping || walls.hits({ x, y, w: this.size, h: this.size }).length) {
+        if (overlapping || walls.overlaps({ x, y, w: this.size, h: this.size })) {
             this.wanderTarget = null; // Pick a different route next update.
             this.updateAnimation(false, time);
             return;
@@ -257,7 +257,7 @@ export class Enemy extends Entity {
             const overlap = others.some(other => other !== this && other.isAlive() &&
                 x < other.x + other.size && x + this.size > other.x &&
                 y < other.y + other.size && y + this.size > other.y);
-            if (!floor || overlap || walls.hits({ x, y, w: this.size, h: this.size }).length) {
+            if (!floor || overlap || walls.overlaps({ x, y, w: this.size, h: this.size })) {
                 this.rushFrames = 0;
                 break;
             }
@@ -315,7 +315,7 @@ export class Enemy extends Entity {
             const overlap = others.some(other => other !== this && other.isAlive() &&
                 x < other.x + other.size && x + this.size > other.x &&
                 y < other.y + other.size && y + this.size > other.y);
-            if (!floor || overlap || walls.hits({ x, y, w: this.size, h: this.size }).length) {
+            if (!floor || overlap || walls.overlaps({ x, y, w: this.size, h: this.size })) {
                 this.swoopFrames = 0;
                 break;
             }

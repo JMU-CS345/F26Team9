@@ -27,7 +27,7 @@ export class EnemyProjectile {
                     Math.floor((y + oy) / tileSize))) return true;
             }
         }
-        return walls.hits({ x: x - r, y: y - r, w: 2 * r, h: 2 * r }).length > 0;
+        return walls.overlaps({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
     }
 
     /** Aim at the character's body, not the feet-only wall hitbox. */

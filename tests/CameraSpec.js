@@ -93,3 +93,15 @@ describe("Camera", function () {
         expect(camera.scroll).toEqual([1600, 700]);
     });
 });
+
+describe("Camera visibility", function () {
+    it("uses snapped view bounds and keeps partially visible objects", function () {
+        const camera = new Camera(3);
+        camera.setView(301, 201);
+        camera.snapTo(100.2, 100.2);
+        const view = camera.viewBounds;
+        expect(camera.toScreen(view.left, view.top)[0]).toBeCloseTo(0);
+        expect(Camera.visible(view, view.left - 10, view.top, 10, 10)).toBe(true);
+        expect(Camera.visible(view, view.left - 30, view.top, 10, 10)).toBe(false);
+    });
+});
