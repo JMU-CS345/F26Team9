@@ -4,12 +4,14 @@ import { gameSettings } from "../src/config/gameSettings.js";
 
 describe("Lighting balance", () => {
     it("preserves colors and scales ambient for each area independently", () => {
-        expect(ambientColor([0.2, 0.3, 0.4], false)).toEqual([0.2, 0.3, 0.4]);
+        gameSettings.set("Lighting.ambient", 1);
+        gameSettings.set("Lighting.dungeonAmbient", 1);
         gameSettings.set("Lighting.townAmbient", 0.5);
         try {
+            expect(ambientColor([0.2, 0.3, 0.4], false)).toEqual([0.2, 0.3, 0.4]);
             expect(ambientColor([0.2, 0.4, 0.6], true)).toEqual([0.1, 0.2, 0.3]);
             expect(ambientColor([0.2, 0.4, 0.6], false)).toEqual([0.2, 0.4, 0.6]);
-        } finally { gameSettings.reset("Lighting.townAmbient"); }
+        } finally { gameSettings.reset("Lighting"); }
     });
     it("scales radius and brightness without changing the original light", () => {
         const light = { x: 1, y: 2, radius: 10, color: [1, 0.5, 0.25] };

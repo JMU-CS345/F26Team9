@@ -1,3 +1,4 @@
+import "../config/dungeonSettings.js";
 import { UI, pixelSlider } from "./pixelUI.js";
 import { ITEM_CATALOG } from "./inventory.js";
 import { drawItemIcon } from "./itemIcons.js";
@@ -17,6 +18,7 @@ export class DeveloperMenu {
         this.camera = camera;
         this.config = config;
         this.pages = new Map();
+        this.pageHeaders = new Map();
         this.path = [];
         this.status = "";
         this.pendingAction = null;
@@ -73,7 +75,7 @@ export class DeveloperMenu {
         ].filter(category => category.count > 0);
         if (!this.config) return base;
         const names = new Set([...this.config.definitions.keys(), ...this.pages.keys()].map(key => key.split(".")[0]));
-        const order = ["Player", "Movement & camera", "Enemies", "Minibosses", "Spells", "Lighting",
+        const order = ["Player", "Movement & camera", "Dungeon", "Enemies", "Minibosses", "Spells", "Lighting",
             "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Save Settings"];
         return [...order.filter(name => names.has(name)), ...[...names].filter(name => !order.includes(name))]
             .map(label => ({ label, page: label }));
@@ -82,6 +84,10 @@ export class DeveloperMenu {
     addPage(path, rows) {
         this.pages.set(path, rows);
         this.cachedRows = null;
+    }
+
+    setPageHeader(path, draw, height = 0) {
+        this.pageHeaders.set(path, { draw, height });
     }
 
     /** Register a discrete developer shortcut, activated with Enter. */
@@ -318,14 +324,23 @@ export class DeveloperMenu {
         textSize(fontSize);
         text(this.path.length ? this.path.at(-1) : this.category ? this.category.label : "Categories", x, 55);
         const pageRows = this.path.length ? this.pageRows : null;
+        const header = pageRows ? this.pageHeaders.get(this.pageKey) : null;
+        const availableHeader = Math.min(header?.height ?? 0, Math.max(0, height - 207));
+        const headerHeight = availableHeader >= 45 ? availableHeader : 0;
+        if (header?.draw && headerHeight >= 45) {
+            push();
+            header.draw({ left, x, y: 72, width: w - 30, height: headerHeight, fontSize });
+            pop();
+        }
+        const contentTop = 72 + headerHeight + (headerHeight ? 8 : 0);
         const count = pageRows ? pageRows.length : this.category ? this.category.count : this.categories.length;
         const selected = pageRows ? this.selectedSetting : this.category ? this.selectedSetting - this.category.start : this.categoryIndex;
         const compact = pageRows ? pageRows.every(row => !row.value) : !this.category;
         const rowHeight = compact ? 30 : 49;
-        const visible = Math.max(1, Math.floor((height - 150) / rowHeight));
+        const visible = Math.max(1, Math.floor((height - contentTop - 78) / rowHeight));
         const start = Math.max(0, selected - visible + 1);
         for (let i = start; i < Math.min(count, start + visible); i++) {
-            const y = 72 + (i - start) * rowHeight;
+            const y = contentTop + (i - start) * rowHeight;
             fill(i === selected ? UI.selected : UI.inner);
             stroke(i === selected ? UI.edge : UI.rowEdge);
             strokeWeight(i === selected ? 2 : 1);

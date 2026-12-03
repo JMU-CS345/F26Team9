@@ -19,7 +19,9 @@ import { createPlayerSprites } from "./entities/playerSprites.js";
 export { createPlayerSprites } from "./entities/playerSprites.js";
 import { LightOrb } from "./lighting/lightOrb.js";
 import { XpDrop } from "./world/xpDrop.js";
-import { createRandom, generateWorld } from "./world/worldGenerator.js";
+import { createRandom, generateTemplateWorld } from "./world/worldGenerator.js";
+import { roomCountForLevel } from "./world/templateGenerator.js";
+import { RoomEncounter, recoverEnemy, allocateRoomXp, roomAtPlayer, combatRoom } from "./world/roomEncounter.js";
 import { WorldRenderer } from "./world/worldRenderer.js";
 import { Camera } from "./rendering/camera.js";
 import { Torch } from "./world/torch.js";
@@ -60,6 +62,9 @@ let spellCaster;
 let lightOrb;
 let tileSheets;
 let world;
+let encounter = null;
+let gateLightState = "";
+let generationMs = 0;
 let worldRenderer;
 let camera;
 let torches = [];
@@ -122,10 +127,6 @@ const itemToasts = new ItemToasts();
 
 // Size of one world tile in world pixels; the tile art is 25 x 25.
 const TILE_SIZE = 25;
-
-// World size in tiles. Larger than the screen; the camera follows the player.
-const WORLD_COLS = 64;
-const WORLD_ROWS = 40;
 
 // Screen pixels per world pixel. A whole number keeps the pixel art crisp.
 const CAMERA_ZOOM = 3;
@@ -216,6 +217,7 @@ function setup() {
     developerMenu.applySettings();
     addPlayerControls();
     addDebugControls();
+    addDungeonControls();
     intro = new Intro(introImages);
     GameOver.loadFonts();
 }
@@ -228,18 +230,25 @@ function createWorld() {
     inTown = false;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
     // A new seed every time, so each run gets a different layout.
-    const random = createRandom(Date.now());
+    const seed = Date.now() >>> 0;
+    const random = createRandom(seed);
     // 2-3 chests per level. One is locked in a vault; with three, two are.
     const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
-    world = generateWorld(WORLD_COLS, WORLD_ROWS, random,
-        { maxRooms: 14, vaults: chestCount >= 3 ? 2 : 1 });
+    const started=performance.now();
+    const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
+    world = generateTemplateWorld(seed, { bossTier: bossesDefeated + 1, roomCount, chestCount });
+    if (!world) throw new Error("Could not generate a dungeon with the required boss route");
+    generationMs=performance.now()-started;
     worldRenderer.build(world, 0, 0);
     lighting.setWorld(world, TILE_SIZE);
+    gateLightState = "";
     walls = new WallCollider(world, TILE_SIZE);
+    encounter = world.roomIds ? new RoomEncounter(world,TILE_SIZE,walls) : null;
     if (spellCaster) spellCaster.walls = walls;
-    enemies = spawnEnemies(world, TILE_SIZE, enemySprites, Math.random, gameSettings);
+    enemies = spawnEnemies(world, TILE_SIZE, enemySprites, random, gameSettings, dungeonValue("enemyMultiplier",1));
+    if (world.roomIds) for (const room of world.rooms) allocateRoomXp(room,enemies);
 
-    // The miniboss takes over the room farthest from the start.
+    // The miniboss occupies its dedicated arena beyond the mandatory combat rooms.
     bossRoom = chooseBossRoom(world);
     boss = null;
     if (bossRoom) {
@@ -256,8 +265,10 @@ function createWorld() {
     }
 
     // Vault gates join the walls; plates, keys, and levers claim their tiles first.
-    const usedTiles = new Set();
+    const usedTiles = new Set(enemies.map(enemy =>
+        `${Math.floor((enemy.x+enemy.size/2)/TILE_SIZE)},${Math.floor((enemy.y+enemy.size/2)/TILE_SIZE)}`));
     vaults = createVaults(world, TILE_SIZE, walls, random, usedTiles);
+    refreshGateLighting();
     chests = [...vaults.map(vault => vault.chest),
         ...spawnChests(world, TILE_SIZE, random, Math.max(0, chestCount - vaults.length), usedTiles)];
     enemyProjectiles = [];
@@ -294,6 +305,7 @@ function syncEnemies() {
 function enterTown() {
     inTown = true;
     world = town;
+    encounter = null;
     walls = town.collider;
     lighting.ambient = ambientColor(TOWN_AMBIENT, true);
     // The town has no floor/wall tiles, so lights are not blocked there.
@@ -355,6 +367,15 @@ function enterDungeon() {
     showMessage("Dungeon level " + dungeonLevel, 180);
 }
 
+// Gate tiles occlude light only when their state changes, not on every frame.
+function refreshGateLighting() {
+    if (!walls?.gates || !lighting || inTown) return;
+    const state=walls.gates.map(gate=>gate.closed?'1':'0').join('');
+    if (state===gateLightState) return;
+    gateLightState=state;
+    lighting.setWorld(world,TILE_SIZE,walls.gates);
+}
+
 /** @returns {number} World width in world pixels. */
 function worldWidth() {
     return world.cols * TILE_SIZE;
@@ -377,11 +398,13 @@ function showMessage(message, frames = 120) {
 
 /** Adds an XP drop where an enemy was defeated. */
 function dropXp(dead) {
+    if (dead.rewarded) return;
+    dead.rewarded = true;
     if (dead.isBoss) {
         defeatBoss(dead);
         return;
     }
-    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2, dead.setting("xp", 20)));
+    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2, Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20)));
 }
 
 // Frames the "gates open" banner shows before the player walks through,
@@ -396,6 +419,13 @@ const ARRIVE_FRAMES = 45;
  * @param {Miniboss} dead - The defeated boss.
  */
 function defeatBoss(dead) {
+    if (encounter?.clearIfEmpty(enemies)) {
+        enemyProjectiles = [];
+        enemyBombs = [];
+        // Do not mutate the caster being iterated by a spell update.
+        bossCaster.effects = [];
+        refreshGateLighting();
+    }
     const reward = minibossReward(dead.tier, dead);
     // Given straight away, since the player leaves before pickups could be collected.
     player.stats.gainExperience(reward.xp);
@@ -494,7 +524,10 @@ function respawnAfterDeath() {
 
 /** @returns {Chest|null} The closest unopened chest within reach of the player. */
 function nearbyChest() {
-    return chests.find(chest => !chest.opened && chest.isNear(player)) || null;
+    const room = world.roomIds ? roomAtPlayer(world, player, TILE_SIZE) : null;
+    return chests.find(chest => !chest.opened && chest.isNear(player) &&
+        (!world.roomIds || (room && world.roomIds.get(Math.floor(chest.x / TILE_SIZE),
+            Math.floor(chest.y / TILE_SIZE)) === room.id))) || null;
 }
 
 /**
@@ -713,6 +746,103 @@ function addPlayerControls() {
     ]);
 }
 
+function addDungeonControls() {
+    const currentRoom = () => encounter ? roomAtPlayer(world, player, TILE_SIZE) : null;
+    developerMenu.addPage("Dungeon", [
+        { label: "Dungeon seed", value: () => inTown ? "Town" : world.seed ?? "Legacy" },
+        { label: "Current room", value: () => currentRoom()?.templateId ?? (inTown ? "Town" : "Hallway") },
+        { label: "Encounter state", value: () => currentRoom()?.state ?? "None" },
+        { label: "Enemies remaining", value: () => encounter?.targets(enemies).length ?? 0 },
+        { label: "Map size (tiles)", value: () => `${world.cols} x ${world.rows}` },
+        { label: "Generation time", value: () => inTown ? "N/A" : `${generationMs.toFixed(0)} ms` },
+        { label: "Hostile objects", value: () => enemyProjectiles.length + enemyBombs.length },
+        { label: "Dungeon cache", value: () => `${(worldRenderer.cacheBytes / 1048576).toFixed(1)} MiB` }
+    ]);
+    let mapWorld = null, mapRevision = -1, floorRuns = [];
+    developerMenu.setPageHeader("Dungeon", ({ x, y, width, height }) => {
+        fill(20, 24, 32);
+        stroke(88, 96, 116);
+        strokeWeight(1);
+        rect(x - 5, y, width, height, 4);
+        noStroke();
+        fill(255);
+        textAlign(LEFT, CENTER);
+        textSize(12);
+        text("Floor overview", x + 6, y + 12);
+        if (inTown || !world?.floor) {
+            fill(180);
+            textAlign(CENTER, CENTER);
+            text("Town / no dungeon floor", x - 5 + width / 2, y + height / 2 + 8);
+            return;
+        }
+        const pad = 8;
+        const innerW = width - pad * 2, innerH = height - 26 - pad;
+        // Fit the entire floor, even when a large map needs subpixel tiles.
+        const scale = Math.min(innerW / world.cols, innerH / world.rows);
+        const mapW = world.cols * scale, mapH = world.rows * scale;
+        const mapX = x - 5 + (width - mapW) / 2;
+        const mapY = y + 26 + (innerH - mapH) / 2;
+        noStroke();
+        fill(10, 12, 18);
+        rect(mapX, mapY, mapW, mapH);
+        // Cache contiguous floor runs; the preview need not scan every tile every frame.
+        if (mapWorld !== world || mapRevision !== world.floor.revision) {
+            mapWorld = world;
+            mapRevision = world.floor.revision;
+            floorRuns = [];
+            for (let row = 0; row < world.rows; row++) {
+                let col = 0;
+                while (col < world.cols) {
+                    if (!world.isFloor(col, row)) { col++; continue; }
+                    const start = col;
+                    while (col < world.cols && world.isFloor(col, row)) col++;
+                    floorRuns.push([start, row, col - start]);
+                }
+            }
+        }
+        fill(194, 184, 160);
+        for (const [col, row, length] of floorRuns) {
+            rect(mapX + col * scale, mapY + row * scale, length * scale, scale);
+        }
+        const active = currentRoom();
+        if (active) {
+            noFill();
+            stroke(255, 210, 90);
+            strokeWeight(Math.max(1, scale * 0.75));
+            rect(mapX + active.x * scale, mapY + active.y * scale, active.w * scale, active.h * scale);
+        }
+        const px = (player.x + player.size / 2) / TILE_SIZE;
+        const py = (player.y + player.size / 2) / TILE_SIZE;
+        noStroke();
+        fill(90, 220, 255);
+        const dot = Math.max(3, Math.min(6, scale * 2));
+        rect(mapX + px * scale - dot / 2, mapY + py * scale - dot / 2, dot, dot, 1);
+        const labelRoom = (room, label, color) => {
+            if (!room) return;
+            const [fx, fy] = room.focus ?? [room.w / 2 - 0.5, room.h / 2 - 0.5];
+            textAlign(CENTER, CENTER);
+            textSize(8);
+            stroke(15, 17, 23);
+            strokeWeight(2);
+            fill(color);
+            const half = textWidth(label) / 2 + 2;
+            const labelX = Math.max(x - 5 + half, Math.min(x - 5 + width - half,
+                mapX + (room.x + fx + 0.5) * scale));
+            text(label, labelX, mapY + (room.y + fy + 0.5) * scale);
+        };
+        labelRoom(world.rooms[0], "START", "#a5efa9");
+        labelRoom(bossRoom, "BOSS", "#ff9696");
+        for (const room of world.rooms) {
+            if (room.category === "Treasure / utility" || (!world.roomIds && chests.some(chest =>
+                chest.x / TILE_SIZE >= room.x && chest.x / TILE_SIZE < room.x + room.w &&
+                chest.y / TILE_SIZE >= room.y && chest.y / TILE_SIZE < room.y + room.h))) {
+                labelRoom(room, "CHEST", "#ffe099");
+            }
+        }
+        if (!world.roomIds) for (const vault of world.vaults) labelRoom(vault, "CHEST", "#ffe099");
+    }, 282);
+}
+
 function addDebugControls() {
     const activeDungeon = () => !inTown && !gateTimer && !floorChoice && !gameOver;
     const living = () => enemies.filter(enemy => enemy.isAlive());
@@ -726,6 +856,13 @@ function addDebugControls() {
         const position = safePlacement(world, walls, TILE_SIZE, bossRoom, player.size, living(),
             { x: (bossRoom.x + 1) * TILE_SIZE, y: (bossRoom.y + 1) * TILE_SIZE });
         if (!position) { showMessage("No safe teleport position", 120); return; }
+        if (encounter) {
+            encounter.leave();
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+            refreshGateLighting();
+        }
         Object.assign(player, position);
         player.stop();
         camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
@@ -736,13 +873,19 @@ function addDebugControls() {
         if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
         const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
         const row = Math.floor((player.y + player.size / 2) / TILE_SIZE);
-        const room = world.rooms.find(room => col >= room.x && col < room.x + room.w && row >= room.y && row < room.y + room.h);
+        const room = encounter ? roomAtPlayer(world, player, TILE_SIZE) :
+            world.rooms.find(room => col >= room.x && col < room.x + room.w && row >= room.y && row < room.y + room.h);
         if (!room) { showMessage("Move into a room to spawn an enemy", 120); return; }
+        if (encounter && !combatRoom(room)) { showMessage("Spawn in a combat room", 120); return; }
         const size = gameSettings.get("Enemies." + type + ".size");
         const position = safePlacement(world, walls, TILE_SIZE, room, size, [...living(), player], player);
         if (!position) { showMessage("No safe spawn position", 120); return; }
         const enemy = new Enemy(position.x + (size - 25) / 2, position.y + (size - 25) / 2,
             enemySprites[type] || {}, { type, health: 2, balance: gameSettings });
+        if (encounter) {
+            enemy.roomId = room.id;
+            if (room.state === "cleared") room.state = "unvisited";
+        }
         enemies.push(enemy);
         enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
         showMessage("Spawned " + type, 120);
@@ -874,6 +1017,10 @@ function drawGameLogo(x, y, letterHeight) {
     pop();
 }
 
+function dungeonValue(key,fallback) {
+    return gameSettings.get("Dungeon." + key) ?? fallback;
+}
+
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
     // The opening sequence plays first; the game starts once it fades out.
@@ -897,33 +1044,63 @@ function draw() {
 
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
         const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
+        const previousRoom = encounter?.activeRoom;
+        if (encounter) {
+            world.confineEnemies=Boolean(dungeonValue("confineEnemies",1));
+            encounter.enter(player,Boolean(dungeonValue("sealDoors",1)));
+        }
+        if (encounter && previousRoom !== encounter.activeRoom) {
+            if (encounter.activeRoom) lightOrb.snapTo(player,walls);
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+        }
+        const activeEnemies = encounter ? encounter.targets(enemies) : enemies;
         const freeze = debugEnabled("freeze"), disableAttacks = debugEnabled("disableAttacks");
-        for (const enemy of enemies) {
+        if (!freeze && encounter && !dungeonValue("activeOnly",1)) {
+            for (const enemy of enemies) {
+                if (!enemy.isAlive() || activeEnemies.includes(enemy)) continue;
+                // Debug mode simulates wandering, never attacks from another room.
+                enemy.updateWander(world,TILE_SIZE,walls,enemies,frameScale);
+            }
+        }
+        for (const enemy of activeEnemies) {
             if (enemy.isAlive() && enemy.pendingSize != null && frameCount % 15 === 0) {
-                enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, enemies, player);
+                enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, activeEnemies, player);
             }
             enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
             if (freeze) continue;
             if (disableAttacks) {
                 enemy.swoopFrames = 0; enemy.rushFrames = 0;
-                enemy.updateWander(world, TILE_SIZE, walls, enemies, frameScale);
+                enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
                 continue;
             }
-            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, enemies, frameScale);
+            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
             const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
-                walls, enemies, enemyBombs, frameScale);
-            const landed = swooping || rushing ? false : enemy.updateWander(world, TILE_SIZE, walls, enemies, frameScale);
+                walls, activeEnemies, enemyBombs, frameScale);
+            const landed = swooping || rushing ? false : enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
             enemy.updateSlimeAttack(player, enemyProjectiles, landed);
             enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
             enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
             if (enemy.isBoss) enemy.updateSpells(player, bossCaster, frameScale);
+            if (encounter) recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
         }
         for (const shot of enemyProjectiles) shot.update(frameScale, walls, world, TILE_SIZE, player);
         enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
         for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
         enemyBombs = enemyBombs.filter(bomb => !bomb.done);
-        spellCaster.update(frameScale, worldWidth(), worldHeight(), enemies, dropXp);
+        spellCaster.update(frameScale, worldWidth(), worldHeight(), activeEnemies, dropXp);
         bossCaster.update(frameScale, worldWidth(), worldHeight(), [bossTarget]);
+        const completedRoom=encounter?.activeRoom;
+        if (encounter?.clearIfEmpty(enemies)) {
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+            if (completedRoom?.category==="Miniboss" && boss && !boss.rewarded) {
+                if (boss.isAlive()) boss.takeDamage(boss.health);
+                dropXp(boss);
+            }
+        }
         for (const drop of xpDrops) drop.collect(player);
         xpDrops = xpDrops.filter(drop => !drop.collected);
         for (const chest of chests) chest.update(frameScale);
@@ -938,7 +1115,9 @@ function draw() {
         for (const torch of torches) torch.update(frameScale);
         player.stats.update(frameScale);
         statBars.update(frameScale);
-        camera.follow(player.x + player.size / 2, player.y + player.size / 2, frameScale);
+        const room=encounter?.activeRoom;
+        const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
+        camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale);
         if (!player.stats.isAlive()) playerDied();
     } else {
         player.stop();
@@ -961,8 +1140,10 @@ function draw() {
     push();
     camera.apply();
     if (inTown) townRenderer.display(camera);
-    else worldRenderer.display();
+    else worldRenderer.display(view);
+    refreshGateLighting();
     for (const vault of vaults) vault.display();
+    if (encounter) encounter.displayGates();
     for (const chest of chests) if (visible(chest.x - chest.size / 2, chest.y - chest.size / 2, chest.size, chest.size)) chest.display();
     for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
     for (const shot of enemyProjectiles) {
@@ -994,6 +1175,7 @@ function draw() {
     spellCaster.display(view);
     bossCaster.display(view);
     lightOrb.display();
+    if(encounter) encounter.displayDebug(dungeonValue("showRooms",0),dungeonValue("showMarkers",0),dungeonValue("showCorridors",0));
     drawDebugGeometry();
     pop();
     if (debugEnabled("lightRadii")) {
@@ -1240,7 +1422,8 @@ function keyPressed(event) {
                 return false;
             }
             const result = useItem(item.id, {
-                player, inventory, enemies, effects: spellCaster.effects, onDefeat: dropXp
+                player, inventory, enemies: encounter ? encounter.targets(enemies) : enemies,
+                walls, effects: spellCaster.effects, onDefeat: dropXp
             });
             showMessage(result.message, 100);
         }

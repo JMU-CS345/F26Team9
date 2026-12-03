@@ -1,3 +1,4 @@
+import { gameSettings } from "../src/config/gameSettings.js";
 import { XpDrop } from "../src/world/xpDrop.js";
 import { Player } from "../src/entities/player.js";
 import { Enemy } from "../src/entities/enemy.js";
@@ -60,10 +61,12 @@ describe("Enemy XP drops", function () {
             previous[name] = globalThis[name];
             globalThis[name] = (...args) => { if (name === "rect") squares.push(args); };
         }
+        gameSettings.set("Drops & objects.xpSize", 12);
         try {
             drop.display();
             expect(squares).toEqual([[45, 55, 10, 10], [48, 58, 4, 4]]);
         } finally {
+            gameSettings.reset("Drops & objects.xpSize");
             for (const name of Object.keys(previous)) globalThis[name] = previous[name];
         }
     });

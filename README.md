@@ -27,6 +27,9 @@ independently toggles a compact FPS, average FPS, 5% low and graph panel. Normal
 The sidebar and monitor are suspended during a shop visit and resume afterward.
 **Shortcuts** contains teleport to town and teleport to the miniboss room.
 
+**Dungeon** includes room count, enemy multiplier, room camera focus, combat gates,
+confinement, encounter simulation and map diagnostics. See [Dungeon redesign](DUNGEON_REDESIGN.md).
+
 The main settings appear first in each category. Health/mana base overrides
 of 0 use the class default; starting mana -1 means full. Permanent vitality
 and wisdom ranks are added on top of the chosen base and level growth, and
