@@ -140,12 +140,12 @@ export class LightingRenderer {
         // Pass 0: multiply by the light map to darken unlit areas.
         this.renderPass(0);
         blendMode(MULTIPLY);
-        image(this.layer, 0, 0, width, height);
+        image(this.layer, 0, 0, this.layer.width, this.layer.height);
 
         // Pass 1: add particles and glow on top.
         this.renderPass(1);
         blendMode(ADD);
-        image(this.layer, 0, 0, width, height);
+        image(this.layer, 0, 0, this.layer.width, this.layer.height);
 
         blendMode(BLEND);
         pop();
