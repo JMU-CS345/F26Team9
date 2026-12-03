@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelBox } from "./pixelUI.js";
+import { UI, pixelPanel, pixelBox, selectionArrow } from "./pixelUI.js";
 
 /**
  * The choice shown when a dungeon floor is cleared: keep going down, or head
@@ -113,6 +113,7 @@ export class FloorChoice {
             const b = buttons[i];
             const active = i === this.selected;
             pixelBox(b.x, b.y, b.w, b.h, active, 4);
+            if (active) selectionArrow(b.x + b.w / 2, b.y - 2);
             noStroke();
             fill(active ? 255 : 210);
             textSize(15);

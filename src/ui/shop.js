@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelBox, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelBox, selectionArrow, fitMenu } from "./pixelUI.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { describeItem } from "./itemInfo.js";
 
@@ -120,7 +120,7 @@ export class Shop {
         if (["w", "arrowup"].includes(key)) this.move(-1);
         else if (["s", "arrowdown"].includes(key)) this.move(1);
         else if (key === " " || key === "enter") this.purchase(this.selected);
-        else if (key === "escape" || key === "x") return true;
+        else if (key === "tab" || key === "escape" || key === "x") return true;
         return false;
     }
 
@@ -228,6 +228,7 @@ export class Shop {
             const active = i === this.selected;
             const price = offer.price();
             pixelBox(r.x, r.y, r.w, r.h, active, 4);
+            if (active) selectionArrow(r.x + r.w / 2, r.y - 2);
             let textX = r.x + 14;
             if (offer.icon) {
                 drawItemIcon(offer.icon, r.x + 10, r.y + (r.h - 32) / 2, 32);
@@ -256,7 +257,7 @@ export class Shop {
         }
         fill(UI.muted);
         textSize(13);
-        text("W/S: Navigate    SPACE: Buy    ESC: Close", width / 2, panel.y + panel.h - 24);
+        text("W/S: Navigate    SPACE: Buy    TAB: Close", width / 2, panel.y + panel.h - 24);
         pop();
     }
 }

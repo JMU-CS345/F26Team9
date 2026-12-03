@@ -224,6 +224,7 @@ function setup() {
     addDebugControls();
     addDungeonControls();
     intro = new Intro(introImages);
+    gameplayControls.show();
     GameOver.loadFonts();
 }
 
@@ -517,15 +518,19 @@ function playerDied() {
  * the player died, with full health and mana.
  */
 function respawnAfterDeath() {
+    const restart = gameOver.diedOn === 1;
     dungeonLevel = gameOver.penalty.respawnLevel;
     // Keep boss difficulty in step with the floor the player is sent back to.
     bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
     gameOver = null;
-    enterTown();
+    if (restart) {
+        spellCaster.cooldowns = {};
+        enterDungeon();
+    } else enterTown();
     // Fresh bars, so the refill and lost XP don't animate as a hit or a drain.
     statBars = new StatBars(player.stats);
     arriveTimer = ARRIVE_FRAMES;
-    showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+    if (!restart) showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
 }
 
 /** @returns {Chest|null} The closest unopened chest within reach of the player. */
@@ -728,6 +733,20 @@ function drawHotbar() {
             const quantity = item.type === "potion" || item.type === "tool"
                 ? " x" + inventory.getQuantity(item.id) : "";
             text(item.shortName + quantity, x + slotWidth / 2, y + 49);
+            if (spellCaster.knows(item.id)) {
+                const tuning = spellCaster.tuning(item.id, player);
+                if (gameSettings.get("HUD.manaLabels")) {
+                    fill(player.stats.mana >= tuning.manaCost ? color(155, 210, 255) : color(255, 125, 125));
+                    text(tuning.manaCost + " MP", x + slotWidth / 2, y - 10);
+                }
+                if (gameSettings.get("HUD.cooldownBars")) {
+                    const remaining = spellCaster.cooldownRemaining(item.id);
+                    const total = spellCaster.cooldownTotals[item.id] || tuning.cooldown;
+                    const fraction = total > 0 ? Math.min(1, remaining / total) : 0;
+                    fill(35, 30, 45); rect(x + 4, y + 3, slotWidth - 8, 4);
+                    fill(255, 205, 110); rect(x + 4, y + 3, (slotWidth - 8) * fraction, 4);
+                }
+            }
         } else {
             fill(155);
             textSize(15);
@@ -943,7 +962,6 @@ function chooseClass(name) {
     const startingMana = gameSettings.get("Player.startingMana");
     if (startingMana >= 0) player.stats.mana = Math.min(startingMana, player.stats.maxMana);
     statBars = new StatBars(player.stats);
-    gameplayControls.show();
 }
 
 /** Clicks work for the intro, Game Over and floor choice, not class selection. */
@@ -1196,14 +1214,14 @@ function draw() {
     drawingContext.restore();
 
     // The startup popup takes precedence over the gameplay HUD.
-    if (selectedClass === null) {
-        classChoice.display(inventory);
+    if (gameplayControls.isOpen) {
+        gameplayControls.display(player, inventory);
         menu.displayBrightness();
         return;
     }
 
-    if (gameplayControls.isOpen) {
-        gameplayControls.display(player, inventory);
+    if (selectedClass === null) {
+        classChoice.display(inventory);
         menu.displayBrightness();
         return;
     }
@@ -1218,7 +1236,7 @@ function draw() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("Q: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use", 20, 55);
+    text("ESC: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use", 20, 55);
     pop();
 
     drawDungeonLevel();
@@ -1314,7 +1332,12 @@ function getLights() {
  * @param {string} which - "q" or "tab".
  */
 function toggleGameMenu(which) {
-    const targets = { q: menu, tab: inventoryMenu };
+    const targets = { escape: menu, tab: inventoryMenu };
+    if (which === "tab" && menu.isOpen) {
+        menu.toggle();
+        player.stop();
+        return;
+    }
     const target = targets[which];
     const shouldOpen = !target.isOpen;
     for (const other of Object.values(targets)) {
@@ -1345,6 +1368,8 @@ function keyPressed(event) {
         if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) respawnAfterDeath();
         return false;
     }
+    const controlKey = event && event.code === "Space" ? " " : pressedKey;
+    if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
     if (selectedClass === null) {
         if (!event || !event.repeat) {
             const choice = classChoice.handleKey(event && event.code === "Space" ? " " : pressedKey);
@@ -1352,8 +1377,6 @@ function keyPressed(event) {
         }
         return false;
     }
-    const controlKey = event && event.code === "Space" ? " " : pressedKey;
-    if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
 
     // An open shop takes every key until the player leaves it.
     if (shop) {
@@ -1377,7 +1400,7 @@ function keyPressed(event) {
         if (!event || !event.repeat) developerMenu.toggle();
         return false;
     }
-    if (["q", "tab"].includes(pressedKey)) {
+    if (["escape", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
     }

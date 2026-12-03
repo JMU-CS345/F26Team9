@@ -75,7 +75,7 @@ export class DeveloperMenu {
         ].filter(category => category.count > 0);
         if (!this.config) return base;
         const names = new Set([...this.config.definitions.keys(), ...this.pages.keys()].map(key => key.split(".")[0]));
-        const order = ["Player", "Movement & camera", "Dungeon", "Enemies", "Minibosses", "Spells", "Lighting",
+        const order = ["Player", "HUD", "Movement & camera", "Dungeon", "Enemies", "Minibosses", "Spells", "Lighting",
             "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Save Settings"];
         return [...order.filter(name => names.has(name)), ...[...names].filter(name => !order.includes(name))]
             .map(label => ({ label, page: label }));
