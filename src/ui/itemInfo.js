@@ -1,5 +1,6 @@
 import { HEAL_POTION_AMOUNT, MANA_POTION_AMOUNT, SPEED_POTION_FRAMES, SHIELD_POTION_FRAMES,
          BOMB_DAMAGE, STAFF_SPELL_POWER, BOOTS_SPEED_BONUS } from "../combat/itemEffects.js";
+import { gameSettings } from "../config/gameSettings.js";
 import { SPELLS, HEAL_AMOUNT } from "../combat/spellCaster.js";
 import { Player } from "../entities/player.js";
 
@@ -76,13 +77,17 @@ let info = null;
 /** @returns {string} A short note on what an item does, for notifications. */
 export function describeItem(item) {
     info ??= buildInfo();
+    if (item.id === "heal_spell") return "Spell: restores " + gameSettings.get("Spells.heal_spell.heal") + " HP";
     return info[item.id] ? info[item.id].summary : item.type;
 }
 
 /** @returns {string} A full sentence or two on what an item does. */
 export function itemDetails(item) {
     info ??= buildInfo();
-    return info[item.id] ? info[item.id].details : "";
+    if (item.id === "heal_spell") return "Heals you for " + gameSettings.get("Spells.heal_spell.heal") + " health using mana instead of a potion.";
+    const details = info[item.id] ? info[item.id].details : "";
+    const damage = gameSettings.get("Spells." + item.id + ".damage");
+    return damage === undefined ? details : details.replace(/\d+ damage/, damage + " damage");
 }
 
 /**
@@ -92,7 +97,8 @@ export function itemDetails(item) {
 export function itemFacts(item) {
     const spell = SPELLS[item.id];
     if (spell) {
-        return ["Costs " + spell.manaCost + " MP", seconds(spell.cooldown) + " cooldown", "Never used up"];
+        return ["Costs " + gameSettings.get("Spells." + item.id + ".manaCost") + " MP",
+            seconds(gameSettings.get("Spells." + item.id + ".cooldown")) + " cooldown", "Never used up"];
     }
     if (item.type === "gear") return ["Works while carried"];
     return ["Used up when used"];

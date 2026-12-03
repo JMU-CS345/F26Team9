@@ -124,6 +124,12 @@ export class Inventory {
         return this.getQuantity(id) > 0;
     }
 
+    setGold(amount) {
+        if (!Number.isFinite(amount)) return;
+        this.gold = Math.max(0, Math.min(MAX_GOLD, Math.round(amount)));
+        this.save();
+    }
+
     /**
      * Adds gold, never above MAX_GOLD.
      * @param {number} amount - Gold to add; zero or negative does nothing.

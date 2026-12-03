@@ -1,3 +1,4 @@
+import { brightSprite } from "../rendering/spriteArt.js";
 import { Camera } from "../rendering/camera.js";
 
 /**
@@ -37,7 +38,7 @@ function flicker(t) {
  * @returns {number[]} Scaled color.
  */
 function scaleColor(color, amount) {
-    return color.map(c => c * amount);
+    return amount === 1 ? color : color.map(c => c * amount);
 }
 
 /** A grid of equally sized animation frames in one image, read left to right. */
@@ -64,14 +65,14 @@ export class SpriteSheet {
      * @param {number} w - Drawn width.
      * @param {number} h - Drawn height.
      */
-    drawFrame(index, w, h) {
+    drawFrame(index, w, h, brightness = 1) {
         const frame = ((Math.floor(index) % this.frameCount) + this.frameCount) % this.frameCount;
         const frameWidth = this.image.width / this.cols;
         const frameHeight = this.image.height / this.rows;
         const sx = (frame % this.cols) * frameWidth;
         const sy = Math.floor(frame / this.cols) * frameHeight;
         imageMode(CORNER);
-        image(this.image, -w / 2, -h / 2, w, h, sx, sy, frameWidth, frameHeight);
+        image(brightSprite(this.image, brightness), -w / 2, -h / 2, w, h, sx, sy, frameWidth, frameHeight);
     }
 }
 
@@ -180,7 +181,7 @@ export class Projectile {
 
         const outside = this.x < 0 || this.y < 0 || this.x > w || this.y > h;
         const hitWall = walls !== null && this.hitsWall(walls, previousX, previousY);
-        const hitEnemy = this.style.damage && this.hitsEnemy(enemies, previousX, previousY);
+        const hitEnemy = this.style.damage !== undefined && this.hitsEnemy(enemies, previousX, previousY);
         if (this.traveled >= this.style.range || outside || hitWall || hitEnemy) {
             // Explode on the edge, not past it, so the blast stays visible.
             this.x = Math.max(0, Math.min(this.x, w));
@@ -213,7 +214,8 @@ export class Projectile {
         for (let i = 0; i <= steps; i++) {
             const px = fromX + (this.x - fromX) * (i / steps);
             const py = fromY + (this.y - fromY) * (i / steps);
-            if (walls.blocksPoint(px, py)) {
+            const r = this.style.collisionRadius || 0;
+            if (walls.blocksPoint(px, py) || (r > 0 && walls.overlaps?.({ x: px - r, y: py - r, w: 2 * r, h: 2 * r }))) {
                 this.x = px;
                 this.y = py;
                 return true;
@@ -228,8 +230,14 @@ export class Projectile {
         for (let i = 0; i <= steps; i++) {
             const x = fromX + (this.x - fromX) * i / steps;
             const y = fromY + (this.y - fromY) * i / steps;
-            const enemy = enemies.find(e => e.isAlive() && x >= e.x && x <= e.x + e.size &&
-                y >= e.y && y <= e.y + e.size);
+            const r = this.style.collisionRadius || 0;
+            const enemy = enemies.find(e => {
+                if (!e.isAlive()) return false;
+                if (!r) return x >= e.x && x <= e.x + e.size && y >= e.y && y <= e.y + e.size;
+                const dx = x - Math.max(e.x, Math.min(e.x + e.size, x));
+                const dy = y - Math.max(e.y, Math.min(e.y + e.size, y));
+                return dx * dx + dy * dy <= r * r;
+            });
             if (!enemy) continue;
             this.x = x;
             this.y = y;
@@ -284,7 +292,8 @@ export class Projectile {
      * @returns {Object[]} Lights as {x, y, radius, color}.
      */
     getLights() {
-        const { lightColor, lightRadius } = this.style;
+        const { lightRadius } = this.style;
+        const lightColor = scaleColor(this.style.lightColor, this.style.effectBrightness ?? 1);
         if (!this.exploding) {
             const lights = [{
                 x: this.x, y: this.y, radius: lightRadius * flicker(this.age), color: lightColor
@@ -346,7 +355,7 @@ export class Projectile {
             rotate(point.angle);
             tint(255, 180 * strength * fade);
             this.style.trail.drawFrame(stone ? slot % 2 : Math.floor(slot / 2),
-                (stone ? 12 : 22) * strength, 8 * strength);
+                (stone ? 12 : 22) * strength, 8 * strength, this.style.spriteBrightness ?? 1);
             pop();
         }
     }
@@ -355,7 +364,9 @@ export class Projectile {
     display(view) {
         this.displayTrail(view);
         this.displaySparks(view);
-        if (view && !Camera.visible(view, this.x - 31, this.y - 31, 62, 62)) return;
+        const [w, h] = this.style.size || [48, 36];
+        const radius = Math.max(31, Math.hypot(w, h) / 2);
+        if (view && !Camera.visible(view, this.x - radius, this.y - radius, 2 * radius, 2 * radius)) return;
 
         const explodeEnd = Projectile.EXPLODE_FIRST + Projectile.EXPLODE_COUNT;
         if (this.exploding && this.explodeAge / Projectile.FRAME_TIME >= Projectile.EXPLODE_COUNT) {
@@ -372,19 +383,19 @@ export class Projectile {
         rotate(this.angle);
         // Optional tint and size let one sprite sheet serve several spells.
         if (this.style.tint) tint(...this.style.tint);
-        const [w, h] = this.style.size || [48, 36];
-        if (this.style.sheet) this.style.sheet.drawFrame(this.spriteFrame(frame), w, h);
+        const brightness = this.exploding ? this.style.effectBrightness ?? 1 : this.style.spriteBrightness ?? 1;
+        if (this.style.sheet) this.style.sheet.drawFrame(this.spriteFrame(frame), w, h, brightness);
         else {
             noStroke();
-            fill(...this.style.sparkColor);
-            circle(0, 0, 8);
+            fill(...scaleColor(this.style.sparkColor || [255, 190, 90], brightness));
+            circle(0, 0, 8 * w / 48);
         }
         pop();
     }
 
     /** Draws sparks with additive blending so overlapping sparks glow brighter. */
     displaySparks(view) {
-        const [r, g, b] = this.style.sparkColor || [255, 190, 90];
+        const [r, g, b] = scaleColor(this.style.sparkColor || [255, 190, 90], this.style.effectBrightness ?? 1);
         push();
         noStroke();
         blendMode(ADD);
@@ -416,7 +427,9 @@ export class LightningStrike {
      * @param {SpriteSheet} sparkle - Sheet played at the impact point.
      * @param {number} damage - Damage dealt once to every enemy the bolt touches.
      */
-    constructor(x1, y1, x2, y2, sparkle, damage = 0) {
+    constructor(x1, y1, x2, y2, sparkle, damage = 0, tuning = {}) {
+        this.brightness = tuning.effectBrightness ?? 1;
+        this.lightRadius = (tuning.lightRadius ?? 100) * (tuning.lightScale ?? 1);
         this.damage = damage;
         this.struck = false;
         this.defeatedEnemies = [];
@@ -504,11 +517,11 @@ export class LightningStrike {
      * @returns {Object[]} Lights as {x, y, radius, color}.
      */
     getLights() {
-        const color = scaleColor(LightningStrike.LIGHT_COLOR, 1.4 * this.intensity);
+        const color = scaleColor(LightningStrike.LIGHT_COLOR, 1.4 * this.intensity * this.brightness);
         return [0, 0.5, 1].map(t => ({
             x: this.x1 + (this.x2 - this.x1) * t,
             y: this.y1 + (this.y2 - this.y1) * t,
-            radius: 100,
+            radius: this.lightRadius,
             color
         }));
     }
@@ -520,16 +533,16 @@ export class LightningStrike {
         noFill();
         strokeJoin(ROUND);
 
-        stroke(170, 180, 255, alpha * 0.5);
+        stroke(...scaleColor([170, 180, 255], this.brightness), alpha * 0.5);
         strokeWeight(3);
         this.drawPath();
 
-        stroke(255, 255, 240, alpha);
+        stroke(...scaleColor([255, 255, 240], this.brightness), alpha);
         strokeWeight(1);
         this.drawPath();
 
         translate(this.x2, this.y2);
-        this.sparkle?.drawFrame(this.age / 2, 22, 22);
+        this.sparkle?.drawFrame(this.age / 2, 22, 22, this.brightness);
         pop();
     }
 
@@ -555,7 +568,9 @@ export class HealBurst {
      * @param {Entity} caster - Entity to follow; its center anchors the effect.
      * @param {SpriteSheet} sparkle - Sheet played for each sparkle.
      */
-    constructor(caster, sparkle) {
+    constructor(caster, sparkle, tuning = {}) {
+        this.brightness = tuning.effectBrightness ?? 1;
+        this.lightScale = tuning.lightScale ?? 1;
         this.caster = caster;
         this.sparkle = sparkle;
         this.age = 0;
@@ -596,8 +611,8 @@ export class HealBurst {
         const t = Math.min(this.age / HealBurst.DURATION, 1);
         const pulse = Math.sin(Math.PI * t);
         const [x, y] = this.center;
-        const color = scaleColor(HealBurst.LIGHT_COLOR, pulse);
-        return [{ x, y, radius: 60 + 50 * pulse, color }];
+        const color = scaleColor(HealBurst.LIGHT_COLOR, pulse * this.brightness);
+        return [{ x, y, radius: (60 + 50 * pulse) * this.lightScale, color }];
     }
 
     /** Draws each sparkle that is currently alive, drifting upward. */
@@ -608,7 +623,7 @@ export class HealBurst {
             if (life < 0 || life >= HealBurst.SPARKLE_LIFE) continue;
             push();
             translate(cx + s.ox, cy + s.oy - life * 0.5);
-            this.sparkle?.drawFrame(life / 2, 12, 12);
+            this.sparkle?.drawFrame(life / 2, 12, 12, this.brightness);
             pop();
         }
     }

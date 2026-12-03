@@ -22,3 +22,22 @@ export function drawArt(path, col, row, cols, rows, x, y, w, h, alpha = 255, col
     pop();
     return true;
 }
+
+// Cache bounded brightness variants without changing the shared original art.
+const brightnessCache = new WeakMap();
+export function brightSprite(sprite, brightness = 1) {
+    if (!sprite || brightness === 1 || typeof sprite.get !== "function") return sprite;
+    let variants = brightnessCache.get(sprite);
+    if (!variants) { variants = new Map(); brightnessCache.set(sprite, variants); }
+    if (variants.has(brightness)) return variants.get(brightness);
+    const copy = sprite.get();
+    if (!copy?.loadPixels || !copy?.updatePixels) return sprite;
+    copy.loadPixels();
+    for (let i = 0; i < copy.pixels.length; i += 4) {
+        for (let c = 0; c < 3; c++) copy.pixels[i + c] = Math.min(255, Math.round(copy.pixels[i + c] * brightness));
+    }
+    copy.updatePixels();
+    if (variants.size >= 8) variants.delete(variants.keys().next().value);
+    variants.set(brightness, copy);
+    return copy;
+}

@@ -1,11 +1,16 @@
+import { brightSprite } from "../rendering/spriteArt.js";
+
 /** A goblin bomb: two-second fuse, then a short sprite-based explosion. */
 export class EnemyBomb {
-    constructor(x, y, damage = 1) {
+    constructor(x, y, damage = 1, options = {}) {
         this.x = x;
         this.y = y;
         this.damage = damage;
-        this.fuse = 120; // Two seconds at 60 FPS.
-        this.radius = 50;
+        this.fuse = options.fuse ?? 120; // Two seconds at 60 FPS.
+        this.initialFuse = this.fuse;
+        this.radius = options.radius ?? 50;
+        this.size = options.size ?? 20;
+        this.brightness = options.brightness ?? 1;
         this.exploding = false;
         this.explosionFrames = 0;
         this.done = false;
@@ -50,11 +55,11 @@ export class EnemyBomb {
         if (this.done || !frames?.length) return;
         const index = this.exploding
             ? Math.min(frames.length - 1, Math.floor((24 - this.explosionFrames) / 6))
-            : Math.floor((120 - this.fuse) / 12) % frames.length;
-        const size = this.exploding ? 100 : 20;
+            : Math.floor((this.initialFuse - this.fuse) / 12) % frames.length;
+        const size = this.exploding ? this.radius * 2 : this.size;
         push();
         imageMode(CENTER);
-        image(frames[index], this.x, this.y, size, size);
+        image(brightSprite(frames[index], this.brightness), this.x, this.y, size, size);
         pop();
     }
 }
