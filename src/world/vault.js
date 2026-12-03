@@ -54,8 +54,8 @@ export class Vault {
         this.gate = { tiles: data.door, closed: true };
         this.solved = false;       // True once the gate is open for good.
 
-        const centerX = (data.x + data.w / 2) * tileSize;
-        const centerY = (data.y + data.h / 2) * tileSize;
+        const centerX = (data.chestTile ? data.chestTile[0] + 0.5 : data.x + data.w / 2) * tileSize;
+        const centerY = (data.chestTile ? data.chestTile[1] + 0.5 : data.y + data.h / 2) * tileSize;
         this.chest = new Chest(centerX, centerY, true);
 
         // Key lock.
@@ -365,7 +365,7 @@ function roomTiles(world, room, inset) {
     const tiles = [];
     for (let row = room.y + inset; row < room.y + room.h - inset; row++) {
         for (let col = room.x + inset; col < room.x + room.w - inset; col++) {
-            if (world.isFloor(col, row)) tiles.push([col, row]);
+            if (world.isFloor(col, row) && (!world.roomIds || world.roomIds.get(col,row) === room.id)) tiles.push([col, row]);
         }
     }
     return tiles;
@@ -438,7 +438,8 @@ export function createVaults(world, tileSize, walls, random = Math.random, used 
 
         // Rooms other than this vault's, nearest first.
         const others = world.rooms.map((room, index) => ({ room, index }))
-            .filter(({ index }) => index !== data.roomIndex)
+            .filter(({ index, room }) => index !== data.roomIndex &&
+                (!world.roomIds || !["Miniboss", "Treasure / utility"].includes(room.category)))
             .map(entry => ({ ...entry,
                 distance: Math.hypot(entry.room.x + entry.room.w / 2 - hostCenter[0],
                     entry.room.y + entry.room.h / 2 - hostCenter[1]) }))
@@ -467,7 +468,7 @@ export function createVaults(world, tileSize, walls, random = Math.random, used 
             vault.key = { x, y };
         } else {
             // The lever goes in the nearest other room, so the run back is a fair race.
-            const choice = others.find(({ room }) => free(roomTiles(world, room, 1)).length);
+            const choice = !world.roomIds && others.find(({ room }) => free(roomTiles(world, room, 1)).length);
             const tiles = choice ? free(roomTiles(world, choice.room, 1))
                 : free(roomTiles(world, host, 0)).filter(([c, r]) => !doorFront.has(c + "," + r));
             const [x, y] = center(take(tiles));
@@ -476,6 +477,7 @@ export function createVaults(world, tileSize, walls, random = Math.random, used 
             // Corridors bend, so allow for the walking (Manhattan) distance, not the straight line.
             vault.timerMax = LEVER_BASE_FRAMES
                 + (Math.abs(gx - x) + Math.abs(gy - y)) * LEVER_FRAMES_PER_PIXEL;
+            if (world.roomIds) vault.timerMax += 300; // Allow turns in the new corridors.
         }
         return vault;
     });

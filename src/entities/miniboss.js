@@ -241,6 +241,7 @@ export class Miniboss extends Enemy {
  * @returns {Object|null} A room from world.rooms, or null if there is only the start.
  */
 export function chooseBossRoom(world) {
+    if (world.roomIds) return world.rooms.find(room => room.category === "Miniboss") ?? null;
     if (world.rooms.length < 2) return null;
     const center = room => [room.x + room.w / 2, room.y + room.h / 2];
     const [sx, sy] = center(world.rooms[0]);
@@ -264,6 +265,10 @@ export function chooseBossRoom(world) {
  * @returns {boolean} True if the point (world pixels) lies inside the room.
  */
 export function inRoom(room, x, y, tileSize) {
+    if (room.layout) {
+        const tile = room.layout[Math.floor(y/tileSize)-room.y]?.[Math.floor(x/tileSize)-room.x];
+        return tile !== undefined && ".EPCB".includes(tile);
+    }
     return x >= room.x * tileSize && x < (room.x + room.w) * tileSize
         && y >= room.y * tileSize && y < (room.y + room.h) * tileSize;
 }
@@ -281,11 +286,14 @@ export function inRoom(room, x, y, tileSize) {
 export function spawnMiniboss(world, room, tileSize, spritesByType, tier, random = Math.random, balance = null) {
     const type = minibossStats(tier).type;
     const size = BASE_SIZE * MINIBOSS_SCALE;
-    const col = room.x + Math.floor(room.w / 2);
-    const row = room.y + Math.floor(room.h / 2);
-    return new Miniboss(col * tileSize - size / 2 + tileSize / 2,
+    const [x,y] = room.markers?.B[0] ?? [Math.floor(room.w/2),Math.floor(room.h/2)];
+    const col = room.x + x;
+    const row = room.y + y;
+    const boss = new Miniboss(col * tileSize - size / 2 + tileSize / 2,
         row * tileSize - size / 2 + tileSize / 2,
         (spritesByType && spritesByType[type]) || {}, tier, random, balance);
+    if (world.roomIds) boss.roomId = room.id;
+    return boss;
 }
 
 /**

@@ -55,8 +55,8 @@ export class LightingRenderer {
      * @param {World} world - World to light.
      * @param {number} tileSize - Size of one tile in world pixels.
      */
-    setWorld(world, tileSize) {
-        const blocked = LightingRenderer.blockedTiles(world);
+    setWorld(world, tileSize, gates = []) {
+        const blocked = LightingRenderer.blockedTiles(world, gates);
         const image = createImage(world.cols, world.rows);
         image.loadPixels();
         blocked.forEach((isBlocked, i) => {
@@ -76,10 +76,13 @@ export class LightingRenderer {
      * @param {World} world - World to check.
      * @returns {boolean[]} One entry per tile, true where light cannot pass.
      */
-    static blockedTiles(world) {
+    static blockedTiles(world, gates = []) {
         const blocked = [];
         for (let row = 0; row < world.rows; row++) {
             for (let col = 0; col < world.cols; col++) blocked.push(!world.isFloor(col, row));
+        }
+        for (const gate of gates) if (gate.closed) {
+            for (const [col,row] of gate.tiles) blocked[row*world.cols+col]=true;
         }
         return blocked;
     }

@@ -1,4 +1,5 @@
 import { TileLayer } from "./tileLayer.js";
+import { generateTemplateLayout } from "./templateGenerator.js";
 
 /**
  * Floor materials, matching the rows of floor-tiles.png.
@@ -232,6 +233,7 @@ export function roomsOverlap(a, b, gap = 0) {
  * @returns {number[]} [col, row] of the room's center tile.
  */
 export function roomCenter(room) {
+    if (room.focus) return [room.x + room.focus[0], room.y + room.focus[1]];
     return [room.x + Math.floor(room.w / 2), room.y + Math.floor(room.h / 2)];
 }
 
@@ -403,4 +405,72 @@ function nearestTorchSpot(world, room, row, target, used) {
         }
     }
     return null;
+}
+
+/** Convert the approved layout to the same World used by rendering and collision. */
+export function generateTemplateWorld(seed, options = {}) {
+    let random = createRandom(seed);
+    const count = options.roomCount ?? 12;
+    const tier = options.bossTier ?? 1;
+    let layout = generateTemplateLayout(count, random, tier, options.chestCount);
+    let layoutSeed=seed;
+    if (!layout) {
+        layoutSeed=42;
+        random=createRandom(layoutSeed);
+        layout=generateTemplateLayout(count,random,tier,options.chestCount);
+    }
+    if (!layout) return null;
+    const world = new World(layout.cols, layout.rows);
+    world.seed = layoutSeed;
+    world.requestedSeed=seed;
+    world.rooms = layout.rooms;
+    world.corridors = layout.corridors;
+    world.roomIds = new TileLayer(world.cols, world.rows, -1);
+    const paint = (col,row,material) => world.floor.set(col,row,
+        material * FLOOR_VARIANTS + Math.floor(random()*FLOOR_VARIANTS));
+    // Leave one treasure room unlocked; the others retain the existing vault puzzles.
+    const treasureRooms = world.rooms.filter(room => room.category === "Treasure / utility");
+    const lockedRooms = treasureRooms.slice(0, -1);
+    for (const room of world.rooms) {
+        room.material = ROOM_MATERIALS[Math.floor(random()*ROOM_MATERIALS.length)];
+        room.state = 'unvisited';
+        room.gates = [];
+        for (const [x,y] of room.floor) {
+            paint(room.x+x,room.y+y,room.material);
+            world.roomIds.set(room.x+x,room.y+y,room.id);
+        }
+        for (const door of room.doors.filter(d=>d.used)) {
+            for (const [x,y] of door.tiles) paint(room.x+x,room.y+y,room.material);
+        }
+        if (lockedRooms.includes(room)) {
+            const door = room.doors.find(d=>d.used);
+            const [cx,cy] = room.markers.C[0];
+            // Locked treasure rooms use the existing vault puzzles.
+            world.vaults.push({ x:room.x+1, y:room.y+1, w:room.w-2, h:room.h-2,
+                roomIndex:room.parentId, templateRoomId:room.id,
+                chestTile:[room.x+cx,room.y+cy],
+                side:{N:'north',E:'east',S:'south',W:'west'}[door.side],
+                door:door.tiles.map(([x,y])=>[room.x+x,room.y+y]) });
+        }
+    }
+    for (const corridor of world.corridors) for (const [x,y] of corridor.cells) paint(x,y,FLOOR.COBBLE);
+    const start = world.rooms[0], [px,py] = start.markers.P[0];
+    world.start = [start.x+px,start.y+py];
+    buildWalls(world);
+    for (const room of world.rooms) {
+        const candidates = [];
+        for (let y=room.y; y<room.y+room.h; y++) for (let x=room.x; x<room.x+room.w; x++) {
+            if (world.isWall(x,y) && world.isFloor(x,y+1) && world.roomIds.get(x,y+1)===room.id
+                && world.wallPieces(x,y).includes(WALL_PIECE.SOUTH)) candidates.push([x,y]);
+        }
+        for (const [mx,my] of room.markers.T) {
+            candidates.sort((a,b)=>Math.abs(a[0]-room.x-mx)+Math.abs(a[1]-room.y-my)
+                -Math.abs(b[0]-room.x-mx)-Math.abs(b[1]-room.y-my));
+            if (candidates.length) {
+                const [col,row]=candidates.shift();
+                world.torches.push({col,row});
+            }
+        }
+    }
+    return world;
 }

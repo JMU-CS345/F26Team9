@@ -97,3 +97,165 @@ export function corridorCells(points) {
     }
     return [...cells.values()];
 }
+
+const inside = (room,x,y) => x>=room.x && y>=room.y && x<room.x+room.w && y<room.y+room.h;
+const shift = ([x,y],[dx,dy],n) => [x+dx*n,y+dy*n];
+const perpendicular = side => side==='N'||side==='S' ? ['E','W'] : ['N','S'];
+
+function corridorClear(cells, rooms, occupied) {
+    for (const [x,y] of cells) {
+        if (rooms.some(room=>inside(room,x,y))) return false;
+        for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++) {
+            if (occupied.has(key(x+dx,y+dy))) return false;
+        }
+    }
+    return true;
+}
+
+function bounds(rooms) {
+    return [Math.min(...rooms.map(r=>r.x)),Math.min(...rooms.map(r=>r.y)),
+        Math.max(...rooms.map(r=>r.x+r.w)),Math.max(...rooms.map(r=>r.y+r.h))];
+}
+
+function propose(parent, door, template, random, shape) {
+    const first = doorAnchor(parent,door);
+    const sides = [door.side];
+    if(shape>=0.25) sides.push(pick(perpendicular(door.side),random));
+    if(shape>=0.65) sides.push(door.side);
+    const points=[first];
+    for(const side of sides) {
+        const length = sides.length===2 ? 3+Math.floor(random()*9) : 2+Math.floor(random()*4);
+        points.push(shift(points.at(-1),DIRECTIONS[side],length));
+    }
+    const child=orientRoom(template,Math.floor(random()*4),random()<0.5);
+    const entry=child.doors.find(d=>d.side===OPPOSITE[sides.at(-1)]);
+    if(!entry) return null;
+    const [ax,ay]=doorAnchor({...child,x:0,y:0},entry);
+    const [ex,ey]=points.at(-1);
+    child.x=ex-ax; child.y=ey-ay;
+    return {parent,door,child,entry,points,cells:corridorCells(points),turns:sides.length-1};
+}
+
+function addConnection(candidate, rooms, corridors, occupied) {
+    const {parent,door,child,entry,cells,points,turns}=candidate;
+    door.used=true; entry.used=true;
+    if(!rooms.includes(child)) {
+        child.id=rooms.length;
+        child.parentId=parent.id;
+        child.entrySide=entry.side;
+        child.depth=parent.depth+1;
+        rooms.push(child);
+    }
+    corridors.push({from:parent.id,to:child.id,cells,points,turns});
+    for(const [x,y] of cells) occupied.add(key(x,y));
+}
+
+// Find the minimum number of ordinary combat rooms on any start-to-boss route.
+// Noncombat and elite rooms cost zero; revisiting rooms cannot reduce the cost.
+export function minimumNormalRooms(rooms, corridors) {
+    const boss = rooms.find(room => room.category === 'Miniboss');
+    if (!boss) return 0;
+    const distances = rooms.map(() => Infinity);
+    distances[0] = 0;
+    for (let i = 0; i < rooms.length; i++) {
+        let changed = false;
+        for (const {from, to} of corridors) {
+            for (const [a, b] of [[from, to], [to, from]]) {
+                const cost = distances[a] + Number(normalRoom(rooms[b]));
+                if (cost < distances[b]) { distances[b] = cost; changed = true; }
+            }
+        }
+        if (!changed) break;
+    }
+    return distances[boss.id];
+}
+
+function tryLoop(rooms,corridors,occupied,random) {
+    const options=rooms.filter(r=>r.id!==0 && !['Miniboss','Treasure / utility'].includes(r.category));
+    for(let attempt=0;attempt<100;attempt++) {
+        const parent=pick(options,random), child=pick(options,random);
+        if(!parent || !child || parent===child || corridors.some(c=>
+            (c.from===parent.id&&c.to===child.id)||(c.to===parent.id&&c.from===child.id))) continue;
+        if (minimumNormalRooms(rooms, [...corridors, {from:parent.id,to:child.id}]) < REQUIRED_NORMAL_ROOMS) continue;
+        const door=pick(parent.doors.filter(d=>!d.used),random);
+        const entry=pick(child.doors.filter(d=>!d.used),random);
+        if(!door||!entry) continue;
+        const a=doorAnchor(parent,door), b=doorAnchor(child,entry);
+        if(Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])>18) continue;
+        const first=shift(a,DIRECTIONS[door.side],2), last=shift(b,DIRECTIONS[entry.side],2);
+        // Restrict optional loops to straight, L or dogleg geometry.
+        const routes=[[a,b],[a,[b[0],a[1]],b],[a,[a[0],b[1]],b],
+            [a,first,[first[0],last[1]],last,b],[a,first,[last[0],first[1]],last,b]];
+        for(let points of routes) {
+            points=points.filter((p,i)=>i===0||p[0]!==points[i-1][0]||p[1]!==points[i-1][1]);
+            if(points.length<2) continue;
+            const directions=[];
+            for(let i=1;i<points.length;i++) {
+                const dx=Math.sign(points[i][0]-points[i-1][0]),dy=Math.sign(points[i][1]-points[i-1][1]);
+                const side=Object.keys(DIRECTIONS).find(s=>DIRECTIONS[s][0]===dx&&DIRECTIONS[s][1]===dy);
+                if(!side) { directions.length=0; break; }
+                if(side!==directions.at(-1)) directions.push(side);
+            }
+            if(!directions.length||directions.length>3||directions[0]!==door.side||directions.at(-1)!==OPPOSITE[entry.side]) continue;
+            if(directions.some((d,i)=>i>0&&d===OPPOSITE[directions[i-1]])) continue;
+            const cells=corridorCells(points);
+            if(!cells.length||!corridorClear(cells,rooms,occupied)) continue;
+            addConnection({parent,child,door,entry,cells,points,turns:directions.length-1},rooms,corridors,occupied);
+            return;
+        }
+    }
+}
+
+// Attach one room at a time to a free doorway. Reject a whole candidate before committing it.
+export function placeTemplateFloor(count,random,bossTier=1,chestCount=null) {
+    const plan=roomPlan(count,random,bossTier,chestCount);
+    const start={...orientRoom(plan[0],Math.floor(random()*4)),x:0,y:0,id:0,depth:0};
+    const rooms=[start], corridors=[], occupied=new Set();
+    // Build the mandatory combat chain first, then attach the remaining branches.
+    const sequence = [...plan.slice(1, 1 + REQUIRED_NORMAL_ROOMS), plan.at(-1),
+        ...plan.slice(1 + REQUIRED_NORMAL_ROOMS, -1)];
+    for(let index=0; index<sequence.length; index++) {
+        const template=sequence[index];
+        const parents=index<=REQUIRED_NORMAL_ROOMS ? [rooms.at(-1)] : rooms.filter(r=>
+            !['Treasure / utility','Miniboss'].includes(r.category)&&r.doors.some(d=>!d.used));
+        if(!parents.length || !parents.some(r=>r.doors.some(d=>!d.used))) return null;
+        // Sample several legal positions; prefer a compact bounding rectangle.
+        let best=null, bestScore=Infinity, valid=0;
+        const desiredShape=random();
+        for(let attempt=0;attempt<500 && valid<8;attempt++) {
+            const parent=pick(parents,random);
+            const door=pick(parent.doors.filter(d=>!d.used),random);
+            const c=propose(parent,door,template,random,attempt<180 ? desiredShape : random());
+            if(!c || rooms.some(r=>!roomsSeparated(r,c.child))) continue;
+            if(corridors.some(route=>route.cells.some(([x,y])=>inside(c.child,x,y)))) continue;
+            if(!corridorClear(c.cells,[...rooms,c.child],occupied)) continue;
+            const [l,t,r,b]=bounds([...rooms,c.child]);
+            const width=r-l+4, height=b-t+4;
+            const area=width*height;
+            // Prefer compact floors, and cap the bounds before allocating graphics.
+            if (width>220 || height>220 || area>plan.length*900) continue;
+            const score=area+Math.max(width,height)*35+c.cells.length*2+random()*120;
+            valid++;
+            if(score<bestScore){best=c;bestScore=score;}
+        }
+        if(!best) return null;
+        addConnection(best,rooms,corridors,occupied);
+    }
+    if(random()<0.65) tryLoop(rooms,corridors,occupied,random);
+    if(minimumNormalRooms(rooms,corridors)<REQUIRED_NORMAL_ROOMS) return null;
+    const all=corridors.flatMap(c=>c.cells);
+    const [l,t,r,b]=bounds([...rooms,...all.map(([x,y])=>({x,y,w:1,h:1}))]);
+    const offset=([x,y])=>[x-l+2,y-t+2];
+    for(const room of rooms) [room.x,room.y]=offset([room.x,room.y]);
+    for(const c of corridors) {c.cells=c.cells.map(offset);c.points=c.points.map(offset);}
+    return {rooms,corridors,cols:r-l+4,rows:b-t+4};
+}
+
+// A bounded retry budget keeps an unlucky seed from hanging the game.
+export function generateTemplateLayout(count,random,bossTier=1,chestCount=null) {
+    for(let attempt=0;attempt<12;attempt++) {
+        const layout=placeTemplateFloor(count,random,bossTier,chestCount);
+        if(layout) return layout;
+    }
+    return null;
+}

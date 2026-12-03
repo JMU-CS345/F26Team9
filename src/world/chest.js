@@ -242,8 +242,8 @@ export class Chest {
 }
 
 /**
- * Places chests in rooms other than the starting room, each in a different room
- * where possible, on a random floor tile away from the room's edge.
+ * Template floors place one ordinary chest per unlocked treasure room.
+ * Legacy floors retain random placement outside the starting room.
  * @param {World} world - Generated level.
  * @param {number} tileSize - World pixels per tile.
  * @param {function(): number} random - Random number source.
@@ -253,6 +253,23 @@ export class Chest {
  */
 export function spawnChests(world, tileSize, random = Math.random, count = null, used = new Set()) {
     const randomInt = (min, max) => min + Math.min(max - min, Math.floor(random() * (max - min + 1)));
+    if (world.roomIds) {
+        const locked = new Set(world.vaults.map(vault => vault.templateRoomId));
+        const rooms = world.rooms.filter(room => room.category === "Treasure / utility" && !locked.has(room.id));
+        const chests = [];
+        for (const room of rooms) {
+            if (count !== null && chests.length >= count) break;
+            for (const [x, y] of room.markers.C) {
+                const col = room.x + x, row = room.y + y;
+                const key = `${col},${row}`;
+                if (used.has(key) || world.roomIds.get(col, row) !== room.id) continue;
+                used.add(key);
+                chests.push(new Chest((col + 0.5) * tileSize, (row + 0.5) * tileSize));
+                break;
+            }
+        }
+        return chests;
+    }
     // Prefer rooms the player has to explore; fall back to the start room in tiny levels.
     let rooms = world.rooms.slice(1);
     if (rooms.length === 0) rooms = world.rooms.slice();
@@ -281,7 +298,10 @@ export function spawnChests(world, tileSize, random = Math.random, count = null,
             if (i >= rooms.length * 2) break; // No room has space left.
             continue;
         }
-        const [col, row] = tiles[randomInt(0, tiles.length - 1)];
+        const marked = room.markers?.C.map(([x,y])=>[x+room.x,y+room.y])
+            .filter(([x,y])=>tiles.some(([c,r])=>x===c&&y===r));
+        const choices = marked?.length ? marked : tiles;
+        const [col, row] = choices[randomInt(0, choices.length - 1)];
         taken.add(col + "," + row);
         // Keep the tiles next to a chest free too, so nothing else crowds it.
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) taken.add((col + dc) + "," + (row + dr));

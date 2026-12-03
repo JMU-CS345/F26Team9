@@ -75,6 +75,15 @@ export class Camera {
         this.clamp();
     }
 
+    /** Blend toward a stable room focus without moving the player near the view edge. */
+    followRoom(x,y,focus,weight=0.3,frameScale=1) {
+        const clamp=(value,limit)=>Math.max(-limit,Math.min(limit,value));
+        const influence=Math.max(0,Math.min(0.6,weight));
+        const dx=focus ? clamp((focus[0]-x)*influence,this.viewWidth/(4*this.zoom)) : 0;
+        const dy=focus ? clamp((focus[1]-y)*influence,this.viewHeight/(4*this.zoom)) : 0;
+        this.follow(x+dx,y+dy,frameScale);
+    }
+
     /**
      * Keeps the view inside the world. A world smaller than the view is centered.
      */

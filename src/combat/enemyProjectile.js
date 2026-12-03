@@ -28,8 +28,9 @@ export class EnemyProjectile {
         const r = this.radius;
         for (const ox of [-r, r]) {
             for (const oy of [-r, r]) {
-                if (!world.isFloor(Math.floor((x + ox) / tileSize),
-                    Math.floor((y + oy) / tileSize))) return true;
+                const col=Math.floor((x+ox)/tileSize), row=Math.floor((y+oy)/tileSize);
+                if (!world.isFloor(col,row)) return true;
+                if (world.roomIds && this.roomId!==undefined && world.roomIds.get(col,row)!==this.roomId) return true;
             }
         }
         return walls.overlaps({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
