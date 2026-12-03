@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelSlider, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu } from "./pixelUI.js";
 
 /**
  * Represents the settings menu in MageQuest.
@@ -307,16 +307,9 @@ export class Menu {
                     const buttonX = width / 2 - 65 + j * 100;
                     const buttonY = rowY - 20;
 
-                    // Highlight the active text size.
-                    if (j === this.textSizeIndex) {
-                        fill(UI.selected);
-                    } else {
-                        fill(UI.button);
-                    }
-
-                    stroke(UI.edge);
-                    strokeWeight(1);
-                    rect(buttonX, buttonY, 90, 40);
+                    const active = j === this.textSizeIndex;
+                    pixelBox(buttonX, buttonY, 90, 40, active, 4);
+                    if (active && this.selectedSetting === 2) selectionArrow(buttonX + 45, buttonY - 3);
 
                     // Draw the button label using the selected font size.
                     noStroke();
@@ -336,7 +329,7 @@ export class Menu {
         fill(UI.muted);
         textSize(Math.min(fontSize, 15));
         text(
-            "W/S: Navigate    A/D: Adjust    Q: Close",
+            "W/S: Navigate    A/D: Adjust    TAB: Close",
             width / 2, height / 2 + 155
         );
 

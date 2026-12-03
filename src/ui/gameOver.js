@@ -87,7 +87,7 @@ export class GameOver {
             "Lost " + xpLost + " XP",
             potionsLost > 0 ? "Lost " + potionsLost + " potion" + (potionsLost === 1 ? "" : "s") : "No potions to lose",
             "Your spells, gear, gold, and upgrades are safe",
-            "The dungeon entrance now leads to level " + respawnLevel
+            this.diedOn === 1 ? "Restart dungeon level 1" : "The dungeon entrance now leads to level " + respawnLevel
         ];
     }
 
@@ -162,7 +162,7 @@ export class GameOver {
             textStyle(BOLD);
             fill(255, 215, 120, pulse);
             textSize(17);
-            text("SPACE or click to return to town", width / 2, y + 230);
+            text(this.diedOn === 1 ? "Space to restart dungeon" : "SPACE or click to return to town", width / 2, y + 230);
         }
         pop();
     }

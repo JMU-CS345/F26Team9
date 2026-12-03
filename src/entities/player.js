@@ -323,12 +323,18 @@ export class Player extends Entity {
     }
 }
 
+gameSettings.define("HUD.manaLabels", "Hotbar mana labels (0/1)", 1, 0, 1, 1);
+gameSettings.define("HUD.cooldownBars", "Hotbar cooldown bars (0/1)", 1, 0, 1, 1);
+gameSettings.define("HUD.gainSpeed", "Stat gain easing / frame", 0.25, 0.05, 1, 0.05);
+
+
 /**
  * Draws the player's health, mana, and experience bars in the top-left corner.
  * When a value drops, a pale trail shows how much was lost and then drains away.
  * Losing health also shakes the health bar and flashes the screen's edges red.
  * View only: reads PlayerStats but never changes it.
  */
+
 export class StatBars {
     static WIDTH = 220;
     static HEIGHT = 18;
@@ -354,7 +360,8 @@ export class StatBars {
     constructor(stats) {
         this.stats = stats;
         this.trails = {};
-        for (const bar of StatBars.BARS) this.trails[bar.key] = this.fraction(bar.key);
+        this.fills = {};
+        for (const bar of StatBars.BARS) this.fills[bar.key] = this.trails[bar.key] = this.fraction(bar.key);
         this.lastHealth = stats.health;
         this.lastLevel = stats.level;
         this.hurtTime = 0;
@@ -400,13 +407,17 @@ export class StatBars {
         if (this.stats.health < this.lastHealth) this.hurtTime = StatBars.HURT_TIME;
         this.lastHealth = this.stats.health;
         // A level up empties the XP bar, but nothing was lost, so skip the trail.
-        if (this.stats.level !== this.lastLevel) this.trails.experience = this.fraction("experience");
+        if (this.stats.level !== this.lastLevel) this.fills.experience = this.trails.experience = this.fraction("experience");
         this.lastLevel = this.stats.level;
 
         const step = Math.min(1, StatBars.TRAIL_SPEED * frameScale);
         for (const bar of StatBars.BARS) {
             const target = this.fraction(bar.key);
             const trail = this.trails[bar.key];
+            const gain = 1 - Math.pow(1 - gameSettings.get("HUD.gainSpeed"), frameScale);
+            const shown = this.fills[bar.key];
+            this.fills[bar.key] = target <= shown ? target : shown + (target - shown) * gain;
+            if (Math.abs(target - this.fills[bar.key]) < 0.001) this.fills[bar.key] = target;
             this.trails[bar.key] = target >= trail ? target : trail + (target - trail) * step;
         }
     }
@@ -443,13 +454,15 @@ export class StatBars {
 
             noStroke();
             fill(...bar.trail);
-            rect(left + 2, top + 2, (w - 4) * this.trails[bar.key], h - 4, 3);
+            if (this.trails[bar.key] > this.fraction(bar.key)) {
+                rect(left + 2, top + 2, (w - 4) * this.trails[bar.key], h - 4, 3);
+            }
             fill(...bar.color);
-            rect(left + 2, top + 2, (w - 4) * this.fraction(bar.key), h - 4, 3);
+            rect(left + 2, top + 2, (w - 4) * this.fills[bar.key], h - 4, 3);
 
             // A light strip on top gives the fill a little shine.
             fill(255, 255, 255, 45);
-            rect(left + 2, top + 2, (w - 4) * this.fraction(bar.key), (h - 4) / 2, 3);
+            rect(left + 2, top + 2, (w - 4) * this.fills[bar.key], (h - 4) / 2, 3);
 
             // White value text with a dark drop shadow, readable on every bar color.
             textAlign(CENTER, CENTER);

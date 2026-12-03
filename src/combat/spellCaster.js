@@ -135,6 +135,7 @@ export class SpellCaster {
         this.art = art;
         this.effects = [];
         this.cooldowns = {};
+        this.cooldownTotals = {};
 
         // Walls that stop spells; set by the game once the world exists.
         this.walls = null;
@@ -194,6 +195,7 @@ export class SpellCaster {
 
         this.effects.push(SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning));
         this.cooldowns[id] = tuning.cooldown;
+        this.cooldownTotals[id] = tuning.cooldown;
         return true;
     }
 

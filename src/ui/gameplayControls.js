@@ -1,7 +1,7 @@
 import { drawItemIcon } from "./itemIcons.js";
 import { UI, pixelPanel, pixelBox, keycap, fitMenu } from "./pixelUI.js";
 
-/** One-time controls screen shown after the player chooses a class. */
+/** One-time controls screen shown before the player chooses a class. */
 export class GameplayControls {
     constructor() {
         this.isOpen = false;
@@ -43,20 +43,20 @@ export class GameplayControls {
         keycap("A", mx - 54, top + 157);
         keycap("D", mx + 54, top + 157);
         keycap("S", mx, top + 206);
-        image(player.sprites.south[0], mx - 40, top + 117, 80, 80);
+        image(player.sprites.south[0], mx - 26, top + 131, 52, 52);
         stroke(UI.edge);
         strokeWeight(1);
         line(cx - 54, top + 65, cx - 54, top + 240);
         noStroke();
 
-        // Show the actual starting hotbar, including the chosen class's spell.
+        // Show an example starting hotbar without changing the inventory.
         const hx = cx + 109;
         fill(255);
         textSize(17);
         text("Hotbar", hx, top + 75);
         for (let i = 0; i < inventory.keys.length; i++) {
             const key = inventory.keys[i];
-            const item = inventory.getAssigned(key);
+            const item = inventory.getItem(["fire_bolt", "healing_potion"][i]);
             const x = hx - 108 + i * 72;
             keycap(key.toUpperCase(), x, top + 108);
             pixelBox(x - 32, top + 129, 64, 64, false, 4);
@@ -65,7 +65,7 @@ export class GameplayControls {
                 fill(255);
                 textSize(11);
                 const quantity = item.type === "potion" || item.type === "tool"
-                    ? " x" + inventory.getQuantity(item.id) : "";
+                    ? " x" + 1 : "";
                 text(item.shortName + quantity, x, top + 181);
             } else {
                 fill(UI.muted);
@@ -81,7 +81,7 @@ export class GameplayControls {
         stroke(UI.edge);
         line(cx - 254, top + 251, cx + 254, top + 251);
         noStroke();
-        keycap("Q", cx - 85, top + 276);
+        keycap("ESC", cx - 85, top + 276, 48);
         keycap("TAB", cx + 85, top + 276, 48);
         fill(255);
         textSize(13);
@@ -91,8 +91,14 @@ export class GameplayControls {
         fill(UI.muted);
         textSize(13);
         text("Interact within the dungeon / select in menus", cx + 35, top + 333);
-        text("Menus: W/S to navigate · A/D to adjust", cx, top + 360);
-        text("Inventory: WASD to move", cx, top + 381);
+        fill(255); textSize(15);
+        text("Menus:", cx - 153, top + 360);
+        fill(UI.muted); textSize(13);
+        text("W/S to navigate · A/D to adjust · TAB to close", cx + 42, top + 360);
+        text("Inventory: WASD to move     M: Expand map", cx, top + 381);
+        stroke(UI.edge);
+        line(cx, top + 390, cx, top + 399);
+        noStroke();
         fill(255);
         textSize(16);
         keycap("SPACE", cx - 91, top + 418, 65);
