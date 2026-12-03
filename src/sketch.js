@@ -38,6 +38,7 @@ import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
+import { TownWaypoints, WAYPOINT_ICONS } from "./ui/townWaypoints.js";
 
 // Objects used throughout the game.
 let player;
@@ -113,6 +114,8 @@ let upgrades;
 let town;
 let townRenderer;
 let townAssets;
+// Floating markers that point to the fountain, the market stall, and the dungeon stairs.
+let townWaypoints;
 // True while the player is in the town, false while they are in the dungeon.
 // The game starts in the dungeon; the town is reached after clearing a floor.
 let inTown = false;
@@ -159,7 +162,8 @@ function preload() {
         "dungeon/vault-lever.png", "dungeon/vault-runes.png", "pickups/xp-crystal.png",
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
-        "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png"]) loadArt(path);
+        "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
+        ...Object.values(WAYPOINT_ICONS)]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -190,6 +194,7 @@ function setup() {
     lighting = new LightingRenderer(width, height);
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
     townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
+    townWaypoints = new TownWaypoints(town);
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
@@ -326,6 +331,7 @@ function enterTown() {
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+    townWaypoints.reset();
 }
 
 /**
@@ -546,7 +552,9 @@ function openShop(shopId) {
             balance: () => Math.floor(player.stats.experience) },
             upgrades.offers(player.stats))
         : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
-            merchantOffers(inventory));
+            merchantOffers(inventory),
+            // A joke "microtransaction"
+            { label: "+ Buy Gold: $1 each", url: "https://account.venmo.com/u/mcrouton" });
 }
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
@@ -939,6 +947,7 @@ function draw() {
         player.stats.update(frameScale);
         statBars.update(frameScale);
         camera.follow(player.x + player.size / 2, player.y + player.size / 2, frameScale);
+        if (inTown) townWaypoints.update(camera, gameplayWidth(), height, Town.feet(player), frameScale);
         if (!player.stats.isAlive()) playerDied();
     } else {
         player.stop();
@@ -1049,6 +1058,7 @@ function draw() {
         hotkeyMessageFrames--;
     }
     const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null;
+    if (inTown && !menuOpen && !gameOver && !gateTimer) townWaypoints.display();
     if (interactPrompt && !menuOpen && selectedClass !== null) {
         push();
         textAlign(CENTER, CENTER);
