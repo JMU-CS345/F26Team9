@@ -255,12 +255,26 @@ float motes(vec2 pos) {
     return sum;
 }
 
+// Soften the edge of the existing wall shadows without tracing extra rays.
+// A small weighted blur on the light map (not the artwork) keeps sprites sharp.
+vec3 softLight(vec2 uv) {
+    vec2 stepUV = 2.0 / uResolution;
+    vec3 total = vec3(0.0);
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            float wx = x == 0 ? 6.0 : (abs(float(x)) == 1.0 ? 4.0 : 1.0);
+            float wy = y == 0 ? 6.0 : (abs(float(y)) == 1.0 ? 4.0 : 1.0);
+            vec2 sampleUV = clamp(uv + vec2(float(x), float(y)) * stepUV, 0.0, 1.0);
+            total += texture2D(uLightMap, sampleUV).rgb * wx * wy;
+        }
+    }
+    return total / 256.0;
+}
+
 void main() {
     // vTexCoord.y is 0 at the bottom; canvas y grows downward.
     vec2 pos = vec2(vTexCoord.x, 1.0 - vTexCoord.y) * uResolution;
-    // Both shaders draw the same full-layer rect, so a pixel's own texture
-    // coordinate finds its light total.
-    vec3 light = texture2D(uLightMap, vTexCoord).rgb;
+    vec3 light = softLight(vTexCoord);
 
     if (uPass == 0) {
         gl_FragColor = vec4(dither(clamp(uAmbient + light, 0.0, 1.0)), 1.0);
