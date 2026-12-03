@@ -1,11 +1,12 @@
 import { loadArt, drawArt } from "./rendering/spriteArt.js";
 import { Player, PlayerStats, StatBars } from "./entities/player.js";
-import { ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
+import { ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
 import { Menu } from "./ui/menu.js";
 import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
 import { InventoryMenu } from "./ui/inventoryMenu.js";
 import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
+import { PerformanceMonitor } from "./ui/developerStats.js";
 import { gameSettings } from "./config/gameSettings.js";
 import { DeveloperMenu } from "./ui/developerMenu.js";
 import { LightingRenderer } from "./lighting/lightingRenderer.js";
@@ -39,6 +40,7 @@ import { Upgrades } from "./progression/upgrades.js";
 let player;
 let menu;
 let developerMenu;
+const performanceMonitor = new PerformanceMonitor();
 let inventory;
 let inventoryMenu;
 let playerSpriteSheet;
@@ -175,7 +177,7 @@ function setup() {
         enemyItemSprites = createEnemyItemSprites(sheet);
     }, error => console.warn("Enemy attack sprites unavailable:", error));
     enemySprites = {};
-    for (const type of ["skeleton", "goblin", "slime", "bat"]) {
+    for (const type of ENEMY_TYPES) {
         enemySprites[type] = createEnemySprites(enemySpriteSheet, type);
     }
     camera = new Camera(CAMERA_ZOOM);
@@ -185,25 +187,31 @@ function setup() {
     lighting = new LightingRenderer(width, height);
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
     townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
-    createWorld();
-    lightOrb = new LightOrb(player.x, player.y);
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
     developerMenu.addAction("Teleport to town", teleportToTown);
     window.addEventListener("blur", () => { developerMenu.heldKey = null; });
+    document.addEventListener("visibilitychange", () => performanceMonitor.clear());
     inventoryMenu = new InventoryMenu(inventory, menu);
+    createWorld();
+    lightOrb = new LightOrb(player.x, player.y);
     spellCaster = new SpellCaster({
         ...spellImages,
         fireCompact: spellImages.fireball?.rows === 1,
         iceCompact: spellImages.iceball?.rows === 1
     });
+    spellCaster.balance = gameSettings;
     spellCaster.walls = walls;
     bossCaster = new SpellCaster(spellCaster.art);
     bossCaster.walls = walls;
     bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
+    player.stats.balance = gameSettings;
+    developerMenu.onApply = () => { player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); };
+    developerMenu.applySettings();
+    addPlayerControls();
     intro = new Intro(introImages);
     GameOver.loadFonts();
 }
@@ -225,7 +233,7 @@ function createWorld() {
     lighting.setWorld(world, TILE_SIZE);
     walls = new WallCollider(world, TILE_SIZE);
     if (spellCaster) spellCaster.walls = walls;
-    enemies = spawnEnemies(world, TILE_SIZE, enemySprites);
+    enemies = spawnEnemies(world, TILE_SIZE, enemySprites, Math.random, gameSettings);
 
     // The miniboss takes over the room farthest from the start.
     bossRoom = chooseBossRoom(world);
@@ -265,8 +273,13 @@ function createWorld() {
     // The orb would otherwise fly in from where the player stood on the old level.
     if (lightOrb) lightOrb.snapTo(player, walls);
 
+    syncEnemies();
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+}
+
+function syncEnemies() {
+    for (const enemy of enemies) enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
 }
 
 /**
@@ -363,7 +376,7 @@ function dropXp(dead) {
         defeatBoss(dead);
         return;
     }
-    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2));
+    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2, dead.setting("xp", 20)));
 }
 
 // Frames the "gates open" banner shows before the player walks through,
@@ -678,6 +691,23 @@ function drawHotbar() {
     pop();
 }
 
+/** Runtime controls are not exported as shared balancing defaults. */
+function addPlayerControls() {
+    const stats = player.stats;
+    const adjust = (value, delta, max) => Math.max(0, Math.min(max, value + delta));
+    developerMenu.addPage("Player", [
+        { label: "Current health", priority: 1, value: () => `${Math.ceil(stats.health)}/${stats.maxHealth}`,
+            change: dir => { stats.health = adjust(stats.health, dir * 5, stats.maxHealth); } },
+        { label: "Current mana", priority: 3, value: () => `${Math.floor(stats.mana)}/${stats.maxMana}`,
+            change: dir => { stats.mana = adjust(stats.mana, dir * 5, stats.maxMana); } },
+        { label: "Level", priority: 6, value: () => stats.level, change: dir => stats.changeLevel(dir), noRepeat: true },
+        { label: "Gold", priority: 7, value: () => inventory.gold, change: dir => inventory.setGold(inventory.gold + dir * 25) },
+        { label: "Current XP", priority: 8, value: () => `${Math.floor(stats.experience)}/${stats.experienceToNext}`,
+            change: dir => { stats.experience = adjust(stats.experience, dir * 10, stats.experienceToNext - 1); } },
+        { label: "Reset spell cooldowns", priority: 9, action: () => { spellCaster.cooldowns = {}; } }
+    ]);
+}
+
 /** Applies the class and sets up the new player's starting kit. */
 function chooseClass(name) {
     selectedClass = name;
@@ -685,6 +715,8 @@ function chooseClass(name) {
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
     // Permanent upgrades from earlier runs apply from the start of this one.
     upgrades.applyToRun(player.stats, inventory);
+    const startingMana = gameSettings.get("Player.startingMana");
+    if (startingMana >= 0) player.stats.mana = Math.min(startingMana, player.stats.maxMana);
     statBars = new StatBars(player.stats);
     gameplayControls.show();
 }
@@ -777,6 +809,7 @@ function draw() {
         return;
     }
 
+    if (performanceMonitor.isOpen) performanceMonitor.record(deltaTime, performance.now());
     const paused = selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null || gameOver !== null || shop !== null;
@@ -791,6 +824,9 @@ function draw() {
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
         const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
         for (const enemy of enemies) {
+            if (enemy.isAlive() && enemy.pendingSize != null && frameCount % 15 === 0) {
+                enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, enemies, player);
+            }
             enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
             const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, enemies, frameScale);
             const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
@@ -848,8 +884,14 @@ function draw() {
     for (const vault of vaults) vault.display();
     for (const chest of chests) if (visible(chest.x - 10, chest.y - 10, 20, 20)) chest.display();
     for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
-    for (const shot of enemyProjectiles) if (visible(shot.x - 12, shot.y - 12, 24, 24)) shot.display(enemyItemSprites);
-    for (const bomb of enemyBombs) if (visible(bomb.x - 50, bomb.y - 50, 100, 100)) bomb.display(enemyItemSprites);
+    for (const shot of enemyProjectiles) {
+        const r = Math.max(12, shot.size * Math.SQRT1_2);
+        if (visible(shot.x - r, shot.y - r, r * 2, r * 2)) shot.display(enemyItemSprites);
+    }
+    for (const bomb of enemyBombs) {
+        const r = Math.max(bomb.radius, bomb.size / 2);
+        if (visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.display(enemyItemSprites);
+    }
     player.display();
     // Torches, drops, and sparkles are drawn before lighting, so they fade into the
     // dark like everything else instead of showing through walls in unlit rooms.
@@ -861,7 +903,8 @@ function draw() {
     if (inTown) townRenderer.displayCanopy(camera, player);
     pop();
 
-    lighting.display(getLights(), millis() / 1000, camera.scroll, camera.zoom);
+    const lights = getLights();
+    lighting.display(lights, millis() / 1000, camera.scroll, camera.zoom);
 
     // Spells and the orb are light sources, so draw them after lighting where
     // darkness cannot dim them.
@@ -897,7 +940,7 @@ function draw() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("Q: Settings    P: Dev    TAB: Inventory    SPACE: Open / Use", 20, 55);
+    text("Q: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use", 20, 55);
     pop();
 
     drawDungeonLevel();
@@ -907,7 +950,7 @@ function draw() {
     drawTreasureStatus();
 
     drawHotbar();
-    itemToasts.display(16, gameplayWidth());
+    itemToasts.display(performanceMonitor.isOpen ? 75 + performanceMonitor.panelHeight(height) + 8 : 16, gameplayWidth());
     if (hotkeyMessageFrames > 0) {
         push();
         fill(235);
@@ -943,6 +986,10 @@ function draw() {
     menu.display();
     if (developerVisible()) developerMenu.display(gameplayWidth());
     inventoryMenu.display();
+    if (performanceMonitor.isOpen && !paused && !floorChoice && !gameOver) {
+        performanceMonitor.sample(performance.now());
+        performanceMonitor.display(gameplayWidth(), height);
+    } else if (paused && performanceMonitor.isOpen) performanceMonitor.clear();
     menu.displayBrightness();
 }
 
@@ -961,9 +1008,8 @@ function getLights() {
     const centerX = camera.viewWidth / 2;
     const distanceToCenter = light => (light.x - centerX) ** 2 + (light.y - height / 2) ** 2;
 
-    const torchLights = torches.flatMap(torch => torch.getLights())
-        .map(toScreen)
-        .filter(light => lighting.mayReachView(light, camera.zoom))
+    const allTorches = torches.flatMap(torch => torch.getLights()).map(toScreen);
+    const torchLights = allTorches.filter(light => lighting.mayReachView(light, camera.zoom))
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
     return [...lightOrb.getLights(), ...spellCaster.getLights(), ...bossCaster.getLights(),
@@ -1031,6 +1077,10 @@ function keyPressed(event) {
         }
         return false;
     }
+    if (pressedKey === "o") {
+        if (!event || !event.repeat) performanceMonitor.toggle();
+        return false;
+    }
     if (pressedKey === "p") {
         if (!event || !event.repeat) developerMenu.toggle();
         return false;
@@ -1074,6 +1124,7 @@ function keyPressed(event) {
 
     if (inventory.keys.includes(pressedKey)) {
         if (!event || !event.repeat) {
+            applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
                 if (!spellCaster.cast(item.id, player)) {

@@ -138,9 +138,11 @@ export class Upgrades {
 function raiseStat(stats, stat, amount) {
     if (!(amount > 0)) return;
     if (stat === "health") {
+        stats.upgradeHealth = (stats.upgradeHealth || 0) + amount;
         stats.maxHealth += amount;
         stats.heal(amount);
     } else if (stat === "mana") {
+        stats.upgradeMana = (stats.upgradeMana || 0) + amount;
         stats.maxMana += amount;
         stats.restoreMana(amount);
     }
