@@ -1,4 +1,4 @@
-import { PlayerStats } from "./player.js";
+import { PlayerStats } from "../entities/player.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu } from "./pixelUI.js";
 

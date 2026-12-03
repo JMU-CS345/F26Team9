@@ -1,8 +1,8 @@
-import { Enemy, createEnemyItemSprites } from "../src/enemy.js";
-import { EnemyProjectile } from "../src/enemyProjectile.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
-import { Player } from "../src/player.js";
+import { Enemy, createEnemyItemSprites } from "../src/entities/enemy.js";
+import { EnemyProjectile } from "../src/combat/enemyProjectile.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
+import { Player } from "../src/entities/player.js";
 
 function goblin(x = 50, y = 75, damage = 2) {
     return new Enemy(x, y, {}, { type: "goblin", damage, random: () => 0 });

@@ -1,5 +1,5 @@
-import { drawArt } from "./spriteArt.js";
-import { drawItemIcon } from "./itemIcons.js";
+import { drawArt } from "../rendering/spriteArt.js";
+import { drawItemIcon } from "../ui/itemIcons.js";
 
 /**
  * Treasure chests: 2-3 per level. Some sit out in rooms away from the start; the

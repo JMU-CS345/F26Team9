@@ -1,5 +1,5 @@
-import { ITEM_CATALOG } from "../src/inventory.js";
-import { itemIconPath, loadItemIcons, getItemIcon, clearItemIcons } from "../src/itemIcons.js";
+import { ITEM_CATALOG } from "../src/ui/inventory.js";
+import { itemIconPath, loadItemIcons, getItemIcon, clearItemIcons } from "../src/ui/itemIcons.js";
 
 describe("Item icons", function () {
     afterEach(() => clearItemIcons());

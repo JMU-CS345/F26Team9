@@ -1,7 +1,7 @@
-import { LightOrb } from "../src/lightOrb.js";
-import { Player } from "../src/player.js";
-import { WallCollider } from "../src/wallCollider.js";
-import { World, WALL, FLOOR } from "../src/worldGenerator.js";
+import { LightOrb } from "../src/lighting/lightOrb.js";
+import { Player } from "../src/entities/player.js";
+import { WallCollider } from "../src/world/wallCollider.js";
+import { World, WALL, FLOOR } from "../src/world/worldGenerator.js";
 
 /** Jasmine unit tests for the floating light orb. */
 describe("LightOrb", function () {

@@ -1,4 +1,4 @@
-import { findPath } from "../src/pathfinding.js";
+import { findPath } from "../src/world/pathfinding.js";
 
 /** Jasmine unit tests for A* pathfinding on a tile grid. */
 describe("findPath", function () {

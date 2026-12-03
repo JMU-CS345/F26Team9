@@ -1,7 +1,7 @@
-import { useItem, applyGear, HEAL_POTION_AMOUNT, BOMB_DAMAGE } from "../src/itemEffects.js";
-import { Inventory } from "../src/inventory.js";
-import { Player } from "../src/player.js";
-import { Enemy } from "../src/enemy.js";
+import { useItem, applyGear, HEAL_POTION_AMOUNT, BOMB_DAMAGE } from "../src/combat/itemEffects.js";
+import { Inventory } from "../src/ui/inventory.js";
+import { Player } from "../src/entities/player.js";
+import { Enemy } from "../src/entities/enemy.js";
 
 function setup() {
     const saved = {};

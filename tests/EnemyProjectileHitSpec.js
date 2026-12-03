@@ -1,8 +1,8 @@
-import { EnemyProjectile } from "../src/enemyProjectile.js";
-import { Player } from "../src/player.js";
-import { Enemy } from "../src/enemy.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
+import { EnemyProjectile } from "../src/combat/enemyProjectile.js";
+import { Player } from "../src/entities/player.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 
 function hallway() {
     const world = new World(24, 7);

@@ -1,9 +1,9 @@
-import { Entity } from "../src/entity.js";
-import { Player, PlayerStats, StatBars } from "../src/player.js";
-import { DeveloperMenu } from "../src/developerMenu.js";
+import { Entity } from "../src/entities/entity.js";
+import { Player, PlayerStats, StatBars } from "../src/entities/player.js";
+import { DeveloperMenu } from "../src/ui/developerMenu.js";
 import { createPlayerSprites } from "../src/sketch.js";
-import { SpellCaster } from "../src/spellCaster.js";
-import { Inventory, ITEM_CATALOG } from "../src/inventory.js";
+import { SpellCaster } from "../src/combat/spellCaster.js";
+import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
 
 /**
  * Jasmine tests for MageQuest's shared movement and facing logic.
@@ -819,5 +819,19 @@ describe("Player stats", function () {
             menu.handleInput("a");
             expect(player.stats.level).toBe(6);
         });
+    });
+});
+
+describe("Mage frame margin cleanup", function () {
+    it("clears only the detached right-margin pixels in the cached frames", function () {
+        const sheet = { get: () => ({
+            pixels: new Uint8ClampedArray(64 * 64 * 4).fill(255),
+            loadPixels() {}, updatePixels() {}
+        }) };
+        const frames = createPlayerSprites(sheet);
+        const pixels = frames.east[0].pixels;
+        expect(pixels[51 * 4 + 3]).toBe(255);
+        expect(pixels[52 * 4 + 3]).toBe(0);
+        expect(pixels[(63 * 64 + 63) * 4 + 3]).toBe(0);
     });
 });

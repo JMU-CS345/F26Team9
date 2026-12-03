@@ -1,4 +1,4 @@
-import { Camera } from "../src/camera.js";
+import { Camera } from "../src/rendering/camera.js";
 
 /** Jasmine unit tests for the camera that follows the player. */
 describe("Camera", function () {

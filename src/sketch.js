@@ -1,34 +1,36 @@
-import { loadArt, drawArt } from "./spriteArt.js";
-import { Player, PlayerStats, StatBars } from "./player.js";
-import { ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./enemy.js";
-import { Menu } from "./menu.js";
-import { Inventory, ITEM_CATALOG } from "./inventory.js";
-import { InventoryMenu } from "./inventoryMenu.js";
-import { loadItemIcons, drawItemIcon } from "./itemIcons.js";
-import { ItemToasts } from "./itemToast.js";
-import { DeveloperMenu } from "./developerMenu.js";
-import { LightingRenderer } from "./lightingRenderer.js";
-import { SpellCaster } from "./spellCaster.js";
-import { SpriteSheet } from "./spellEffects.js";
-import { LightOrb } from "./lightOrb.js";
-import { XpDrop } from "./xpDrop.js";
-import { createRandom, generateWorld } from "./worldGenerator.js";
-import { WorldRenderer } from "./worldRenderer.js";
-import { Camera } from "./camera.js";
-import { Torch } from "./torch.js";
-import { WallCollider } from "./wallCollider.js";
-import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./chest.js";
-import { createVaults } from "./vault.js";
-import { applyGear, useItem } from "./itemEffects.js";
-import { Intro, loadIntroImages } from "./intro.js";
-import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./miniboss.js";
-import { Town } from "./town.js";
-import { TownRenderer } from "./townRenderer.js";
-import { FloorChoice } from "./floorChoice.js";
-import { GameOver, applyDeathPenalty } from "./gameOver.js";
-import { ClassChoice } from "./classChoice.js";
-import { GameplayControls } from "./gameplayControls.js";
-import { pixelBox } from "./pixelUI.js";
+import { loadArt, drawArt } from "./rendering/spriteArt.js";
+import { Player, PlayerStats, StatBars } from "./entities/player.js";
+import { ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
+import { Menu } from "./ui/menu.js";
+import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
+import { InventoryMenu } from "./ui/inventoryMenu.js";
+import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
+import { ItemToasts } from "./ui/itemToast.js";
+import { DeveloperMenu } from "./ui/developerMenu.js";
+import { LightingRenderer } from "./lighting/lightingRenderer.js";
+import { SpellCaster } from "./combat/spellCaster.js";
+import { loadSpellImages } from "./combat/spellArt.js";
+import { createPlayerSprites } from "./entities/playerSprites.js";
+export { createPlayerSprites } from "./entities/playerSprites.js";
+import { LightOrb } from "./lighting/lightOrb.js";
+import { XpDrop } from "./world/xpDrop.js";
+import { createRandom, generateWorld } from "./world/worldGenerator.js";
+import { WorldRenderer } from "./world/worldRenderer.js";
+import { Camera } from "./rendering/camera.js";
+import { Torch } from "./world/torch.js";
+import { WallCollider } from "./world/wallCollider.js";
+import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./world/chest.js";
+import { createVaults } from "./world/vault.js";
+import { applyGear, useItem } from "./combat/itemEffects.js";
+import { Intro, loadIntroImages } from "./ui/intro.js";
+import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./entities/miniboss.js";
+import { Town } from "./world/town.js";
+import { TownRenderer } from "./world/townRenderer.js";
+import { FloorChoice } from "./ui/floorChoice.js";
+import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
+import { ClassChoice } from "./ui/classChoice.js";
+import { GameplayControls } from "./ui/gameplayControls.js";
+import { pixelBox } from "./ui/pixelUI.js";
 
 // Objects used throughout the game.
 let player;
@@ -105,8 +107,6 @@ let inTown = false;
 const itemToasts = new ItemToasts();
 
 
-// The PNG is 512 x 128: eight 64 x 64 columns, two animation rows.
-const SPRITE_SIZE = 64;
 
 // Size of one world tile in world pixels; the tile art is 25 x 25.
 const TILE_SIZE = 25;
@@ -125,29 +125,11 @@ const VOID_COLOR = [16, 14, 18];
 const TOWN_AMBIENT = [0.8, 0.74, 0.66];
 const DUNGEON_AMBIENT = [0.16, 0.12, 0.095];
 
-const PLAYER_DIRECTIONS = [
-    "south", "southeast", "east", "northeast",
-    "north", "northwest", "west", "southwest"
-];
-
-
-
 /** Loads character artwork before setup(). */
 function preload() {
     playerSpriteSheet = loadImage("src/assets/player/mage-walk-8dir.png");
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
-    spellImages = {
-        fireball: loadImage("src/assets/effects/fireball-pixel.png"),
-        iceball: loadImage("src/assets/effects/fireball-blue-pixel.png"),
-        mind: loadImage("src/assets/effects/mind-projectile.png"),
-        stone: loadImage("src/assets/effects/stone-projectile.png"),
-        fireTrail: loadImage("src/assets/effects/fire-trail.png"),
-        iceTrail: loadImage("src/assets/effects/ice-trail.png"),
-        mindTrail: loadImage("src/assets/effects/mind-trail.png"),
-        stoneTrail: loadImage("src/assets/effects/stone-debris.png"),
-        sparkle: loadImage("src/assets/player/flash01.png"),
-        healing: loadImage("src/assets/player/flash03.png")
-    };
+    spellImages = loadSpellImages();
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png")
@@ -166,22 +148,6 @@ function preload() {
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png"]) loadArt(path);
-}
-
-/**
- * Cuts two animation frames per facing direction out of the PNG.
- * @param {p5.Image} sheet - Loaded character sprite sheet.
- * @returns {Object} Direction-to-animation-frame mapping.
- */
-export function createPlayerSprites(sheet) {
-    const sprites = {};
-    for (let column = 0; column < PLAYER_DIRECTIONS.length; column++) {
-        sprites[PLAYER_DIRECTIONS[column]] = [
-            sheet.get(column * SPRITE_SIZE, 0, SPRITE_SIZE, SPRITE_SIZE),
-            sheet.get(column * SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE)
-        ];
-    }
-    return sprites;
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -219,17 +185,9 @@ function setup() {
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera);
     inventoryMenu = new InventoryMenu(inventory, menu);
     spellCaster = new SpellCaster({
-        compact: true,
-        fireball: new SpriteSheet(spellImages.fireball, 14, 1),
-        iceball: new SpriteSheet(spellImages.iceball, 14, 1),
-        mind: new SpriteSheet(spellImages.mind, 12, 1),
-        stone: new SpriteSheet(spellImages.stone, 14, 1),
-        fireTrail: new SpriteSheet(spellImages.fireTrail, 2, 1),
-        iceTrail: new SpriteSheet(spellImages.iceTrail, 2, 1),
-        mindTrail: new SpriteSheet(spellImages.mindTrail, 2, 1),
-        stoneTrail: new SpriteSheet(spellImages.stoneTrail, 2, 1),
-        sparkle: new SpriteSheet(spellImages.sparkle, 5, 2),
-        healing: new SpriteSheet(spellImages.healing, 5, 2)
+        ...spellImages,
+        fireCompact: spellImages.fireball?.rows === 1,
+        iceCompact: spellImages.iceball?.rows === 1
     });
     spellCaster.walls = walls;
     bossCaster = new SpellCaster(spellCaster.art);

@@ -1,6 +1,6 @@
-import { Enemy } from "../src/enemy.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 
 function arena() {
     const world = new World(12, 7);

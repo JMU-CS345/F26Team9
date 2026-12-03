@@ -1,8 +1,8 @@
 import { Miniboss, minibossStats, chooseBossRoom, spawnMiniboss, playerAsTarget,
-    minibossReward, MINIBOSS_TYPES, MINIBOSS_SPELLS } from "../src/miniboss.js";
-import { Enemy } from "../src/enemy.js";
-import { SpellCaster } from "../src/spellCaster.js";
-import { World, FLOOR, createRandom, generateWorld } from "../src/worldGenerator.js";
+    minibossReward, MINIBOSS_TYPES, MINIBOSS_SPELLS } from "../src/entities/miniboss.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { SpellCaster } from "../src/combat/spellCaster.js";
+import { World, FLOOR, createRandom, generateWorld } from "../src/world/worldGenerator.js";
 
 const fakeSheet = { drawFrame() {} };
 const art = { fireball: fakeSheet, iceball: fakeSheet, sparkle: fakeSheet };

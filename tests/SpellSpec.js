@@ -1,5 +1,5 @@
-import { SpellCaster, SPELLS } from "../src/spellCaster.js";
-import { Projectile, LightningStrike, HealBurst, DIRECTION_VECTORS } from "../src/spellEffects.js";
+import { SpellCaster, SPELLS } from "../src/combat/spellCaster.js";
+import { Projectile, LightningStrike, HealBurst, DIRECTION_VECTORS } from "../src/combat/spellEffects.js";
 
 /** Jasmine unit tests for casting spells and their effects (no drawing). */
 describe("Spells", function () {

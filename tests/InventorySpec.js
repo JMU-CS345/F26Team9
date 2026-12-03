@@ -1,7 +1,7 @@
-import { Player, PlayerStats } from "../src/player.js";
-import { ITEM_CATALOG, Inventory } from "../src/inventory.js";
-import { InventoryMenu } from "../src/inventoryMenu.js";
-import { DeveloperMenu } from "../src/developerMenu.js";
+import { Player, PlayerStats } from "../src/entities/player.js";
+import { ITEM_CATALOG, Inventory } from "../src/ui/inventory.js";
+import { InventoryMenu } from "../src/ui/inventoryMenu.js";
+import { DeveloperMenu } from "../src/ui/developerMenu.js";
 
 /** Jasmine unit tests for TAB-key inventory and developer item counts. */
 describe("Inventory item counts and hotkeys", function () {

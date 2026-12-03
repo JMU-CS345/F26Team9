@@ -1,8 +1,8 @@
-import { EnemyBomb } from "../src/enemyBomb.js";
-import { Player } from "../src/player.js";
-import { createEnemyItemSprites } from "../src/enemy.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
+import { EnemyBomb } from "../src/combat/enemyBomb.js";
+import { Player } from "../src/entities/player.js";
+import { createEnemyItemSprites } from "../src/entities/enemy.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 
 function arena(block = false) {
     const world = new World(14, 7);

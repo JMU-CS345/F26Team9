@@ -1,4 +1,4 @@
-import { ClassChoice } from "../src/classChoice.js";
+import { ClassChoice } from "../src/ui/classChoice.js";
 
 describe("Starting class selection", function () {
     it("defaults to Fire and only confirms on Space", function () {

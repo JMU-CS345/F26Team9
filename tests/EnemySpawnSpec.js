@@ -1,5 +1,5 @@
-import { spawnEnemies, Enemy } from "../src/enemy.js";
-import { World, FLOOR, createRandom, generateWorld } from "../src/worldGenerator.js";
+import { spawnEnemies, Enemy } from "../src/entities/enemy.js";
+import { World, FLOOR, createRandom, generateWorld } from "../src/world/worldGenerator.js";
 
 describe("Enemy room spawning", function () {
     it("skips the starting room and uses floor tiles", function () {

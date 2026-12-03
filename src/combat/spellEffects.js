@@ -1,4 +1,4 @@
-import { Camera } from "./camera.js";
+import { Camera } from "../rendering/camera.js";
 
 /**
  * Visual spell effects. Each effect updates itself, reports the lights it gives off,
@@ -373,7 +373,12 @@ export class Projectile {
         // Optional tint and size let one sprite sheet serve several spells.
         if (this.style.tint) tint(...this.style.tint);
         const [w, h] = this.style.size || [48, 36];
-        this.style.sheet.drawFrame(this.spriteFrame(frame), w, h);
+        if (this.style.sheet) this.style.sheet.drawFrame(this.spriteFrame(frame), w, h);
+        else {
+            noStroke();
+            fill(...this.style.sparkColor);
+            circle(0, 0, 8);
+        }
         pop();
     }
 
@@ -524,7 +529,7 @@ export class LightningStrike {
         this.drawPath();
 
         translate(this.x2, this.y2);
-        this.sparkle.drawFrame(this.age / 2, 22, 22);
+        this.sparkle?.drawFrame(this.age / 2, 22, 22);
         pop();
     }
 
@@ -603,7 +608,7 @@ export class HealBurst {
             if (life < 0 || life >= HealBurst.SPARKLE_LIFE) continue;
             push();
             translate(cx + s.ox, cy + s.oy - life * 0.5);
-            this.sparkle.drawFrame(life / 2, 12, 12);
+            this.sparkle?.drawFrame(life / 2, 12, 12);
             pop();
         }
     }

@@ -1,8 +1,8 @@
-import { createRandom, generateWorld } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
-import { createVaults, Vault } from "../src/vault.js";
-import { Player } from "../src/player.js";
-import { Inventory } from "../src/inventory.js";
+import { createRandom, generateWorld } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
+import { createVaults, Vault } from "../src/world/vault.js";
+import { Player } from "../src/entities/player.js";
+import { Inventory } from "../src/ui/inventory.js";
 
 const TILE = 25;
 

@@ -1,9 +1,9 @@
-import { Blast, PotionGlow } from "../src/itemEffects.js";
-import { loadArt, drawArt } from "../src/spriteArt.js";
-import { SPELLS } from "../src/spellCaster.js";
-import { Projectile } from "../src/spellEffects.js";
-import { WallCollider } from "../src/wallCollider.js";
-import { World, FLOOR, WALL } from "../src/worldGenerator.js";
+import { Blast, PotionGlow } from "../src/combat/itemEffects.js";
+import { loadArt, drawArt } from "../src/rendering/spriteArt.js";
+import { SPELLS } from "../src/combat/spellCaster.js";
+import { Projectile } from "../src/combat/spellEffects.js";
+import { WallCollider } from "../src/world/wallCollider.js";
+import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
 
 describe("Optimization regression contracts", function () {
     it("preserves each projectile's speed, range, cooldown, cost and damage", function () {
@@ -124,7 +124,7 @@ describe("Compact spell artwork", function () {
 
 describe("Optional sheet drawing", function () {
     it("uses the specified row and column and restores drawing state", function () {
-        const names = ["loadImage", "push", "pop", "imageMode", "image", "tint", "CORNER"];
+        const names = ["loadImage", "push", "pop", "imageMode", "image", "tint", "noTint", "CORNER"];
         const saved = names.map(name => globalThis[name]);
         const calls = [];
         const img = { width: 48, height: 32 };
@@ -135,6 +135,7 @@ describe("Optional sheet drawing", function () {
             globalThis.CORNER = "corner";
             globalThis.imageMode = () => {};
             globalThis.tint = () => {};
+            globalThis.noTint = () => {};
             globalThis.image = (...args) => calls.push(args);
             loadArt("test-sheet.png");
             expect(drawArt("test-sheet.png", 2, 1, 3, 2, 10, 20, 16, 16)).toBe(true);
@@ -169,5 +170,21 @@ describe("Status effect animation contracts", function () {
         expect(effect.done).toBe(false);
         effect.update(1);
         expect(effect.done).toBe(true);
+    });
+});
+
+describe("Spell art fallback", function () {
+    it("preserves legacy grids and uses the appropriate compact fallback for missing dedicated art", function () {
+        const fireball = {};
+        const iceball = {};
+        const art = { fireball, iceball, fireCompact: false, iceCompact: true };
+        const fire = SPELLS.fire_bolt.create(art, 0, 0, [1, 0], {});
+        const mind = SPELLS.mind_spike.create(art, 0, 0, [1, 0], {});
+        const stone = SPELLS.stone_shot.create(art, 0, 0, [1, 0], {});
+        expect(fire.spriteFrame(28)).toBe(28);
+        expect(mind.style.sheet).toBe(iceball);
+        expect(mind.spriteFrame(28)).toBe(8);
+        expect(stone.style.sheet).toBe(fireball);
+        expect(stone.spriteFrame(28)).toBe(28);
     });
 });

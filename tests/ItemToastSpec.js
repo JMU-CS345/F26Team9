@@ -1,8 +1,8 @@
-import { ITEM_CATALOG } from "../src/inventory.js";
-import { ItemToasts, TOAST_FRAMES, TOAST_SLIDE_FRAMES } from "../src/itemToast.js";
-import { describeItem, itemDetails, itemFacts, itemTypeLabel } from "../src/itemInfo.js";
-import { HEAL_POTION_AMOUNT, BOOTS_SPEED_BONUS } from "../src/itemEffects.js";
-import { SPELLS } from "../src/spellCaster.js";
+import { ITEM_CATALOG } from "../src/ui/inventory.js";
+import { ItemToasts, TOAST_FRAMES, TOAST_SLIDE_FRAMES } from "../src/ui/itemToast.js";
+import { describeItem, itemDetails, itemFacts, itemTypeLabel } from "../src/ui/itemInfo.js";
+import { HEAL_POTION_AMOUNT, BOOTS_SPEED_BONUS } from "../src/combat/itemEffects.js";
+import { SPELLS } from "../src/combat/spellCaster.js";
 
 /** Jasmine unit tests for item pop-up notifications and item descriptions. */
 describe("Item pop-up notifications", function () {

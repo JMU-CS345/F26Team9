@@ -1,5 +1,5 @@
-import { Enemy } from "../src/enemy.js";
-import { EnemyProjectile } from "../src/enemyProjectile.js";
+import { Enemy } from "../src/entities/enemy.js";
+import { EnemyProjectile } from "../src/combat/enemyProjectile.js";
 
 function skeleton(x = 50, y = 50, damage = 1) {
     return new Enemy(x, y, {}, { type: "skeleton", damage, random: () => 0 });
