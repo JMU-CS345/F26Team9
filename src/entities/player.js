@@ -416,7 +416,7 @@ export class StatBars {
     }
 
     /** Flashes the edges of the screen red just after the player is hurt. */
-    displayHurtFlash() {
+    displayHurtFlash(viewWidth = width) {
         if (this.hurt <= 0) return;
         push();
         noFill();
@@ -424,7 +424,7 @@ export class StatBars {
         for (let i = 0; i < depth; i += 4) {
             stroke(200, 20, 30, 150 * this.hurt * (1 - i / depth));
             strokeWeight(4);
-            rect(i, i, width - 2 * i, height - 2 * i);
+            rect(i, i, viewWidth - 2 * i, height - 2 * i);
         }
         pop();
     }

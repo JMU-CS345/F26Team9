@@ -6,6 +6,7 @@ import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
 import { InventoryMenu } from "./ui/inventoryMenu.js";
 import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
+import { gameSettings } from "./config/gameSettings.js";
 import { DeveloperMenu } from "./ui/developerMenu.js";
 import { LightingRenderer } from "./lighting/lightingRenderer.js";
 import { SpellCaster } from "./combat/spellCaster.js";
@@ -189,8 +190,9 @@ function setup() {
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
-    developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera);
+    developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
     developerMenu.addAction("Teleport to town", teleportToTown);
+    window.addEventListener("blur", () => { developerMenu.heldKey = null; });
     inventoryMenu = new InventoryMenu(inventory, menu);
     spellCaster = new SpellCaster({
         ...spellImages,
@@ -587,7 +589,7 @@ function drawDungeonLevel() {
     fill(235);
     textAlign(RIGHT, TOP);
     textSize(16);
-    text(inTown ? "Town" : "Dungeon level " + dungeonLevel, width - 20, 20);
+    text(inTown ? "Town" : "Dungeon level " + dungeonLevel, gameplayWidth() - 20, 20);
     pop();
 }
 
@@ -595,15 +597,15 @@ function drawDungeonLevel() {
 function drawBossBar() {
     if (!boss || !boss.isAlive() || !bossRoom) return;
     if (!inRoom(bossRoom, player.x + player.size / 2, player.y + player.size / 2, TILE_SIZE)) return;
-    const barWidth = Math.min(420, width - 40);
-    const x = (width - barWidth) / 2;
+    const barWidth = Math.min(420, gameplayWidth() - 40);
+    const x = (gameplayWidth() - barWidth) / 2;
     const y = 50;
     push();
     noStroke();
     fill(235);
     textAlign(CENTER, BOTTOM);
     textSize(15);
-    text(boss.name + "  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : ""), width / 2, y - 4);
+    text(boss.name + "  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : ""), gameplayWidth() / 2, y - 4);
     fill(20, 18, 26, 220);
     rect(x, y, barWidth, 14, 4);
     fill(boss.enraged ? 230 : 190, 45, 55);
@@ -623,21 +625,21 @@ function drawGateOverlay() {
     noStroke();
     if (dark > 0) {
         fill(0, 0, 0, 255 * dark);
-        rect(0, 0, width, height);
+        rect(0, 0, gameplayWidth(), height);
     }
     if (gateTimer > 0) {
         // Fade the banner in over its first half second.
         const alpha = 255 * Math.min(1, (GATE_FRAMES - gateTimer) / 30);
         const y = height * 0.3;
         fill(20, 18, 26, 0.8 * alpha);
-        rect(width / 2 - 260, y - 42, 520, 84, 8);
+        rect(gameplayWidth() / 2 - 260, y - 42, 520, 84, 8);
         textAlign(CENTER, CENTER);
         fill(255, 215, 120, alpha);
         textSize(26);
-        text(gateTitle, width / 2, y - 12);
+        text(gateTitle, gameplayWidth() / 2, y - 12);
         fill(235, 235, 235, alpha);
         textSize(14);
-        text(gateMessage, width / 2, y + 20);
+        text(gateMessage, gameplayWidth() / 2, y + 20);
     }
     pop();
 }
@@ -647,7 +649,7 @@ function drawHotbar() {
     push();
     const slotWidth = 70;
     const gap = 7;
-    const startX = width / 2 - (4 * slotWidth + 3 * gap) / 2;
+    const startX = gameplayWidth() / 2 - (4 * slotWidth + 3 * gap) / 2;
     const y = height - 66;
     for (let i = 0; i < 4; i++) {
         const key = inventory.keys[i];
@@ -707,10 +709,29 @@ function mousePressed() {
     }
 }
 
+/** The developer panel is suspended behind blocking menus. */
+function developerVisible() {
+    return developerMenu.isOpen && !menu.isOpen && !inventoryMenu.isOpen
+        && selectedClass !== null && !gameplayControls.isOpen && !gameOver && !floorChoice && !shop;
+}
+
+function gameplayWidth() {
+    return developerVisible() ? Math.max(1, Math.floor(width * 2 / 3)) : width;
+}
+
+function syncViewport() {
+    const w = gameplayWidth();
+    if (camera.viewWidth === w && camera.viewHeight === height) return;
+    camera.setView(w, height);
+    lighting.resize(w, height);
+}
+
 /** Repeat held slider keys after an initial delay; never auto-repeat test stats. */
 function updateHeldSlider() {
-    const active = developerMenu.isOpen ? developerMenu : menu.isOpen ? menu : null;
-    const adjustable = active && (active === menu || active.selectedSetting < active.settings.length);
+    if (developerVisible()) developerMenu.updateRepeat(millis(), code => keyIsDown(code));
+    else developerMenu.heldKey = null;
+    const active = menu.isOpen ? menu : null;
+    const adjustable = Boolean(active);
     const left = keyIsDown(65);
     const right = keyIsDown(68);
     const direction = adjustable && left !== right ? (left ? -1 : 1) : 0;
@@ -757,8 +778,9 @@ function draw() {
     }
 
     const paused = selectedClass === null || gameplayControls.isOpen
-        || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen
+        || menu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null || gameOver !== null || shop !== null;
+    syncViewport();
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow the inventory (chests and the developer menu change it).
@@ -808,7 +830,12 @@ function draw() {
     if (gameOver) gameOver.update(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     updateHeldSlider();
 
+    syncViewport();
     background(...VOID_COLOR);
+    drawingContext.save();
+    drawingContext.beginPath();
+    drawingContext.rect(0, 0, gameplayWidth(), height);
+    drawingContext.clip();
 
     const view = camera.viewBounds;
     const visible = (x, y, w, h) => Camera.visible(view, x, y, w, h);
@@ -845,6 +872,8 @@ function draw() {
     lightOrb.display();
     pop();
 
+    drawingContext.restore();
+
     // The startup popup takes precedence over the gameplay HUD.
     if (selectedClass === null) {
         classChoice.display(inventory);
@@ -874,22 +903,22 @@ function draw() {
     drawDungeonLevel();
     drawBossBar();
     statBars.display(20, 80);
-    statBars.displayHurtFlash();
+    statBars.displayHurtFlash(gameplayWidth());
     drawTreasureStatus();
 
     drawHotbar();
-    itemToasts.display();
+    itemToasts.display(16, gameplayWidth());
     if (hotkeyMessageFrames > 0) {
         push();
         fill(235);
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(14);
-        text(hotkeyMessage, width / 2, height - 88);
+        text(hotkeyMessage, gameplayWidth() / 2, height - 88);
         pop();
         hotkeyMessageFrames--;
     }
-    const menuOpen = menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen || shop !== null;
+    const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null;
     if (interactPrompt && !menuOpen && selectedClass !== null) {
         push();
         textAlign(CENTER, CENTER);
@@ -897,9 +926,9 @@ function draw() {
         const w = textWidth(interactPrompt) + 20;
         noStroke();
         fill(20, 18, 26, 200);
-        rect(width / 2 - w / 2, height - 128, w, 24, 5);
+        rect(gameplayWidth() / 2 - w / 2, height - 128, w, 24, 5);
         fill(255, 230, 150);
-        text(interactPrompt, width / 2, height - 116);
+        text(interactPrompt, gameplayWidth() / 2, height - 116);
         pop();
     }
 
@@ -912,7 +941,7 @@ function draw() {
 
     // Render only the currently open overlay; brightness affects them all.
     menu.display();
-    developerMenu.display();
+    if (developerVisible()) developerMenu.display(gameplayWidth());
     inventoryMenu.display();
     menu.displayBrightness();
 }
@@ -929,7 +958,8 @@ function getLights() {
         const [x, y] = camera.toScreen(light.x, light.y);
         return { x, y, radius: light.radius * camera.zoom, color: light.color };
     };
-    const distanceToCenter = light => (light.x - width / 2) ** 2 + (light.y - height / 2) ** 2;
+    const centerX = camera.viewWidth / 2;
+    const distanceToCenter = light => (light.x - centerX) ** 2 + (light.y - height / 2) ** 2;
 
     const torchLights = torches.flatMap(torch => torch.getLights())
         .map(toScreen)
@@ -943,10 +973,10 @@ function getLights() {
 
 /**
  * Toggles one menu and closes the others, preserving their saved values.
- * @param {string} which - "q", "p", or "tab".
+ * @param {string} which - "q" or "tab".
  */
 function toggleGameMenu(which) {
-    const targets = { q: menu, p: developerMenu, tab: inventoryMenu };
+    const targets = { q: menu, tab: inventoryMenu };
     const target = targets[which];
     const shouldOpen = !target.isOpen;
     for (const other of Object.values(targets)) {
@@ -1001,13 +1031,16 @@ function keyPressed(event) {
         }
         return false;
     }
-    if (["q", "p", "tab"].includes(pressedKey)) {
+    if (pressedKey === "p") {
+        if (!event || !event.repeat) developerMenu.toggle();
+        return false;
+    }
+    if (["q", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
     }
 
     const activeMenu = inventoryMenu.isOpen ? inventoryMenu
-        : developerMenu.isOpen ? developerMenu
         : menu.isOpen ? menu : null;
 
     if (activeMenu) {
@@ -1021,6 +1054,15 @@ function keyPressed(event) {
         }
         if (["w", "s"].includes(pressedKey)) heldSliderFrames = 0;
         activeMenu.handleInput(pressedKey);
+        return false;
+    }
+
+    const devKey = event?.code === "ShiftRight" ? "shiftright" : pressedKey;
+    if (developerVisible() && ["arrowup", "arrowdown", "arrowleft", "arrowright", "enter", "shiftright"].includes(devKey)) {
+        if (!event || !event.repeat) {
+            developerMenu.handleInput(devKey);
+            developerMenu.beginRepeat(devKey, millis());
+        }
         return false;
     }
 
@@ -1061,8 +1103,7 @@ function keyPressed(event) {
  */
 function windowResized() {
     resizeCanvas(windowWidth, windowHeight);
-    camera.setView(width, height);
-    lighting.resize(width, height);
+    syncViewport();
 }
 
 // p5.js global mode finds these callbacks on window. Functions in a module are

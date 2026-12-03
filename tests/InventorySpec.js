@@ -263,7 +263,9 @@ describe("Developer menu inventory testing controls", function () {
         const player = new Player(100,100);
         const menu = new DeveloperMenu(player, { getTextSize: () => 18 }, storage, inventory);
         menu.toggle();
-        for (let i = 0; i < menu.settings.length; i++) menu.handleInput("s");
+        menu.handleInput("arrowdown");
+        menu.handleInput("arrowdown");
+        menu.handleInput("enter");
         return { menu, inventory, storage, player };
     }
 
@@ -272,32 +274,32 @@ describe("Developer menu inventory testing controls", function () {
         expect(menu.selectedSetting).toBe(menu.settings.length);
     });
 
-    it("increases and decreases potion counts with D/A", function () {
+    it("increases and decreases potion counts with right/left arrows", function () {
         const { menu, inventory } = setupDev();
-        menu.handleInput("d");
+        menu.handleInput("arrowright");
         expect(inventory.getQuantity("healing_potion")).toBe(3);
-        menu.handleInput("a");
+        menu.handleInput("arrowleft");
         expect(inventory.getQuantity("healing_potion")).toBe(2);
     });
 
     it("adds a previously unowned spell", function () {
         const { menu, inventory } = setupDev();
-        for (let i = 0; i < 6; i++) menu.handleInput("s");
-        menu.handleInput("d");
+        for (let i = 0; i < 6; i++) menu.handleInput("arrowdown");
+        menu.handleInput("arrowright");
         expect(inventory.getQuantity("lightning")).toBe(1);
     });
 
     it("removing a spell in dev menu clears its existing hotkey", function () {
         const { menu, inventory } = setupDev();
         inventory.assign("healing_potion", "h");
-        menu.handleInput("a");
-        menu.handleInput("a");
+        menu.handleInput("arrowleft");
+        menu.handleInput("arrowleft");
         expect(inventory.getAssigned("h")).toBe(null);
     });
 
     it("keeps developer movement settings unchanged when modifying inventory", function () {
         const { menu, player } = setupDev();
-        menu.handleInput("d");
+        menu.handleInput("arrowright");
         expect(player.speed).toBe(2);
         expect(player.acceleration).toBe(0.75);
     });

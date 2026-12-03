@@ -55,7 +55,7 @@ export class ItemToasts {
      * Draws the current notification in the top-right corner of the screen.
      * @param {number} top - Distance from the top of the canvas.
      */
-    display(top = 16) {
+    display(top = 16, viewWidth = width) {
         if (!this.current) return;
         const item = this.current;
         const w = 300;
@@ -63,7 +63,7 @@ export class ItemToasts {
         const margin = 16;
         // Ease out so it slows down as it settles into place.
         const t = 1 - Math.pow(1 - this.slideAmount(), 3);
-        const x = width - margin - w + (1 - t) * (w + margin);
+        const x = viewWidth - margin - w + (1 - t) * (w + margin);
 
         push();
         fill(24, 20, 34, 235);

@@ -1,10 +1,11 @@
-import { UI, pixelPanel, pixelSlider, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelSlider } from "./pixelUI.js";
 import { ITEM_CATALOG } from "./inventory.js";
 import { drawItemIcon } from "./itemIcons.js";
+import { downloadDefaults, saveGlobalDefaults } from "../config/gameSettings.js";
 
 /**
  * Developer-only menu for tuning how the player feels during gameplay.
- * W/S selects a property, A/D changes it, and P opens/closes the menu.
+ * Arrow keys navigate and adjust settings, and P opens/closes the menu.
  */
 export class DeveloperMenu {
     /**
@@ -12,8 +13,13 @@ export class DeveloperMenu {
      * @param {Menu} menu - Normal menu, used to match its text size.
      * @param {Storage} storage - Optional storage substitute for unit tests.
      */
-    constructor(player, menu, storage = localStorage, inventory = null, camera = null) {
+    constructor(player, menu, storage = localStorage, inventory = null, camera = null, config = null) {
         this.camera = camera;
+        this.config = config;
+        this.pages = new Map();
+        this.path = [];
+        this.status = "";
+        this.pendingAction = null;
         this.player = player;
         this.menu = menu;
         this.storage = storage;
@@ -21,6 +27,10 @@ export class DeveloperMenu {
         this.storageKey = "mageQuestDeveloperSettings";
         this.isOpen = false;
         this.selectedSetting = 0;
+        this.category = null;
+        this.categoryIndex = 0;
+        this.heldKey = null;
+        this.nextRepeat = 0;
 
         // The values use the same 60 FPS frame units as Entity.moveSmooth().
         this.settings = [
@@ -31,33 +41,19 @@ export class DeveloperMenu {
             { key: "zoom", label: "Camera Zoom", min: 1, max: 4, step: 0.25, value: 3 }
         ];
 
-        // Test controls for the stat bars, until enemies can deal damage.
-        // A/D calls change(-1) or change(1).
-        const stats = player.stats;
-        this.statRows = stats ? [
-            { label: "Health (A: hit 15)", color: [205, 55, 65],
-                value: () => Math.ceil(stats.health) + "/" + stats.maxHealth,
-                change: dir => dir < 0 ? player.takeDamage(15) : stats.heal(15) },
-            { label: "Mana (A: use 10)", color: [65, 110, 230],
-                value: () => Math.floor(stats.mana) + "/" + stats.maxMana,
-                change: dir => dir < 0 ? stats.spendMana(Math.min(10, stats.mana)) : stats.restoreMana(10) },
-            { label: "Level (A/D: -5/+5)", color: [225, 185, 60],
-                value: () => "Lv " + stats.level,
-                change: dir => stats.changeLevel(dir * 5) }
-        ] : [];
-
-        this.loadSettings();
+        if (config) {
+            for (const setting of this.settings) {
+                config.define("Movement & camera." + setting.key, setting.label,
+                    setting.value, setting.min, setting.max, setting.step);
+            }
+            config.load(storage);
+            if (inventory) this.addPage("Inventory", ITEM_CATALOG.map(item => ({
+                label: item.name, value: () => inventory.getQuantity(item.id),
+                change: dir => inventory.setQuantity(item.id, inventory.getQuantity(item.id) + dir)
+            })));
+            this.addConfigurationPage();
+        } else this.loadSettings();
         this.applySettings();
-    }
-
-    /**
-     * Adds a row at the bottom that runs a developer shortcut when A or D is pressed.
-     * @param {string} label - Row label, such as "Teleport to town".
-     * @param {Function} run - Called when the row is used.
-     */
-    addAction(label, run) {
-        this.statRows.push({ label: label + " (A/D)", color: [150, 98, 214],
-            value: () => "Go", change: () => run() });
     }
 
     /** @returns {number} Inventory rows shown after the movement settings. */
@@ -65,36 +61,177 @@ export class DeveloperMenu {
         return this.inventory ? ITEM_CATALOG.length : 0;
     }
 
-    /** @returns {number} Total rows: movement settings, then items, then stats. */
+    /** @returns {number} Total rows: movement settings, then items. */
     get rowCount() {
-        return this.settings.length + this.itemRowCount + this.statRows.length;
+        return this.settings.length + this.itemRowCount;
     }
 
-    /** Opens or closes the developer menu. Saves values when closing. */
+    get categories() {
+        const base = [
+            { label: "Movement & camera", start: 0, count: this.settings.length },
+            { label: "Inventory", start: this.settings.length, count: this.itemRowCount }
+        ].filter(category => category.count > 0);
+        if (!this.config) return base;
+        const names = new Set([...this.config.definitions.keys(), ...this.pages.keys()].map(key => key.split(".")[0]));
+        const order = ["Player", "Movement & camera", "Enemies", "Minibosses", "Spells", "Lighting",
+            "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Configuration"];
+        return [...order.filter(name => names.has(name)), ...[...names].filter(name => !order.includes(name))]
+            .map(label => ({ label, page: label }));
+    }
+
+    addPage(path, rows) {
+        this.pages.set(path, rows);
+        this.cachedRows = null;
+    }
+
+    /** Register a discrete developer shortcut, activated with Enter. */
+    addAction(label, run, confirm = false) {
+        this.addPage("Shortcuts", [...(this.pages.get("Shortcuts") || []),
+            { label, action: run, confirm }]);
+    }
+
+    get pageKey() { return this.path.join("."); }
+
+    get pageRows() {
+        const key = this.pageKey;
+        if (this.cachedRows && this.cachedKey === key && this.cachedDefinitionCount === this.config.definitions.size) return this.cachedRows;
+        const prefix = key + ".";
+        const rows = [...(this.pages.get(key) || [])];
+        const children = new Set();
+        for (const definition of this.config.definitions.values()) {
+            if (!definition.key.startsWith(prefix)) continue;
+            const rest = definition.key.slice(prefix.length);
+            if (rest.includes(".")) children.add(rest.split(".")[0]);
+            else rows.push({ ...definition, value: () => this.config.get(definition.key),
+                change: dir => { this.config.set(definition.key, this.config.get(definition.key) + dir * definition.step); this.applySettings(); this.saveSettings(); } });
+        }
+        for (const path of this.pages.keys()) {
+            if (path.startsWith(prefix)) children.add(path.slice(prefix.length).split(".")[0]);
+        }
+        rows.sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10));
+        for (const child of children) {
+            const label = child.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+            rows.push({ label, child });
+        }
+        if (key !== "Configuration") {
+            rows.push({ label: "Reset category to global defaults", confirm: true, action: () => {
+                this.config.reset(key); this.applySettings(); this.saveSettings();
+            } });
+        }
+        this.cachedKey = key;
+        this.cachedDefinitionCount = this.config.definitions.size;
+        this.cachedRows = rows;
+        return rows;
+    }
+
+    addConfigurationPage() {
+        this.addPage("Configuration", [
+            { label: "Download settings", action: () => { downloadDefaults(this.config.snapshot()); this.status = "Settings downloaded"; } },
+            { label: "Save as global defaults", confirm: true, action: async () => {
+                try { this.status = await saveGlobalDefaults(this.config.snapshot()); }
+                catch { this.status = "Could not save defaults"; }
+            } },
+            { label: "Import settings", action: () => this.importFile() },
+            { label: "Reset to global defaults", confirm: true, action: () => { this.config.reset(); this.applySettings(); this.config.save(this.storage); } }
+        ]);
+    }
+
+    importFile() {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".json,application/json";
+        input.onchange = async () => {
+            try {
+                const file = input.files[0];
+                if (!file) return;
+                if (file.size > 1000000 || !this.config.import(JSON.parse(await file.text()))) throw new Error("Invalid configuration");
+                this.applySettings();
+                this.saveSettings();
+                this.status = "Imported and saved locally";
+            } catch { this.status = "Invalid configuration file"; }
+        };
+        input.click();
+    }
+
+    handlePageInput(key) {
+        const rows = this.pageRows;
+        if (key === "shiftright") {
+            this.pendingAction = null;
+            this.status = "";
+            this.heldKey = null;
+            const child = this.path.pop();
+            this.selectedSetting = this.path.length ? Math.max(0, this.pageRows.findIndex(row => row.child === child)) : 0;
+            return;
+        }
+        if (key === "arrowup" || key === "arrowdown") {
+            this.pendingAction = null;
+            this.selectedSetting = Math.max(0, Math.min(rows.length - 1,
+                this.selectedSetting + (key === "arrowup" ? -1 : 1)));
+        }
+        const row = rows[this.selectedSetting];
+        if (!row) return;
+        if (row.change && (key === "arrowleft" || key === "arrowright")) {
+            row.change(key === "arrowleft" ? -1 : 1);
+        }
+        if (key !== "enter") return;
+        if (row.child) { this.path.push(row.child); this.selectedSetting = 0; }
+        else if (row.action) {
+            if (row.confirm && this.pendingAction !== row.label) {
+                this.pendingAction = row.label;
+                this.status = "Press Enter again to confirm";
+            } else { this.pendingAction = null; this.status = ""; row.action(); }
+        }
+    }
+
     toggle() {
         this.isOpen = !this.isOpen;
-        if (this.isOpen) {
-            this.selectedSetting = 0;
+        this.heldKey = null;
+        this.pendingAction = null;
+        if (!this.isOpen) this.saveSettings();
+    }
+
+    handleInput(pressedKey) {
+        if (!this.isOpen) return;
+        if (this.path.length) { this.handlePageInput(pressedKey); return; }
+        if (pressedKey === "shiftright") {
+            this.category = null;
+        } else if (this.category === null) {
+            if (pressedKey === "arrowup") this.categoryIndex = Math.max(0, this.categoryIndex - 1);
+            if (pressedKey === "arrowdown") this.categoryIndex = Math.min(this.categories.length - 1, this.categoryIndex + 1);
+            if (pressedKey === "enter") {
+                const category = this.categories[this.categoryIndex];
+                if (category.page) { this.path = [category.page]; this.selectedSetting = 0; }
+                else { this.category = category; this.selectedSetting = category.start; }
+            }
         } else {
-            this.saveSettings();
+            const { start, count } = this.category;
+            if (pressedKey === "arrowup") this.selectedSetting = Math.max(start, this.selectedSetting - 1);
+            if (pressedKey === "arrowdown") this.selectedSetting = Math.min(start + count - 1, this.selectedSetting + 1);
+            if (pressedKey === "arrowleft") this.changeSetting(-1);
+            if (pressedKey === "arrowright") this.changeSetting(1);
         }
     }
 
-    /**
-     * Handles the same W/S/A/D navigation as the normal settings menu.
-     * @param {string} pressedKey - Lowercase keyboard character.
-     */
-    handleInput(pressedKey) {
-        if (!this.isOpen) return;
-        if (pressedKey === "w") {
-            this.selectedSetting = Math.max(0, this.selectedSetting - 1);
-        } else if (pressedKey === "s") {
-            this.selectedSetting = Math.min(this.rowCount - 1, this.selectedSetting + 1);
-        } else if (pressedKey === "a") {
-            this.changeSetting(-1);
-        } else if (pressedKey === "d") {
-            this.changeSetting(1);
+    // Only arrows repeat; actions and menu toggles are discrete.
+    beginRepeat(key, now) {
+        this.heldKey = key.startsWith("arrow") ? key : null;
+        this.nextRepeat = now + 250;
+    }
+
+    updateRepeat(now, isDown) {
+        const codes = { arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40 };
+        if (!this.heldKey || !isDown(codes[this.heldKey])) {
+            this.heldKey = null;
+            return;
         }
+        if (now < this.nextRepeat) return;
+        // Discrete actions never repeat.
+        if (this.path.length && ["arrowleft", "arrowright"].includes(this.heldKey)) {
+            const row = this.pageRows[this.selectedSetting];
+            if (row?.action || row?.noRepeat) return;
+        }
+        this.handleInput(this.heldKey);
+        this.nextRepeat = now + (this.heldKey === "arrowup" || this.heldKey === "arrowdown" ? 125 : 75);
     }
 
     /**
@@ -102,11 +239,6 @@ export class DeveloperMenu {
      * @param {number} direction - Negative to decrease, positive to increase.
      */
     changeSetting(direction) {
-        const statIndex = this.selectedSetting - this.settings.length - this.itemRowCount;
-        if (statIndex >= 0) {
-            this.statRows[statIndex].change(direction);
-            return;
-        }
         if (this.selectedSetting >= this.settings.length) {
             const item = ITEM_CATALOG[this.selectedSetting - this.settings.length];
             this.inventory.setQuantity(item.id, this.inventory.getQuantity(item.id) + direction);
@@ -116,23 +248,27 @@ export class DeveloperMenu {
         const changed = setting.value + direction * setting.step;
         // Rounding avoids accumulated floating-point artifacts (e.g., 0.30000004).
         setting.value = Number(Math.max(setting.min, Math.min(setting.max, changed)).toFixed(2));
+        if (this.config) this.config.set("Movement & camera." + setting.key, setting.value);
         this.applySettings();
-        this.saveSettings();
+        if (!this.config) this.saveSettings();
     }
 
     /** Applies the four tuning values directly to the current player. */
     applySettings() {
         for (const setting of this.settings) {
+            if (this.config) setting.value = this.config.get("Movement & camera." + setting.key);
             if (setting.key === "zoom") {
                 if (this.camera) this.camera.setZoom(setting.value);
             } else {
                 this.player[setting.key] = setting.value;
             }
         }
+        if (this.onApply) this.onApply();
     }
 
     /** Saves developer settings without modifying the ordinary menu settings. */
     saveSettings() {
+        if (this.config) { this.config.save(this.storage); return; }
         const values = {};
         for (const setting of this.settings) values[setting.key] = setting.value;
         try {
@@ -163,103 +299,80 @@ export class DeveloperMenu {
         }
     }
 
-    /**
-     * Draws a percentage bar and value for the selected property.
-     * @param {Object} setting - Developer setting definition.
-     * @param {number} x - Bar's left edge.
-     * @param {number} y - Bar's vertical center.
-     */
-    drawSlider(setting, x, y) {
-        const sliderWidth = 150;
-        const fraction = (setting.value - setting.min) / (setting.max - setting.min);
-
-        pixelSlider(x, y, sliderWidth, fraction);
-
-        let valueText = setting.value.toFixed(2);
-        if (setting.key === "friction") valueText = Math.round(setting.value * 100) + "%";
-        if (setting.key === "animationDelay") valueText = String(setting.value);
-        if (setting.key === "zoom") valueText = setting.value.toFixed(2) + "x";
-
-        fill(255);
-        textAlign(LEFT, CENTER);
-        textSize(this.menu.getTextSize());
-        text(valueText, x + sliderWidth + 15, y);
-    }
-
-    /**
-     * Displays movement controls followed by editable counts for each spell
-     * and potion. A scrolling list keeps the menu readable at 800 x 600.
-     */
-    display() {
+    /** Draw only inside the reserved right-hand sidebar. */
+    display(left = Math.floor(width * 2 / 3)) {
         if (!this.isOpen) return;
         push();
-        const fontSize = this.menu.getTextSize();
-        const rows = this.rowCount;
-        const visibleRows = 6;
-        const start = Math.min(Math.max(0, this.selectedSetting - visibleRows + 1),
-                               Math.max(0, rows - visibleRows));
-
+        const w = width - left;
+        const x = left + 20;
+        const fontSize = Math.max(9, Math.min(17, (w - 40) / 18));
         noStroke();
-        fill(0, 0, 0, 150);
-        rect(0, 0, width, height);
-        fitMenu(580, 510);
-        pixelPanel(width / 2 - 290, height / 2 - 255, 580, 510);
-
-        noStroke();
+        fill(UI.panel);
+        rect(left, 0, w, height);
+        pixelPanel(left + 2, 2, w - 4, height - 4, false);
         fill(255);
-        textAlign(CENTER, CENTER);
-        textSize(Math.min(fontSize + 8, 28));
-        text("Developer Settings", width / 2, height / 2 - 220);
-        textSize(14);
-        text("Movement + Inventory Test Items + Player Stats + Shortcuts", width / 2, height / 2 - 190);
-
-        for (let visible = 0; visible < visibleRows; visible++) {
-            const index = start + visible;
-            if (index >= rows) break;
-            const y = height / 2 - 145 + visible * 57;
-            if (index === this.selectedSetting) {
-                fill(UI.selected);
-                stroke(UI.edge);
-                strokeWeight(2);
-                rect(width / 2 - 265, y - 25, 530, 50);
-            }
+        noStroke();
+        textAlign(LEFT, CENTER);
+        textSize(fontSize + 2);
+        text("Developer Settings", x, 29);
+        textSize(fontSize);
+        text(this.path.length ? this.path.at(-1) : this.category ? this.category.label : "Categories", x, 55);
+        const pageRows = this.path.length ? this.pageRows : null;
+        const count = pageRows ? pageRows.length : this.category ? this.category.count : this.categories.length;
+        const selected = pageRows ? this.selectedSetting : this.category ? this.selectedSetting - this.category.start : this.categoryIndex;
+        const rowHeight = 49;
+        const visible = Math.max(1, Math.floor((height - 150) / rowHeight));
+        const start = Math.max(0, selected - visible + 1);
+        for (let i = start; i < Math.min(count, start + visible); i++) {
+            const y = 72 + (i - start) * rowHeight;
+            fill(i === selected ? UI.selected : UI.inner);
+            stroke(i === selected ? UI.edge : UI.rowEdge);
+            strokeWeight(i === selected ? 2 : 1);
+            rect(x - 5, y, w - 30, rowHeight - 3);
             noStroke();
             fill(255);
             textAlign(LEFT, CENTER);
-            textSize(Math.min(fontSize, 18));
+            textSize(fontSize);
+            if (pageRows) {
+                const row = pageRows[i];
+                text(row.label + (row.child ? "  >" : ""), x, y + 12);
+                if (row.value) {
+                    const value = row.value();
+                    if (row.min !== undefined && row.max > row.min) {
+                        pixelSlider(x + 5, y + 32, Math.max(10, w - 115), (value - row.min) / (row.max - row.min));
+                    }
+                    fill(255);
+                    textAlign(RIGHT, CENTER);
+                    text(row.format ? row.format(value) : String(value), left + w - 20, y + 32);
+                }
+                continue;
+            }
+            if (!this.category) {
+                text(this.categories[i].label + "  >", x, y + 20);
+                continue;
+            }
+            const index = this.category.start + i;
             if (index < this.settings.length) {
                 const setting = this.settings[index];
-                text(setting.label + ":", width / 2 - 240, y);
-                this.drawSlider(setting, width / 2 - 30, y);
-            } else if (index >= this.settings.length + this.itemRowCount) {
-                const row = this.statRows[index - this.settings.length - this.itemRowCount];
-                text(row.label + ":", width / 2 - 240, y);
-                fill(...row.color);
-                rect(width / 2 + 90, y - 11, 22, 22, 4);
+                text(setting.label, x, y + 12);
+                pixelSlider(x + 5, y + 32, Math.max(10, w - 115), (setting.value - setting.min) / (setting.max - setting.min));
                 fill(255);
-                textAlign(CENTER, CENTER);
-                textSize(16);
-                text(row.value(), width / 2 + 180, y);
-            } else {
+                textAlign(RIGHT, CENTER);
+                text(String(setting.value), left + w - 20, y + 32);
+            } else if (index < this.settings.length + this.itemRowCount) {
                 const item = ITEM_CATALOG[index - this.settings.length];
-                text(item.name + " (" + item.type + "):", width / 2 - 240, y);
-                drawItemIcon(item, width / 2 + 89, y - 12, 24);
-                fill(255);
-                textAlign(CENTER, CENTER);
-                textSize(18);
-                text("" + this.inventory.getQuantity(item.id), width / 2 + 162, y);
-                textSize(13);
-                text("0–9", width / 2 + 224, y);
+                text(item.name, x, y + 12);
+                drawItemIcon(item, x, y + 23, 20);
+                text(String(this.inventory.getQuantity(item.id)), x + 32, y + 33);
             }
         }
-
-        noStroke();
         fill(UI.muted);
-        textAlign(CENTER, CENTER);
-        textSize(13);
-        text("Row " + (this.selectedSetting + 1) + "/" + rows +
-             "    W/S: Navigate    A/D: Adjust", width / 2, height / 2 + 215);
-        text("P: Close    TAB: Inventory", width / 2, height / 2 + 238);
+        textAlign(LEFT, CENTER);
+        textSize(Math.min(fontSize, 13));
+        if (this.status) text(this.status, x, height - 72, w - 40, 30);
+        text(`${selected + 1}/${count}  ↑↓ Select  ←→ Adjust`, x, height - 49);
+        textSize(Math.max(8, Math.min(fontSize, 13, (w - 40) / 24)));
+        text("Enter Open   R Shift Back   P Close", x, height - 29);
         pop();
     }
 }

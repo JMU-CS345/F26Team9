@@ -2,7 +2,7 @@
 export const UI = {
     panel: "#262230", edge: "#bea06e", button: "#534762",
     selected: "#65536e", muted: "#c8bedc", inner: "#211e2b",
-    track: "#2d282f", slider: "#545057", handle: "#b0acb3"
+    rowEdge: "#746579", track: "#2d282f", slider: "#545057", handle: "#b0acb3"
 };
 
 /** Returns the vertices of a rectangle with stepped corners. */
@@ -26,7 +26,7 @@ export function pixelBox(x, y, w, h, active = false, cut = 6, background = UI.bu
 }
 
 /** Draws the larger framed panel with an inset border and corner rivets. */
-export function pixelPanel(x, y, w, h) {
+export function pixelPanel(x, y, w, h, rivets = true) {
     pixelBox(x, y, w, h, false, 8, UI.panel);
     push();
     noFill();
@@ -40,7 +40,7 @@ export function pixelPanel(x, y, w, h) {
     rect(x + 10, y + 10, w - 20, h - 20);
     noStroke();
     fill(UI.edge);
-    for (const px of [x + 17, x + w - 21]) {
+    if (rivets) for (const px of [x + 17, x + w - 21]) {
         for (const py of [y + 17, y + h - 21]) rect(px, py, 4, 4);
     }
     pop();
