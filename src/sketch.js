@@ -1029,6 +1029,16 @@ function dungeonValue(key,fallback) {
     return gameSettings.get("Dungeon." + key) ?? fallback;
 }
 
+/** Names the player's location in the browser tab: town is the overworld, the dungeon is combat. */
+function updateTabTitle() {
+    let title = "MageQuest";
+    if (selectedClass !== null) {
+        title += inTown ? ": Exploring the overworld" : ": In-combat";
+    }
+    // Only touch the DOM when the location changes, not every frame.
+    if (document.title !== title) document.title = title;
+}
+
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
     // The opening sequence plays first; the game starts once it fades out.
@@ -1038,6 +1048,7 @@ function draw() {
         return;
     }
 
+    updateTabTitle();
     if (performanceMonitor.isOpen) performanceMonitor.record(deltaTime, performance.now());
     const paused = selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || inventoryMenu.isOpen
