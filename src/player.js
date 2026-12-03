@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 import { Entity } from "./entity.js";
 
 /**
@@ -223,16 +224,26 @@ export class Player extends Entity {
         if (this.shieldFrames > 0) {
             // Flicker during the last second as a warning that it is about to end.
             const fading = this.shieldFrames < 60 && Math.floor(this.shieldFrames / 6) % 2 === 0;
-            noFill();
-            stroke(120, 220, 255, fading ? 70 : 160);
-            strokeWeight(1.5);
-            ellipse(cx, cy + 2, this.size * 0.9, this.size * 0.95);
+            const frame = [0, 1, 2, 0][Math.floor(this.shieldFrames / 6) % 4];
+            const w = this.size * 0.9;
+            const h = this.size * 0.95;
+            if (!drawArt("effects/shield-aura.png", frame, 0, 3, 1,
+                cx - w / 2, cy + 2 - h / 2, w, h, fading ? 70 : 160)) {
+                noFill();
+                stroke(120, 220, 255, fading ? 70 : 160);
+                strokeWeight(1.5);
+                ellipse(cx, cy + 2, w, h);
+            }
         }
         if (this.speedBoostFrames > 0 && this.isMoving) {
-            noStroke();
-            fill(255, 200, 80, 120);
-            rect(cx - this.vx * 4 - 1, cy + 10 - this.vy * 4, 2, 2);
-            rect(cx - this.vx * 7 + 3, cy + 6 - this.vy * 7, 2, 2);
+            const frame = Math.floor(this.speedBoostFrames / 5) % 3;
+            if (!drawArt("effects/speed-trail.png", frame, 0, 3, 1,
+                cx - this.vx * 4 - 3, cy + 10 - this.vy * 4 - 3, 6, 6, 120)) {
+                noStroke();
+                fill(255, 200, 80, 120);
+                rect(cx - this.vx * 4 - 1, cy + 10 - this.vy * 4, 2, 2);
+                rect(cx - this.vx * 7 + 3, cy + 6 - this.vy * 7, 2, 2);
+            }
         }
         pop();
     }

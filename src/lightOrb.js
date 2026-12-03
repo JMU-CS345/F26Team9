@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 import { findPath } from "./pathfinding.js";
 
 /**
@@ -184,7 +185,7 @@ export class LightOrb {
         const box = LightOrb.hitboxAt(x, y);
         const pad = LightOrb.CLEARANCE;
         const padded = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
-        if (walls.hits(padded).length > 0) return false;
+        if (walls.overlaps(padded)) return false;
         return LightOrb.lineIsClear(feetX, feetY, x, y, walls);
     }
 
@@ -294,14 +295,14 @@ export class LightOrb {
 
         // A safety net: paths and sight lines keep the orb clear, but if a move
         // would still enter a wall, that axis stops (unless it is already inside one).
-        const wasClear = !walls || walls.hits(this.getHitbox()).length === 0;
+        const wasClear = !walls || !walls.overlaps(this.getHitbox());
         this.x += moveX;
-        if (wasClear && walls && walls.hits(this.getHitbox()).length > 0) {
+        if (wasClear && walls && walls.overlaps(this.getHitbox())) {
             this.x -= moveX;
             this.vx = 0;
         }
         this.y += moveY;
-        if (wasClear && walls && walls.hits(this.getHitbox()).length > 0) {
+        if (wasClear && walls && walls.overlaps(this.getHitbox())) {
             this.y -= moveY;
             this.vy = 0;
         }
@@ -367,24 +368,33 @@ export class LightOrb {
         noStroke();
         translate(this.x, this.drawY);
 
-        // One smooth radial gradient for the halo. Stacked translucent circles
-        // show as visible rings, especially when the camera is zoomed in.
-        // Alpha falls off with the square of the distance, like the light itself.
-        const halo = drawingContext.createRadialGradient(0, 0, 0, 0, 0, LightOrb.HALO_RADIUS);
-        for (let i = 0; i <= 8; i++) {
-            const t = i / 8;
-            const alpha = 0.6 * (1 - t) * (1 - t);
-            halo.addColorStop(t, `rgba(255, 215, 150, ${alpha.toFixed(3)})`);
+        // Cache the decorative gradient as artwork; the world light is unchanged.
+        const smooth = drawingContext.imageSmoothingEnabled;
+        drawingContext.imageSmoothingEnabled = true;
+        const haloDrawn = drawArt("effects/light-orb-halo.png", 0, 0, 1, 1, -20, -20, 40, 40);
+        drawingContext.imageSmoothingEnabled = smooth;
+        if (!haloDrawn) {
+            // One smooth radial gradient for the halo. Stacked translucent circles
+            // show as visible rings, especially when the camera is zoomed in.
+            // Alpha falls off with the square of the distance, like the light itself.
+            const halo = drawingContext.createRadialGradient(0, 0, 0, 0, 0, LightOrb.HALO_RADIUS);
+            for (let i = 0; i <= 8; i++) {
+                const t = i / 8;
+                const alpha = 0.6 * (1 - t) * (1 - t);
+                halo.addColorStop(t, `rgba(255, 215, 150, ${alpha.toFixed(3)})`);
+            }
+            drawingContext.fillStyle = halo;
+            drawingContext.beginPath();
+            drawingContext.arc(0, 0, LightOrb.HALO_RADIUS, 0, Math.PI * 2);
+            drawingContext.fill();
         }
-        drawingContext.fillStyle = halo;
-        drawingContext.beginPath();
-        drawingContext.arc(0, 0, LightOrb.HALO_RADIUS, 0, Math.PI * 2);
-        drawingContext.fill();
 
-        fill(255, 236, 190);
-        circle(0, 0, 11);
-        fill(255);
-        circle(0, 0, 5);
+        if (!drawArt("effects/light-orb.png", 0, 0, 1, 1, -6.5, -6.5, 13, 13)) {
+            fill(255, 236, 190);
+            circle(0, 0, 11);
+            fill(255);
+            circle(0, 0, 5);
+        }
         pop();
     }
 }

@@ -130,6 +130,20 @@ export class Camera {
         return [cx * this.zoom - this.viewWidth / 2, cy * this.zoom - this.viewHeight / 2];
     }
 
+    /** World-space view bounds from the same snapped origin used to draw. */
+    get viewBounds() {
+        const [cx, cy] = this.snapped;
+        const halfW = this.viewWidth / (2 * this.zoom);
+        const halfH = this.viewHeight / (2 * this.zoom);
+        return { left: cx - halfW, right: cx + halfW, top: cy - halfH, bottom: cy + halfH };
+    }
+
+    /** Includes objects touching the view edge and a small rounding margin. */
+    static visible(view, x, y, w, h) {
+        return x + w >= view.left - 1 && x <= view.right + 1
+            && y + h >= view.top - 1 && y <= view.bottom + 1;
+    }
+
     /** Applies the camera to p5's drawing transform. Wrap in push() and pop(). */
     apply() {
         const [cx, cy] = this.snapped;

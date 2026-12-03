@@ -30,7 +30,7 @@ export const SPELLS = {
         cooldown: 30,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.fireball, speed: 7, range: 520, damage: spellDamage(1, caster),
+            sheet: art.fireball, compact: art.compact ? "elemental" : null, trail: art.fireTrail, speed: 7, range: 520, damage: spellDamage(1, caster),
             lightRadius: 85, lightColor: [1.0, 0.55, 0.2], sparkColor: [255, 170, 70],
             wobble: { amplitude: 3, wavelength: 220 }
         })
@@ -39,7 +39,7 @@ export const SPELLS = {
         cooldown: 30,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.iceball, speed: 8, range: 460, damage: spellDamage(1, caster),
+            sheet: art.iceball, compact: art.compact ? "elemental" : null, trail: art.iceTrail, speed: 8, range: 460, damage: spellDamage(1, caster),
             lightRadius: 80, lightColor: [0.45, 0.75, 1.0], sparkColor: [140, 200, 255],
             wobble: { amplitude: 2, wavelength: 240 }
         })
@@ -49,7 +49,8 @@ export const SPELLS = {
         cooldown: 36,
         manaCost: 12,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.iceball, tint: [205, 140, 255], speed: 9, range: 520, damage: spellDamage(2, caster),
+            sheet: art.mind || art.iceball, compact: art.mind ? "mind" : null, trail: art.mindTrail,
+            tint: art.mind ? null : [205, 140, 255], speed: 9, range: 520, damage: spellDamage(2, caster),
             lightRadius: 80, lightColor: [0.75, 0.45, 1.0], sparkColor: [200, 150, 255],
             wobble: { amplitude: 4, wavelength: 160 }
         })
@@ -59,7 +60,8 @@ export const SPELLS = {
         cooldown: 40,
         manaCost: 8,
         create: (art, x, y, dir, caster) => new Projectile(x, y, dir, {
-            sheet: art.fireball, tint: [175, 140, 105], size: [40, 40], speed: 5, range: 340,
+            sheet: art.stone || art.fireball, compact: art.stone ? "stone" : null, trail: art.stoneTrail,
+            tint: art.stone ? null : [175, 140, 105], size: [40, 40], speed: 5, range: 340,
             damage: spellDamage(2, caster),
             lightRadius: 60, lightColor: [0.7, 0.55, 0.35], sparkColor: [170, 140, 100]
         })
@@ -81,7 +83,7 @@ export const SPELLS = {
             // Minibosses have no stats; they heal through their own heal().
             if (caster.stats) caster.stats.heal(HEAL_AMOUNT);
             else if (caster.heal) caster.heal();
-            return new HealBurst(caster, art.sparkle);
+            return new HealBurst(caster, art.healing || art.sparkle);
         }
     }
 };
@@ -200,7 +202,7 @@ export class SpellCaster {
     }
 
     /** Draws every active effect. Call after the lighting pass so effects stay bright. */
-    display() {
-        for (const effect of this.effects) effect.display();
+    display(view) {
+        for (const effect of this.effects) effect.display(view);
     }
 }

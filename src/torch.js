@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 /**
  * A wall torch: a small pixel-art flame on a bracket that flickers and lights
  * the area around it. It is emissive: draw it after the lighting pass.
@@ -71,6 +72,8 @@ export class Torch {
 
     /** Draws the flame and handle as one-world-pixel squares, so they scale like the tiles. */
     display() {
+        if (drawArt("dungeon/torch.png", this.frame, 0, 3, 1,
+            Math.round(this.x - 2.5), Math.round(this.y - 9), 5, 9)) return;
         const rows = [...Torch.FLAMES[this.frame], ...Torch.HANDLE];
         const left = Math.round(this.x - rows[0].length / 2);
         const top = Math.round(this.y - rows.length);

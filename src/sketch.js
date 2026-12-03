@@ -1,3 +1,4 @@
+import { loadArt, drawArt } from "./spriteArt.js";
 import { Player, PlayerStats, StatBars } from "./player.js";
 import { ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./enemy.js";
 import { Menu } from "./menu.js";
@@ -136,9 +137,16 @@ function preload() {
     playerSpriteSheet = loadImage("src/assets/player/mage-walk-8dir.png");
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
     spellImages = {
-        fireball: loadImage("src/assets/player/fireball.png"),
-        iceball: loadImage("src/assets/player/fireball_blue.png"),
-        sparkle: loadImage("src/assets/player/flash01.png")
+        fireball: loadImage("src/assets/effects/fireball-pixel.png"),
+        iceball: loadImage("src/assets/effects/fireball-blue-pixel.png"),
+        mind: loadImage("src/assets/effects/mind-projectile.png"),
+        stone: loadImage("src/assets/effects/stone-projectile.png"),
+        fireTrail: loadImage("src/assets/effects/fire-trail.png"),
+        iceTrail: loadImage("src/assets/effects/ice-trail.png"),
+        mindTrail: loadImage("src/assets/effects/mind-trail.png"),
+        stoneTrail: loadImage("src/assets/effects/stone-debris.png"),
+        sparkle: loadImage("src/assets/player/flash01.png"),
+        healing: loadImage("src/assets/player/flash03.png")
     };
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
@@ -152,6 +160,12 @@ function preload() {
         data: loadJSON("src/assets/town/town.json")
     };
     introImages = loadIntroImages();
+    for (const path of ["dungeon/torch.png", "dungeon/chest.png", "dungeon/pressure-plates.png",
+        "dungeon/vault-gates.png", "dungeon/vault-key.png", "dungeon/vault-lock.png",
+        "dungeon/vault-lever.png", "dungeon/vault-runes.png", "pickups/xp-crystal.png",
+        "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
+        "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
+        "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png"]) loadArt(path);
 }
 
 /**
@@ -205,9 +219,17 @@ function setup() {
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera);
     inventoryMenu = new InventoryMenu(inventory, menu);
     spellCaster = new SpellCaster({
-        fireball: new SpriteSheet(spellImages.fireball, 4, 10),
-        iceball: new SpriteSheet(spellImages.iceball, 4, 10),
-        sparkle: new SpriteSheet(spellImages.sparkle, 5, 2)
+        compact: true,
+        fireball: new SpriteSheet(spellImages.fireball, 14, 1),
+        iceball: new SpriteSheet(spellImages.iceball, 14, 1),
+        mind: new SpriteSheet(spellImages.mind, 12, 1),
+        stone: new SpriteSheet(spellImages.stone, 14, 1),
+        fireTrail: new SpriteSheet(spellImages.fireTrail, 2, 1),
+        iceTrail: new SpriteSheet(spellImages.iceTrail, 2, 1),
+        mindTrail: new SpriteSheet(spellImages.mindTrail, 2, 1),
+        stoneTrail: new SpriteSheet(spellImages.stoneTrail, 2, 1),
+        sparkle: new SpriteSheet(spellImages.sparkle, 5, 2),
+        healing: new SpriteSheet(spellImages.healing, 5, 2)
     });
     spellCaster.walls = walls;
     bossCaster = new SpellCaster(spellCaster.art);
@@ -519,10 +541,12 @@ function drawTreasureStatus() {
     noStroke();
     textAlign(LEFT, TOP);
     textSize(13);
-    fill(235, 190, 60);
-    rect(20, 162, 10, 10, 2);
-    fill(255, 244, 161);
-    rect(23, 165, 4, 4);
+    if (!drawArt("pickups/gold-coin.png", 0, 0, 1, 1, 20, 162, 10, 10)) {
+        fill(235, 190, 60);
+        rect(20, 162, 10, 10, 2);
+        fill(255, 244, 161);
+        rect(23, 165, 4, 4);
+    }
     fill(235);
     let line = "Gold: " + inventory.gold;
     const keys = vaults.filter(vault => vault.hasKey).length;
@@ -770,23 +794,26 @@ function draw() {
 
     background(...VOID_COLOR);
 
+    const view = camera.viewBounds;
+    const visible = (x, y, w, h) => Camera.visible(view, x, y, w, h);
+
     // The world and player are drawn through the camera, in world pixels.
     push();
     camera.apply();
     if (inTown) townRenderer.display(camera);
     else worldRenderer.display();
     for (const vault of vaults) vault.display();
-    for (const chest of chests) chest.display();
-    for (const enemy of enemies) if (enemy.isAlive()) enemy.display(enemyItemSprites);
-    for (const shot of enemyProjectiles) shot.display(enemyItemSprites);
-    for (const bomb of enemyBombs) bomb.display(enemyItemSprites);
+    for (const chest of chests) if (visible(chest.x - 10, chest.y - 10, 20, 20)) chest.display();
+    for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
+    for (const shot of enemyProjectiles) if (visible(shot.x - 12, shot.y - 12, 24, 24)) shot.display(enemyItemSprites);
+    for (const bomb of enemyBombs) if (visible(bomb.x - 50, bomb.y - 50, 100, 100)) bomb.display(enemyItemSprites);
     player.display();
     // Torches, drops, and sparkles are drawn before lighting, so they fade into the
     // dark like everything else instead of showing through walls in unlit rooms.
-    for (const torch of torches) torch.display();
-    for (const drop of xpDrops) drop.display();
+    for (const torch of torches) if (visible(torch.x - 3, torch.y - 10, 6, 10)) torch.display();
+    for (const drop of xpDrops) if (visible(drop.x - 6, drop.y - 6, 12, 12)) drop.display();
     for (const vault of vaults) vault.displayOverlay();
-    for (const chest of chests) if (!chest.rich) chest.displayOverlay();
+    for (const chest of chests) if (!chest.rich && visible(chest.x - 10, chest.y - 32, 20, 42)) chest.displayOverlay();
     // Tree tops cover the player, so they can walk under trees.
     if (inTown) townRenderer.displayCanopy(camera, player);
     pop();
@@ -797,8 +824,8 @@ function draw() {
     // darkness cannot dim them.
     push();
     camera.apply();
-    spellCaster.display();
-    bossCaster.display();
+    spellCaster.display(view);
+    bossCaster.display(view);
     lightOrb.display();
     pop();
 
@@ -885,13 +912,11 @@ function getLights() {
         const [x, y] = camera.toScreen(light.x, light.y);
         return { x, y, radius: light.radius * camera.zoom, color: light.color };
     };
-    const onScreen = light => light.x + light.radius > 0 && light.x - light.radius < width
-        && light.y + light.radius > 0 && light.y - light.radius < height;
-    const distanceToCenter = light => Math.hypot(light.x - width / 2, light.y - height / 2);
+    const distanceToCenter = light => (light.x - width / 2) ** 2 + (light.y - height / 2) ** 2;
 
     const torchLights = torches.flatMap(torch => torch.getLights())
         .map(toScreen)
-        .filter(onScreen)
+        .filter(light => lighting.mayReachView(light, camera.zoom))
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
     return [...lightOrb.getLights(), ...spellCaster.getLights(), ...bossCaster.getLights(),

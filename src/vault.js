@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 import { Chest } from "./chest.js";
 
 /**
@@ -235,6 +236,9 @@ export class Vault {
         noStroke();
         const t = this.tileSize;
         for (const plate of this.plates) {
+            const index = PLATE_STYLES.findIndex(style => style.name === plate.style.name);
+            if (index >= 0 && drawArt("dungeon/pressure-plates.png", index, plate.lit ? 1 : 0,
+                3, 2, plate.x - 8, plate.y - 8, 16, 16)) continue;
             fill(70, 68, 76);
             rect(plate.x - 8, plate.y - 8, 16, 16, 2);
             fill(plate.lit ? 120 : 92, plate.lit ? 118 : 90, plate.lit ? 126 : 98);
@@ -249,6 +253,7 @@ export class Vault {
             for (const [col, row] of this.data.door) {
                 const x = col * t;
                 const y = row * t;
+                if (drawArt("dungeon/vault-gates.png", this.horizontal ? 0 : 1, 0, 2, 1, x, y, t, t)) continue;
                 fill(30, 28, 34);
                 rect(x, y, t, t);
                 fill(120, 118, 130);
@@ -264,10 +269,12 @@ export class Vault {
             }
             if (this.lockType === "key") {
                 const [gx, gy] = this.gateCenter;
-                fill(200, 165, 60);
-                rect(gx - 4, gy - 3, 8, 7, 1);
-                fill(40, 30, 20);
-                rect(gx - 1, gy - 1, 2, 3);
+                if (!drawArt("dungeon/vault-lock.png", 0, 0, 1, 1, gx - 5, gy - 6, 10, 12)) {
+                    fill(200, 165, 60);
+                    rect(gx - 4, gy - 3, 8, 7, 1);
+                    fill(40, 30, 20);
+                    rect(gx - 1, gy - 1, 2, 3);
+                }
             }
         }
         pop();
@@ -275,6 +282,7 @@ export class Vault {
 
     /** Small gold key. */
     drawKey(x, y) {
+        if (drawArt("dungeon/vault-key.png", 0, 0, 1, 1, x - 8, y - 4, 16, 8)) return;
         fill(230, 190, 70);
         rect(x - 6, y - 3, 5, 5, 1);
         rect(x - 1, y - 1, 7, 2);
@@ -287,6 +295,8 @@ export class Vault {
     /** Lever base plus a handle that tips over while the gate is open. */
     drawLever() {
         const { x, y } = this.lever;
+        if (drawArt("dungeon/vault-lever.png", this.gate.closed ? 0 : 1, 0, 2, 1,
+            x - 8, y - 8, 16, 16)) return;
         fill(70, 68, 76);
         rect(x - 5, y + 1, 10, 5, 1);
         const down = !this.gate.closed;
@@ -315,8 +325,11 @@ export class Vault {
             this.order.forEach((plateIndex, i) => {
                 const color = this.plates[plateIndex].style.color;
                 const x = gx - 10 + i * 10;
-                fill(...color, i < this.progress ? 255 : 150 + 80 * glint);
-                quad(x, gy - 4, x + 3, gy, x, gy + 4, x - 3, gy);
+                const alpha = i < this.progress ? 255 : 150 + 80 * glint;
+                if (!drawArt("dungeon/vault-runes.png", plateIndex, 0, 3, 1, x - 4, gy - 5, 8, 10, alpha)) {
+                    fill(...color, alpha);
+                    quad(x, gy - 4, x + 3, gy, x, gy + 4, x - 3, gy);
+                }
             });
             for (const plate of this.plates) {
                 if (!plate.lit) continue;

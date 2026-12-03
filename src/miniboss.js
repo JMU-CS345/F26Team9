@@ -1,3 +1,4 @@
+import { drawArt } from "./spriteArt.js";
 import { Enemy } from "./enemy.js";
 
 /**
@@ -139,10 +140,15 @@ export class Miniboss extends Enemy {
         const y = this.y + this.size - 4;
         push();
         noStroke();
-        fill(r, g, b, 40);
-        ellipse(x, y, this.size * 1.5 * pulse, this.size * 0.65 * pulse);
-        fill(r, g, b, 70);
-        ellipse(x, y, this.size * 1.1 * pulse, this.size * 0.45 * pulse);
+        const w = this.size * 1.5 * pulse;
+        const h = this.size * 0.65 * pulse;
+        if (!drawArt("effects/boss-aura.png", 0, 0, 1, 1, x - w / 2, y - h / 2,
+            w, h, 150, [r, g, b])) {
+            fill(r, g, b, 40);
+            ellipse(x, y, w, h);
+            fill(r, g, b, 70);
+            ellipse(x, y, this.size * 1.1 * pulse, this.size * 0.45 * pulse);
+        }
         pop();
         super.display(items);
     }

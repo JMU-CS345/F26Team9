@@ -19,6 +19,7 @@ export class LightingRenderer {
         resolution = 0.5) {
         this.ambient = ambient;
         this.lightTint = lightTint;
+        this.resolution = resolution;
         this.layer = createGraphics(w, h, WEBGL);
         this.layer.pixelDensity(resolution);
         this.layer.noStroke();
@@ -98,7 +99,7 @@ export class LightingRenderer {
      * @param {number} zoom - Camera zoom, used to find lights and walls in the world.
      */
     display(lights, time, scroll = [0, 0], zoom = 1) {
-        const placed = this.occlusion ? this.placeLights(lights, scroll, zoom) : lights;
+        const placed = this.placeLights(lights, scroll, zoom);
         const packed = LightingRenderer.packLights(placed);
         const resolution = [this.layer.width, this.layer.height];
 
@@ -160,27 +161,66 @@ export class LightingRenderer {
     }
 
     /**
-     * Prepares screen-space lights for the shadow pass. A light inside a wall tile
-     * moves onto the floor beside it, so it shines into its own room and not the
-     * one behind the wall. A light with no wall tile anywhere in its radius is
-     * marked shadows: false, so the shader skips tracing its shadows.
+     * Checks whether a light's circle can reach the viewport, including padding.
+     * The shader clamps radii to at least one screen pixel.
+     * @param {Object} light - Screen-space light.
+     * @param {number} padding - Extra screen pixels on each side of the viewport.
+     * @returns {boolean} True if the light might contribute to the frame.
+     */
+    overlapsView(light, padding) {
+        const x = Math.max(-padding, Math.min(light.x, this.layer.width + padding));
+        const y = Math.max(-padding, Math.min(light.y, this.layer.height + padding));
+        const dx = light.x - x;
+        const dy = light.y - y;
+        const radius = Math.max(light.radius, 1);
+        return dx * dx + dy * dy <= radius * radius;
+    }
+
+    /**
+     * Conservative visibility check before moving lights out of wall tiles.
+     * Allow a full tile plus the floor nudge on both axes, and four light-map
+     * texels for the 5x5 blur and smooth upscaling. Keep even very dim lights.
+     * @param {Object} light - Screen-space light.
+     * @param {number} zoom - Screen pixels per world pixel.
+     * @returns {boolean} True if the light may reach the viewport after placement.
+     */
+    mayReachView(light, zoom) {
+        const nudge = this.occlusion ? (this.tileSize + 0.5) * zoom : 0;
+        return light.color.some(value => value !== 0)
+            && this.overlapsView(light, nudge + 4 / this.resolution);
+    }
+
+    /**
+     * Selects visible lights in priority order and prepares their shadows.
+     * Cull again after moving wall lights onto floor, and never trace walls for
+     * lights that cannot contribute or exceed the shader's light limit.
      * @param {Object[]} lights - Lights as {x, y, radius, color} in screen pixels.
      * @param {number[]} scroll - Camera offset in screen pixels.
      * @param {number} zoom - Screen pixels per world pixel.
-     * @returns {Object[]} New light objects, in screen pixels, with a shadows flag.
+     * @returns {Object[]} Visible lights, up to MAX_LIGHTS, with shadow flags.
      */
     placeLights(lights, scroll, zoom) {
         const [cols, rows] = this.gridSize;
         const isBlocked = (col, row) => col < 0 || row < 0 || col >= cols || row >= rows
             || this.blocked[row * cols + col];
-        return lights.map(light => {
+        const placed = [];
+        for (const light of lights) {
+            if (placed.length === MAX_LIGHTS) break;
+            if (!this.mayReachView(light, zoom)) continue;
+            if (!this.occlusion) {
+                placed.push(light);
+                continue;
+            }
             const worldX = (light.x + scroll[0]) / zoom;
             const worldY = (light.y + scroll[1]) / zoom;
             const [x, y] = LightingRenderer.onFloor(worldX, worldY, this.tileSize, isBlocked);
-            const shadows = LightingRenderer.wallWithin(x, y, light.radius / zoom,
+            const adjusted = { ...light, x: x * zoom - scroll[0], y: y * zoom - scroll[1] };
+            if (!this.overlapsView(adjusted, 4 / this.resolution)) continue;
+            adjusted.shadows = LightingRenderer.wallWithin(x, y, Math.max(light.radius, 1) / zoom,
                 this.tileSize, isBlocked);
-            return { ...light, x: x * zoom - scroll[0], y: y * zoom - scroll[1], shadows };
-        });
+            placed.push(adjusted);
+        }
+        return placed;
     }
 
     /**
@@ -267,7 +307,9 @@ export class LightingRenderer {
             positions[i * 3] = light.x;
             positions[i * 3 + 1] = light.y;
             positions[i * 3 + 2] = Math.max(light.radius, 1);
-            colors.splice(i * 3, 3, ...light.color);
+            colors[i * 3] = light.color[0];
+            colors[i * 3 + 1] = light.color[1];
+            colors[i * 3 + 2] = light.color[2];
             shadows[i] = light.shadows === false ? 0 : 1;
         }
         return { count, positions, colors, shadows };

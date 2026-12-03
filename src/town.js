@@ -98,7 +98,7 @@ export class TownCollider {
                     w: roomNeeded,
                     h: roomNeeded
                 };
-                floor[row * tileCols + col] = this.hits(box).length === 0 ? 1 : 0;
+                floor[row * tileCols + col] = !this.overlaps(box) ? 1 : 0;
             }
         }
         this.world = {
@@ -135,6 +135,15 @@ export class TownCollider {
      * @returns {Object[]} Overlapping solid cells as {x, y, w, h}.
      */
     hits(box) {
+        return this.findHits(box, false);
+    }
+
+    /** True if any solid cell overlaps the box. */
+    overlaps(box) {
+        return this.findHits(box, true);
+    }
+
+    findHits(box, firstOnly) {
         const size = this.cellSize;
         const firstCol = Math.floor(box.x / size);
         const lastCol = Math.ceil((box.x + box.w) / size) - 1;
@@ -145,11 +154,12 @@ export class TownCollider {
         for (let row = firstRow; row <= lastRow; row++) {
             for (let col = firstCol; col <= lastCol; col++) {
                 if (this.isSolid(col, row)) {
+                    if (firstOnly) return true;
                     found.push({ x: col * size, y: row * size, w: size, h: size });
                 }
             }
         }
-        return found;
+        return firstOnly ? false : found;
     }
 
     /**
