@@ -41,6 +41,8 @@ import { pixelBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
 import { TownWaypoints, WAYPOINT_ICONS } from "./ui/townWaypoints.js";
+import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
+import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
 
 // Objects used throughout the game.
 let player;
@@ -121,6 +123,12 @@ let townRenderer;
 let townAssets;
 // Floating markers that point to the fountain, the market stall, and the dungeon stairs.
 let townWaypoints;
+// Townsfolk who wander the town, chat, and react to the player's spells.
+let villagers = [];
+let villagerSheets = {};
+// Ducks on the pond, birds that scatter, and the market cat.
+let critters;
+let critterSheets = {};
 // True while the player is in the town, false while they are in the dungeon.
 // The game starts in the dungeon; the town is reached after clearing a floor.
 let inTown = false;
@@ -157,6 +165,12 @@ function preload() {
         collision: loadImage("src/assets/town/town_collision.png"),
         data: loadJSON("src/assets/town/town.json")
     };
+    for (const [type, path] of Object.entries(VILLAGER_SHEET_PATHS)) {
+        villagerSheets[type] = loadImage(path);
+    }
+    for (const [kind, path] of Object.entries(CRITTER_SHEET_PATHS)) {
+        critterSheets[kind] = loadImage(path);
+    }
     introImages = loadIntroImages();
     for (const path of ["dungeon/torch.png", "dungeon/chest.png", "dungeon/pressure-plates.png",
         "dungeon/vault-gates.png", "dungeon/vault-key.png", "dungeon/vault-lock.png",
@@ -196,6 +210,10 @@ function setup() {
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
     townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
     townWaypoints = new TownWaypoints(town);
+    const villagerSprites = Object.fromEntries(Object.entries(villagerSheets)
+        .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
+    villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
+    critters = new Critters(town.critters, critterSheets);
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
@@ -345,6 +363,8 @@ function enterTown() {
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
     townWaypoints.reset();
+    for (const villager of villagers) villager.reset();
+    critters.reset();
 }
 
 /**
@@ -552,6 +572,11 @@ function interact() {
             openShop(shopId);
             return true;
         }
+        const villager = nearbyVillager(villagers, player);
+        if (villager) {
+            villager.talkTo(player);
+            return true;
+        }
         if (!town.atEntrance(player)) return false;
         enterDungeon();
         return true;
@@ -599,8 +624,10 @@ function openShop(shopId) {
 function updateInteractPrompt() {
     if (inTown) {
         const shopId = town.shopAt(player);
+        const villager = shopId ? null : nearbyVillager(villagers, player);
         interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall"
             : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
+            : villager ? "SPACE: Talk to " + villager.name
             : town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
         return;
     }
@@ -1126,7 +1153,15 @@ function draw() {
         enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
         for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
         enemyBombs = enemyBombs.filter(bomb => !bomb.done);
-        spellCaster.update(frameScale, worldWidth(), worldHeight(), activeEnemies, dropXp);
+        // In town, spells land on the villagers instead (they react but never get hurt).
+        spellCaster.update(frameScale, worldWidth(), worldHeight(), inTown ? villagers : activeEnemies, dropXp);
+        if (inTown) {
+            for (const villager of villagers) {
+                villager.noticeEffects(spellCaster.effects);
+                villager.update(frameScale, walls, player, worldWidth(), worldHeight());
+            }
+            critters.update(frameScale, player, walls);
+        }
         bossCaster.update(frameScale, worldWidth(), worldHeight(), [bossTarget]);
         const completedRoom=encounter?.activeRoom;
         if (encounter?.clearIfEmpty(enemies)) {
@@ -1177,8 +1212,10 @@ function draw() {
     // The world and player are drawn through the camera, in world pixels.
     push();
     camera.apply();
-    if (inTown) townRenderer.display(camera);
-    else worldRenderer.display(view);
+    if (inTown) {
+        townRenderer.display(camera);
+        critters.displayWater(visible);
+    } else worldRenderer.display(view);
     refreshGateLighting();
     for (const vault of vaults) vault.display();
     if (encounter) encounter.displayGates();
@@ -1192,7 +1229,16 @@ function draw() {
         const r = Math.max(bomb.radius, bomb.size / 2);
         if (visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.display(enemyItemSprites);
     }
+    // Villagers and critters further up the screen than the player are drawn behind them.
+    const playerFeet = player.getHitbox().y + player.hitbox.h / 2;
+    const townFolk = inTown ? [
+        ...villagers.filter(v => visible(v.x - 12, v.y - 12, v.size + 24, v.size + 24))
+            .map(v => ({ sortY: v.feet[1], display: () => v.display() })),
+        ...critters.groundDrawables(visible)
+    ].sort((a, b) => a.sortY - b.sortY) : [];
+    for (const folk of townFolk) if (folk.sortY <= playerFeet) folk.display();
     player.display();
+    for (const folk of townFolk) if (folk.sortY > playerFeet) folk.display();
     // Torches, drops, and sparkles are drawn before lighting, so they fade into the
     // dark like everything else instead of showing through walls in unlit rooms.
     for (const torch of torches) if (visible(torch.x - 3, torch.y - 10, 6, 10)) torch.display();
@@ -1200,7 +1246,10 @@ function draw() {
     for (const vault of vaults) vault.displayOverlay();
     for (const chest of chests) if (!chest.rich && visible(chest.x - chest.size / 2 - 8, chest.y - chest.size / 2 - 24, chest.size + 16, chest.size + 24)) chest.displayOverlay();
     // Tree tops cover the player, so they can walk under trees.
-    if (inTown) townRenderer.displayCanopy(camera, player);
+    if (inTown) {
+        townRenderer.displayCanopy(camera, player);
+        critters.displaySky(visible);
+    }
     pop();
 
     const lights = getLights();
@@ -1216,6 +1265,7 @@ function draw() {
     if(encounter) encounter.displayDebug(dungeonValue("showRooms",0),dungeonValue("showMarkers",0),dungeonValue("showCorridors",0));
     drawDebugGeometry();
     pop();
+    if (inTown) for (const villager of villagers) villager.displaySpeech(camera);
     if (debugEnabled("lightRadii")) {
         push(); noFill(); stroke(255, 220, 120, 140);
         for (const light of lights) circle(light.x, light.y, light.radius * 2);
@@ -1334,7 +1384,8 @@ function getLights() {
     const orbLights = lightOrb.getLights().map(light => tuneLight(light,
         gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")));
     return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
-        ...(boss ? boss.getLights() : [])].map(toScreen)
+        ...(boss ? boss.getLights() : []),
+        ...(inTown ? villagers.flatMap(villager => villager.getLights()) : [])].map(toScreen)
         .concat(torchLights);
 }
 
@@ -1466,9 +1517,11 @@ function keyPressed(event) {
                 return false;
             }
             const result = useItem(item.id, {
-                player, inventory, enemies: encounter ? encounter.targets(enemies) : enemies,
+                player, inventory, enemies: inTown ? villagers : encounter ? encounter.targets(enemies) : enemies,
                 walls, effects: spellCaster.effects, onDefeat: dropXp
             });
+            // Fire bombs in town catch villagers, not enemies.
+            if (inTown) result.message = result.message.replace("enemies", "villagers").replace("enemy", "villager");
             showMessage(result.message, 100);
         }
         return false;

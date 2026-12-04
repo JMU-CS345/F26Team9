@@ -83,7 +83,7 @@ export function useItem(id, context) {
                 const distance=Math.hypot(ex-cx,ey-cy);
                 if (walls?.world?.roomIds && distance>0 &&
                     walls.castRay(cx,cy,[(ex-cx)/distance,(ey-cy)/distance],distance)<distance) continue;
-                enemy.takeDamage(BOMB_DAMAGE);
+                enemy.takeDamage(BOMB_DAMAGE, { spell: "fire_bomb", x: cx, y: cy });
                 hits++;
                 if (!enemy.isAlive() && onDefeat) onDefeat(enemy);
             }
