@@ -32,6 +32,17 @@ describe("Goblin rush and timed bombs", function () {
         expect(bombs[0].damage).toBe(3);
         expect(Math.abs(bombs[0].x - (player.x + 12.5)) < 60).toBe(true);
     });
+    it("stops safely outside the player even when the player moves", function () {
+        const { world, walls } = arena();
+        const enemy = goblin(), bombs = [], moving = { ...player };
+        enemy.rushCooldown = 1;
+        for (let i = 0; i < 25; i++) {
+            if (i === 3) moving.y += 20;
+            enemy.updateGoblinRush(moving, world, 25, walls, [], bombs);
+            expect(Math.hypot(enemy.x - moving.x, enemy.y - moving.y)).toBeGreaterThanOrEqual(35);
+        }
+        expect(bombs.length).toBe(1);
+    });
     it("stops at walls and other enemies without passing through", function () {
         for (const blocked of [false, true]) {
             const { world, walls } = arena(blocked);

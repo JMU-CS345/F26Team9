@@ -7,8 +7,8 @@ function skeleton(x = 50, y = 50, damage = 1) {
 
 const nearbyPlayer = { x: 120, y: 50, size: 25 };
 
-describe("Skeleton sword attacks", function () {
-    it("waits for its initial cooldown before creating a sword", function () {
+describe("Skeleton bone attacks", function () {
+    it("waits for its initial cooldown before creating a bone", function () {
         const enemy = skeleton(50, 50, 2);
         const shots = [];
         for (let frame = 0; frame < 59; frame++) {
@@ -18,7 +18,7 @@ describe("Skeleton sword attacks", function () {
         enemy.updateSkeletonAttack(nearbyPlayer, shots);
         expect(shots.length).toBe(1);
         expect(shots[0] instanceof EnemyProjectile).toBe(true);
-        expect(shots[0].kind).toBe("sword");
+        expect(shots[0].kind).toBe("bone");
         expect(shots[0].damage).toBe(2);
         expect(shots[0].x).toBe(62.5);
         expect(shots[0].y).toBe(62.5);

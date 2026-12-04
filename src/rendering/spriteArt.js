@@ -8,7 +8,7 @@ export function loadArt(path) {
 }
 
 /** Draw a sheet frame at a top-left position, returning false if unavailable. */
-export function drawArt(path, col, row, cols, rows, x, y, w, h, alpha = 255, color = null) {
+export function drawArt(path, col, row, cols, rows, x, y, w, h, alpha = 255, color = null, brightness = 1) {
     const img = images[path];
     if (!img) return false;
     const fw = img.width / cols;
@@ -18,7 +18,7 @@ export function drawArt(path, col, row, cols, rows, x, y, w, h, alpha = 255, col
     if (color) tint(...color, alpha);
     else if (alpha !== 255) tint(255, alpha);
     else noTint();
-    image(img, x, y, w, h, col * fw, row * fh, fw, fh);
+    image(brightSprite(img, brightness), x, y, w, h, col * fw, row * fh, fw, fh);
     pop();
     return true;
 }

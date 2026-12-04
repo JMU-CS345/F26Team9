@@ -22,6 +22,44 @@ export const DIRECTION_VECTORS = {
     northeast: [DIAGONAL, -DIAGONAL]
 };
 
+// Acquire the closest visible enemy within the facing cone, once per cast.
+export function findAimTarget(x, y, direction, enemies, walls, tuning) {
+    if (!(tuning.aimStrength > 0) || !(tuning.aimRange > 0) || !(tuning.aimAngle > 0)) return null;
+    const cone = Math.cos(tuning.aimAngle * Math.PI / 180);
+    let nearest = Math.min(tuning.aimRange, tuning.range ?? Infinity) ** 2;
+    let target = null;
+    for (const enemy of enemies) {
+        if (!enemy.isAlive()) continue;
+        const dx = enemy.x + enemy.size / 2 - x, dy = enemy.y + enemy.size / 2 - y;
+        const distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared < 1 || distanceSquared > nearest) continue;
+        const distance = Math.sqrt(distanceSquared);
+        if (dx * direction[0] + dy * direction[1] < cone * distance) continue;
+        if (walls?.castRay && walls.castRay(x, y, [dx / distance, dy / distance], distance) < distance) continue;
+        nearest = distanceSquared;
+        target = enemy;
+    }
+    return target;
+}
+
+// Steering uses only the locked target, with a small bounded correction.
+export function steerToward(x, y, direction, target, strength, maxTurn = Infinity) {
+    if (!target || !(strength > 0)) return direction;
+    const dx = target.x + target.size / 2 - x, dy = target.y + target.size / 2 - y;
+    if (dx * dx + dy * dy < 1) return direction;
+    const angle = Math.atan2(direction[0] * dy - direction[1] * dx,
+        direction[0] * dx + direction[1] * dy);
+    const change = Math.max(-maxTurn, Math.min(maxTurn, angle * strength));
+    if (!change) return direction;
+    const heading = Math.atan2(direction[1], direction[0]) + change;
+    return [Math.cos(heading), Math.sin(heading)];
+}
+
+export function assistedDirection(x, y, direction, enemies, walls, tuning, maxTurn = Infinity) {
+    const target = findAimTarget(x, y, direction, enemies, walls, tuning);
+    return steerToward(x, y, direction, target, tuning.aimStrength, maxTurn);
+}
+
 /**
  * Small, slow wobble around 1, used to make lights waver like flames.
  * The waves repeat every ~40 and ~17 frames; anything near the frame rate
@@ -125,6 +163,8 @@ export class Projectile {
         this.sparkTimer = 0;
         this.trailPoints = [];
         this.trailDistance = 0;
+        this.aimTimer = 0;
+        this.aimTarget = null;
     }
 
     /** @returns {boolean} True once the bolt has hit something. */
@@ -158,7 +198,7 @@ export class Projectile {
      */
     update(frameScale, w, h, walls = null, enemies = []) {
         this.age += frameScale;
-        this.updateSparks(frameScale);
+        if (this.sparks.length) this.updateSparks(frameScale);
 
         if (this.exploding) {
             this.explodeAge += frameScale;
@@ -170,6 +210,27 @@ export class Projectile {
 
         const previousX = this.x;
         const previousY = this.y;
+        // Update only the locked target at most ten times per second. Never
+        // reacquire after a miss, death or room change. Walls still stop bolts.
+        if (this.aimTarget && this.style.aimStrength > 0 && frameScale > 0) {
+            this.aimTimer -= frameScale;
+            if (this.aimTimer <= 0) {
+                this.aimTimer = 6;
+                if (!this.aimTarget.isAlive() || !enemies.includes(this.aimTarget)) {
+                    this.aimTarget = null;
+                } else {
+                    const current = [this.dx, this.dy];
+                    const next = steerToward(this.x, this.y, current, this.aimTarget,
+                        this.style.aimStrength, this.style.aimStrength * 6 * Math.PI / 180);
+                    if (next !== current) {
+                        this.dx = next[0]; this.dy = next[1];
+                        // Rebase the curve at the current position, avoiding a jump.
+                        const [x, y] = this.pathPoint(this.traveled);
+                        this.startX += this.x - x; this.startY += this.y - y;
+                    }
+                }
+            }
+        }
         this.traveled += this.style.speed * frameScale;
         [this.x, this.y] = this.pathPoint(this.traveled);
 
@@ -179,7 +240,9 @@ export class Projectile {
         const slope = amplitude * (Math.PI * 2 / wavelength) * Math.cos(phase);
         this.angle = Math.atan2(this.dy + this.dx * slope, this.dx - this.dy * slope);
 
-        if (gameSettings.get("Lighting.particles")) this.emitSparks(frameScale);
+        if (gameSettings.get("Lighting.particles") && gameSettings.get("Lighting.projectileSparks")) {
+            this.emitSparks(frameScale);
+        }
 
         const outside = this.x < 0 || this.y < 0 || this.x > w || this.y > h;
         const hitWall = walls !== null && this.hitsWall(walls, previousX, previousY);
@@ -295,12 +358,14 @@ export class Projectile {
      */
     getLights() {
         const { lightRadius } = this.style;
+        const shadows = Boolean(gameSettings.get("Lighting.projectileShadows"));
         const lightColor = scaleColor(this.style.lightColor, this.style.effectBrightness ?? 1);
         if (!this.exploding) {
             const lights = [{
-                x: this.x, y: this.y, radius: lightRadius * flicker(this.age), color: lightColor
+                x: this.x, y: this.y, radius: lightRadius * flicker(this.age), color: lightColor, projectile: true, shadows
             }];
-            for (const trail of gameSettings.get("Lighting.trails") ? Projectile.TRAIL_LIGHTS : []) {
+            const trailLights = gameSettings.get("Lighting.trails") && gameSettings.get("Lighting.projectileTrailLights");
+            for (const trail of trailLights ? Projectile.TRAIL_LIGHTS : []) {
                 // Fade trail lights in over the first stretch so they never sit behind the caster.
                 const distance = this.traveled - trail.behind;
                 if (distance <= 0) continue;
@@ -309,7 +374,7 @@ export class Projectile {
                 lights.push({
                     x, y,
                     radius: lightRadius * (0.4 + 0.4 * trail.strength),
-                    color: scaleColor(lightColor, trail.strength * fadeIn)
+                    color: scaleColor(lightColor, trail.strength * fadeIn), projectile: true, shadows
                 });
             }
             return lights;
@@ -319,8 +384,10 @@ export class Projectile {
         return [{
             x: this.x,
             y: this.y,
-            radius: lightRadius * (1 + 1.2 * Math.sin(Math.PI * Math.min(t * 1.5, 1))),
-            color: scaleColor(lightColor, 1.6 * (1 - t))
+            radius: lightRadius * (1 + (gameSettings.get("Lighting.explosionRadius") - 1)
+                * Math.sin(Math.PI * Math.min(t * 1.5, 1))),
+            color: scaleColor(lightColor, gameSettings.get("Lighting.explosionBrightness") * (1 - t)),
+            projectile: true, shadows
         }];
     }
 
@@ -355,7 +422,9 @@ export class Projectile {
             push();
             translate(point.x, point.y);
             rotate(point.angle);
-            tint(255, 180 * strength * fade);
+            // Canvas alpha avoids p5 tint's intermediate sprite-sheet canvas.
+            noTint();
+            drawingContext.globalAlpha *= 180 / 255 * strength * fade;
             this.style.trail.drawFrame(stone ? slot % 2 : Math.floor(slot / 2),
                 (stone ? 12 : 22) * strength, 8 * strength, this.style.spriteBrightness ?? 1);
             pop();
@@ -397,7 +466,8 @@ export class Projectile {
 
     /** Draws sparks with additive blending so overlapping sparks glow brighter. */
     displaySparks(view) {
-        if (!gameSettings.get("Lighting.particles")) return;
+        if (!this.sparks.length || !gameSettings.get("Lighting.particles")
+            || !gameSettings.get("Lighting.projectileSparks")) return;
         const [r, g, b] = scaleColor(this.style.sparkColor || [255, 190, 90], this.style.effectBrightness ?? 1);
         push();
         noStroke();

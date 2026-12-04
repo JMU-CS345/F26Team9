@@ -114,7 +114,7 @@ describe("Entity movement and facing", function () {
 });
 
 describe("Player keyboard input and Entity inheritance", function () {
-    const codes = { a: 65, d: 68, w: 87, s: 83 };
+    const codes = { a: 65, d: 68, w: 87, s: 83, space: 32 };
     let pressedKeys;
     let previousKeyIsDown;
 
@@ -219,6 +219,106 @@ describe("Player keyboard input and Entity inheritance", function () {
         // First update accelerates by 0.75 pixels/frame in total.
         expect(Math.hypot(player.x - 50, player.y - 50))
             .toBeCloseTo(0.75, 10);
+    });
+
+    it("coasts to a stop with normal friction while Space is held", function () {
+        for (const friction of [0.05, 0.25, 0.75]) {
+            const player = new Player(50, 50);
+            const released = new Player(50, 50);
+            player.friction = released.friction = friction;
+            holdKeys("d");
+            player.handleInput(200, 200);
+            released.handleInput(200, 200);
+            const x = player.x;
+            holdKeys("space", "d");
+            player.handleInput(200, 200);
+            expect(player.x).toBeGreaterThan(x);
+            expect(player.vx).toBeCloseTo(0.75 * (1 - friction), 10);
+            holdKeys();
+            released.handleInput(200, 200);
+            expect(player.x).toBe(released.x);
+            expect(player.vx).toBe(released.vx);
+            holdKeys("space", "d");
+            for (let i = 0; i < 100; i++) player.handleInput(200, 200);
+            expect(player.y).toBe(50);
+            expect(player.vx).toBe(0);
+            expect(player.vy).toBe(0);
+            expect(player.isMoving).toBe(false);
+            expect(player.walkFrame).toBe(0);
+        }
+    });
+
+    it("can aim independently while coasting and retain that facing", function () {
+        const player = new Player(50, 50);
+        holdKeys("d");
+        player.handleInput(200, 200);
+        holdKeys("space", "w");
+        player.handleInput(200, 200);
+        expect(player.vx).toBeGreaterThan(0);
+        expect(player.vy).toBe(0);
+        expect(player.direction).toBe("north");
+        holdKeys("space");
+        player.handleInput(200, 200);
+        expect(player.direction).toBe("north");
+    });
+
+    it("still checks wall collisions while coasting with Space held", function () {
+        const player = new Player(50, 50);
+        const edge = player.getHitbox().x + player.getHitbox().w + 0.5;
+        const wall = { x: edge, y: 0, w: 16, h: 200 };
+        const walls = { hits: box => box.x + box.w > edge ? [wall] : [] };
+        player.vx = 2;
+        holdKeys("space", "w");
+        player.handleInput(200, 200, walls);
+        expect(player.x).toBeCloseTo(50.5, 10);
+        expect(player.vx).toBe(0);
+        expect(player.direction).toBe("north");
+    });
+
+    it("allows stationary aiming in all eight directions", function () {
+        const player = new Player(50, 50);
+        for (const testCase of inputs) {
+            holdKeys("space", ...testCase.keys);
+            player.handleInput(200, 200);
+            expect(player.direction).toBe(testCase.name);
+            expect(player.x).toBe(50);
+            expect(player.y).toBe(50);
+        }
+    });
+
+    it("preserves facing with no direction or opposing keys while standing still", function () {
+        const player = new Player(50, 50);
+        holdKeys("space", "w");
+        player.handleInput(200, 200);
+        holdKeys("space");
+        player.handleInput(200, 200);
+        expect(player.direction).toBe("north");
+        holdKeys("space", "a", "d", "w", "s");
+        player.handleInput(200, 200);
+        expect(player.direction).toBe("north");
+        expect(player.x).toBe(50);
+        expect(player.y).toBe(50);
+    });
+
+    it("resumes normal movement when Space is released", function () {
+        const player = new Player(50, 50);
+        holdKeys("space", "d");
+        player.handleInput(200, 200);
+        holdKeys("d");
+        player.handleInput(200, 200);
+        expect(player.x).toBeCloseTo(50.75, 8);
+        expect(player.isMoving).toBe(true);
+    });
+
+    it("can cast in the new facing direction without moving", function () {
+        const player = new Player(50, 50);
+        holdKeys("space", "w");
+        player.handleInput(200, 200);
+        const spells = new SpellCaster({ fireball: {} });
+        expect(spells.cast("fire_bolt", player)).toBe(true);
+        expect(spells.effects[0].dy).toBeLessThan(0);
+        expect(player.x).toBe(50);
+        expect(player.y).toBe(50);
     });
 
     it("allows future enemies to reuse Entity movement", function () {

@@ -33,7 +33,11 @@ export class GameplayControls {
         textAlign(CENTER, CENTER);
         fill(255);
         textSize(26);
-        text("Gameplay Controls", cx, top + 37);
+        text("Gameplay Controls", cx, top + 28);
+        textSize(14);
+        fill(UI.edge);
+        text("This is a keyboard-only game - no mouse required.", cx, top + 53);
+        fill(255);
 
         // Movement diagram: one of the same animation frames used in the dungeon.
         const mx = cx - 163;
@@ -44,6 +48,12 @@ export class GameplayControls {
         keycap("D", mx + 54, top + 157);
         keycap("S", mx, top + 206);
         image(player.sprites.south[0], mx - 26, top + 131, 52, 52);
+        fill(255);
+        textSize(14);
+        text("Hold SPACE to stand still", mx, top + 230);
+        fill(UI.muted);
+        textSize(12);
+        text("WASD to aim in place", mx, top + 244);
         stroke(UI.edge);
         strokeWeight(1);
         line(cx - 54, top + 65, cx - 54, top + 240);
@@ -88,9 +98,11 @@ export class GameplayControls {
         text("Settings", cx - 85, top + 301);
         text("Inventory", cx + 85, top + 301);
         keycap("SPACE", cx - 159, top + 333, 65);
-        fill(UI.muted);
         textSize(13);
-        text("Interact within the dungeon / select in menus", cx + 35, top + 333);
+        fill(255);
+        text("Hold: stand still (normal ground friction)", cx + 35, top + 325);
+        fill(UI.muted);
+        text("Press: interact / select in menus", cx + 35, top + 342);
         fill(255); textSize(15);
         text("Menus:", cx - 153, top + 360);
         fill(UI.muted); textSize(13);

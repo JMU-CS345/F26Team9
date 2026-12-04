@@ -32,9 +32,9 @@ describe("Goblin bomb explosions", function () {
         expect(bomb.exploding).toBe(true);
         expect(player.stats.health).toBe(93);
     });
-    it("damages once, then finishes its explosion animation", function () {
+    it("can disable lingering fire and finish the original explosion animation", function () {
         const scene = arena(), player = new Player(120, 72);
-        const bomb = new EnemyBomb(100, 88, 5);
+        const bomb = new EnemyBomb(100, 88, 5, { fireDuration: 0 });
         detonate(bomb, player, scene);
         bomb.update(12, player, scene.walls, scene.world, 25); // Capped to 3 frames.
         expect(player.stats.health).toBe(95);
@@ -42,6 +42,18 @@ describe("Goblin bomb explosions", function () {
         expect(bomb.done).toBe(true);
         bomb.update(1, player, scene.walls, scene.world, 25);
         expect(player.stats.health).toBe(95);
+    });
+    it("ticks fire damage at the chosen interval for two seconds", function () {
+        const scene = arena(), player = new Player(120, 72);
+        const bomb = new EnemyBomb(100, 88, 4, { fireDamage: 2 });
+        detonate(bomb, player, scene);
+        for (let i = 0; i < 29; i++) bomb.update(1, player, scene.walls, scene.world, 25);
+        expect(player.stats.health).toBe(96);
+        bomb.update(1, player, scene.walls, scene.world, 25);
+        expect(player.stats.health).toBe(94);
+        for (let i = 0; i < 90; i++) bomb.update(1, player, scene.walls, scene.world, 25);
+        expect(bomb.done).toBeTrue();
+        expect(player.stats.health).toBe(88);
     });
     it("does not damage a player outside the blast radius", function () {
         const scene = arena(), player = new Player(225, 72);
@@ -61,6 +73,14 @@ describe("Goblin bomb explosions", function () {
         expect(openPlayer.stats.health).toBe(91);
     });
 
+    it("clips the fire boundary at a wall and prevents fire ticks through it", function () {
+        const scene = arena(true), player = new Player(151, 72);
+        const bomb = new EnemyBomb(113, 88, 9, { fireRadius: 60, fireDamage: 2 });
+        detonate(bomb, player, scene);
+        expect(bomb.fireBoundary[0]).toBeLessThan(60);
+        for (let i = 0; i < 120; i++) bomb.update(1, player, scene.walls, scene.world, 25);
+        expect(player.stats.health).toBe(100);
+    });
     it("freezes fuse and explosion animations while paused", function () {
         const scene = arena(), player = new Player(120, 72);
         const bomb = new EnemyBomb(100, 88, 1);
