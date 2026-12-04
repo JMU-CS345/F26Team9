@@ -1,0 +1,94 @@
+// Shared colors and simple pixel-style shapes for the game's menus.
+export const UI = {
+    panel: "#262230", edge: "#bea06e", button: "#534762",
+    selected: "#65536e", muted: "#c8bedc", inner: "#211e2b",
+    rowEdge: "#746579", track: "#2d282f", slider: "#545057", handle: "#b0acb3"
+};
+
+/** Returns the vertices of a rectangle with stepped corners. */
+export function steppedCorners(x, y, w, h, cut = 6) {
+    return [[x + cut, y], [x + w - cut, y], [x + w - cut, y + cut],
+        [x + w, y + cut], [x + w, y + h - cut], [x + w - cut, y + h - cut],
+        [x + w - cut, y + h], [x + cut, y + h], [x + cut, y + h - cut],
+        [x, y + h - cut], [x, y + cut], [x + cut, y + cut]];
+}
+
+/** Draws a filled stepped box with a continuous gold outline. */
+export function pixelBox(x, y, w, h, active = false, cut = 6, background = UI.button) {
+    push();
+    fill(active ? UI.selected : background);
+    stroke(UI.edge);
+    strokeWeight(active ? 3 : 1);
+    beginShape();
+    for (const [px, py] of steppedCorners(x, y, w, h, cut)) vertex(px, py);
+    endShape(CLOSE);
+    pop();
+}
+
+/** Draws the larger framed panel with an inset border and corner rivets. */
+export function pixelPanel(x, y, w, h, rivets = true) {
+    pixelBox(x, y, w, h, false, 8, UI.panel);
+    push();
+    noFill();
+    stroke(UI.edge);
+    strokeWeight(2);
+    beginShape();
+    for (const [px, py] of steppedCorners(x, y, w, h, 8)) vertex(px, py);
+    endShape(CLOSE);
+    stroke(190, 160, 110, 140);
+    strokeWeight(1);
+    rect(x + 10, y + 10, w - 20, h - 20);
+    noStroke();
+    fill(UI.edge);
+    if (rivets) for (const px of [x + 17, x + w - 21]) {
+        for (const py of [y + 17, y + h - 21]) rect(px, py, 4, 4);
+    }
+    pop();
+}
+
+/** Draws a dark slider with a square handle. */
+export function pixelSlider(x, y, w, fraction) {
+    push();
+    noStroke();
+    fill(UI.track);
+    rect(x, y - 7, w, 14);
+    fill(UI.slider);
+    rect(x, y - 7, w * fraction, 14);
+    fill(UI.handle);
+    rect(x + w * fraction - 6, y - 11, 12, 22);
+    pop();
+}
+
+/** Scales a menu around the canvas center if the window is too small. */
+export function fitMenu(w, h) {
+    const fit = Math.min(1, width / (w + 24), height / (h + 24));
+    translate(width / 2, height / 2);
+    scale(fit);
+    translate(-width / 2, -height / 2);
+}
+
+/** Marks the focused button, without changing the slider highlights. */
+export function selectionArrow(x, y) {
+    push();
+    fill(UI.edge);
+    noStroke();
+    triangle(x - 6, y - 8, x + 6, y - 8, x, y);
+    pop();
+}
+
+/** Draws a keyboard keycap centered at the given position. */
+export function keycap(label, x, y, w = 30) {
+    push();
+    fill(UI.button);
+    stroke(UI.edge);
+    strokeWeight(1);
+    rect(x - w / 2, y - 15, w, 30);
+    noStroke();
+    fill(UI.panel);
+    rect(x - w / 2 + 1, y + 11, w - 2, 3);
+    fill(255);
+    textAlign(CENTER, CENTER);
+    textSize(14);
+    text(label, x, y - 1);
+    pop();
+}

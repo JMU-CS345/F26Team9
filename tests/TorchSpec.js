@@ -1,5 +1,5 @@
-import { Torch } from "../src/torch.js";
-import { createRandom, generateWorld } from "../src/worldGenerator.js";
+import { Torch } from "../src/world/torch.js";
+import { createRandom, generateWorld } from "../src/world/worldGenerator.js";
 
 /** Jasmine unit tests for torch placement and torch flicker. */
 describe("Torch placement", function () {

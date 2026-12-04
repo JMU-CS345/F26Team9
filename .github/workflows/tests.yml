@@ -15,9 +15,14 @@ jobs:
 
       - name: Run Jasmine specs in headless Chrome
         run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/magequest-tests.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --retry 5 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:8765/tests/SpecRunner.html > /dev/null
           google-chrome --headless=new --no-sandbox --disable-gpu \
             --virtual-time-budget=15000 \
-            --dump-dom "file://$PWD/SpecRunner.html" > results.html
+            --dump-dom "http://127.0.0.1:8765/tests/SpecRunner.html" > results.html
 
           # Summary line
           summary=$(grep -o 'jasmine-overall-result[^>]*>[^<]*' results.html | sed 's/.*>//')
@@ -30,6 +35,7 @@ jobs:
 
           # Pass only if Jasmine marked the whole run as passed
           grep -q 'jasmine-overall-result[^"]*jasmine-passed' results.html
+          grep -Eq '[1-9][0-9]* specs?, 0 failures?' results.html
 
   build:
     runs-on: ubuntu-latest

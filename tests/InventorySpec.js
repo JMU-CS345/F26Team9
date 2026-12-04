@@ -1,9 +1,9 @@
-import { Player } from "../src/player.js";
-import { ITEM_CATALOG, Inventory } from "../src/inventory.js";
-import { InventoryMenu } from "../src/inventoryMenu.js";
-import { DeveloperMenu } from "../src/developerMenu.js";
+import { Player, PlayerStats } from "../src/entities/player.js";
+import { ITEM_CATALOG, Inventory } from "../src/ui/inventory.js";
+import { InventoryMenu } from "../src/ui/inventoryMenu.js";
+import { DeveloperMenu } from "../src/ui/developerMenu.js";
 
-/** Jasmine unit tests for E-key inventory and developer item counts. */
+/** Jasmine unit tests for TAB-key inventory and developer item counts. */
 describe("Inventory item counts and hotkeys", function () {
     function storage() {
         const saved = {};
@@ -13,40 +13,69 @@ describe("Inventory item counts and hotkeys", function () {
         };
     }
 
-    it("provides a small set of test items on first play", function () {
+    // A few items to test hotkeys with; real games start from startNewGame().
+    function stocked(disk = storage()) {
+        const inv = new Inventory(disk);
+        inv.setQuantity("mana_potion", 2);
+        inv.setQuantity("fire_bolt", 1);
+        inv.setQuantity("ice_shard", 1);
+        return inv;
+    }
+
+    it("starts empty until a class is chosen", function () {
         const inv = new Inventory(storage());
-        expect(inv.getQuantity("healing_potion")).toBe(2);
-        expect(inv.getQuantity("fire_bolt")).toBe(1);
-        expect(inv.getQuantity("speed_potion")).toBe(0);
-        expect(inv.ownedItems().length).toBe(4);
+        expect(inv.ownedItems().length).toBe(0);
+        expect(inv.gold).toBe(0);
+    });
+
+    it("starts a new game with the class spell on H and one healing potion on J", function () {
+        const inv = stocked();
+        inv.addGold(50);
+        expect(inv.startNewGame("stone_shot")).toBe(true);
+        expect(inv.ownedItems().map(item => item.id).sort()).toEqual(["healing_potion", "stone_shot"]);
+        expect(inv.getQuantity("healing_potion")).toBe(1);
+        expect(inv.getAssigned("h").id).toBe("stone_shot");
+        expect(inv.getAssigned("j").id).toBe("healing_potion");
+        expect(inv.getAssigned("k")).toBe(null);
+        expect(inv.gold).toBe(0);
+    });
+
+    it("gives every class a starting spell that exists", function () {
+        for (const wizardClass of Object.keys(PlayerStats.CLASSES)) {
+            const inv = new Inventory(storage());
+            const spell = PlayerStats.CLASSES[wizardClass].spell;
+            expect(inv.startNewGame(spell)).toBe(true);
+            expect(inv.getAssigned("h").type).toBe("spell");
+        }
+        expect(new Inventory(storage()).startNewGame("not_a_spell")).toBe(false);
     });
 
     it("assigns an owned potion to H", function () {
-        const inv = new Inventory(storage());
-        expect(inv.assign("healing_potion", "h")).toBe(true);
-        expect(inv.getAssigned("h").id).toBe("healing_potion");
+        const inv = stocked();
+        expect(inv.assign("mana_potion", "h")).toBe(true);
+        expect(inv.getAssigned("h").id).toBe("mana_potion");
     });
 
     it("assigns a spell to a different hotkey", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.assign("fire_bolt", "l");
         expect(inv.getAssigned("l").name).toBe("Fire Bolt");
     });
 
     it("rejects hotkeys outside H/J/K/L", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         expect(inv.assign("fire_bolt", "x")).toBe(false);
         expect(inv.getAssigned("x")).toBe(null);
     });
 
     it("rejects items not owned or not in catalog", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         expect(inv.assign("shield_potion", "h")).toBe(false);
         expect(inv.assign("imaginary_spell", "h")).toBe(false);
     });
 
     it("moves an item when assigned to another key", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.assign("fire_bolt", "h");
         inv.assign("fire_bolt", "l");
         expect(inv.getAssigned("h")).toBe(null);
@@ -54,7 +83,7 @@ describe("Inventory item counts and hotkeys", function () {
     });
 
     it("replaces an existing binding but leaves both items owned", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.assign("fire_bolt", "h");
         inv.assign("ice_shard", "h");
         expect(inv.getAssigned("h").id).toBe("ice_shard");
@@ -62,7 +91,7 @@ describe("Inventory item counts and hotkeys", function () {
     });
 
     it("unassigns a hotkey without removing the owned item", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.assign("fire_bolt", "h");
         inv.unassign("h");
         expect(inv.getAssigned("h")).toBe(null);
@@ -70,15 +99,15 @@ describe("Inventory item counts and hotkeys", function () {
     });
 
     it("removes hotkey binding when the last owned copy is removed", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.assign("fire_bolt", "l");
         inv.setQuantity("fire_bolt", 0);
         expect(inv.getAssigned("l")).toBe(null);
-        expect(inv.ownedItems().length).toBe(3);
+        expect(inv.ownedItems().length).toBe(2);
     });
 
     it("clamps developer item quantities to 0–9", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         inv.setQuantity("lightning", 200);
         expect(inv.getQuantity("lightning")).toBe(9);
         inv.setQuantity("lightning", -3);
@@ -86,7 +115,7 @@ describe("Inventory item counts and hotkeys", function () {
     });
 
     it("rejects invalid quantity and item values", function () {
-        const inv = new Inventory(storage());
+        const inv = stocked();
         expect(inv.setQuantity("unknown", 3)).toBe(false);
         expect(inv.setQuantity("mana_potion", NaN)).toBe(false);
         expect(inv.getQuantity("mana_potion")).toBe(2);
@@ -112,7 +141,7 @@ describe("Inventory item counts and hotkeys", function () {
 
     it("ignores malformed and duplicate bindings loaded from storage", function () {
         const disk = storage();
-        disk.setItem("mageQuestInventory", JSON.stringify({
+        disk.setItem("mageQuestInventory_v3", JSON.stringify({
             quantities: {fire_bolt: 1, mana_potion: 5},
             bindings: {h: "fire_bolt", j: "fire_bolt", k: "nonexistent", l: "mana_potion"}
         }));
@@ -124,12 +153,15 @@ describe("Inventory item counts and hotkeys", function () {
     });
 });
 
-describe("E menu WASD and Space assignment flow", function () {
+describe("TAB menu WASD and Space assignment flow", function () {
     function fixture() {
         const data = {};
         const storage = { getItem: key => data[key] || null,
                           setItem: (key, value) => { data[key] = value; } };
         const inventory = new Inventory(storage);
+        inventory.setQuantity("healing_potion", 2);
+        inventory.setQuantity("mana_potion", 2);
+        inventory.setQuantity("fire_bolt", 1);
         const menu = new InventoryMenu(inventory, { getTextSize: () => 18 });
         menu.toggle();
         return { inventory, menu, storage };
@@ -204,7 +236,7 @@ describe("E menu WASD and Space assignment flow", function () {
         expect(menu.selectedItemId).toBe(null);
     });
 
-    it("discards the pending choice when E closes", function () {
+    it("discards the pending choice when TAB closes", function () {
         const { menu } = fixture();
         menu.handleSpace();
         menu.toggle();
@@ -212,7 +244,7 @@ describe("E menu WASD and Space assignment flow", function () {
         expect(menu.selectedItemId).toBe(null);
     });
 
-    it("ignores navigation when the E menu is closed", function () {
+    it("ignores navigation when the TAB menu is closed", function () {
         const { menu } = fixture();
         menu.toggle();
         menu.handleInput("d");
@@ -227,44 +259,47 @@ describe("Developer menu inventory testing controls", function () {
         const data = {};
         const storage = { getItem: k => data[k] || null, setItem: (k,v) => { data[k] = v; } };
         const inventory = new Inventory(storage);
+        inventory.setQuantity("healing_potion", 2);
         const player = new Player(100,100);
         const menu = new DeveloperMenu(player, { getTextSize: () => 18 }, storage, inventory);
         menu.toggle();
-        for (let i = 0; i < 4; i++) menu.handleInput("s");
+        menu.handleInput("arrowdown");
+        menu.handleInput("arrowdown");
+        menu.handleInput("enter");
         return { menu, inventory, storage, player };
     }
 
-    it("shows inventory counts after the four movement controls", function () {
+    it("shows inventory counts after the developer settings", function () {
         const { menu } = setupDev();
-        expect(menu.selectedSetting).toBe(4);
+        expect(menu.selectedSetting).toBe(menu.settings.length);
     });
 
-    it("increases and decreases potion counts with D/A", function () {
+    it("increases and decreases potion counts with right/left arrows", function () {
         const { menu, inventory } = setupDev();
-        menu.handleInput("d");
+        menu.handleInput("arrowright");
         expect(inventory.getQuantity("healing_potion")).toBe(3);
-        menu.handleInput("a");
+        menu.handleInput("arrowleft");
         expect(inventory.getQuantity("healing_potion")).toBe(2);
     });
 
     it("adds a previously unowned spell", function () {
         const { menu, inventory } = setupDev();
-        for (let i = 0; i < 6; i++) menu.handleInput("s");
-        menu.handleInput("d");
+        for (let i = 0; i < 6; i++) menu.handleInput("arrowdown");
+        menu.handleInput("arrowright");
         expect(inventory.getQuantity("lightning")).toBe(1);
     });
 
     it("removing a spell in dev menu clears its existing hotkey", function () {
         const { menu, inventory } = setupDev();
         inventory.assign("healing_potion", "h");
-        menu.handleInput("a");
-        menu.handleInput("a");
+        menu.handleInput("arrowleft");
+        menu.handleInput("arrowleft");
         expect(inventory.getAssigned("h")).toBe(null);
     });
 
     it("keeps developer movement settings unchanged when modifying inventory", function () {
         const { menu, player } = setupDev();
-        menu.handleInput("d");
+        menu.handleInput("arrowright");
         expect(player.speed).toBe(2);
         expect(player.acceleration).toBe(0.75);
     });

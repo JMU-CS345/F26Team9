@@ -1,4 +1,4 @@
-import { Camera } from "../src/camera.js";
+import { Camera } from "../src/rendering/camera.js";
 
 /** Jasmine unit tests for the camera that follows the player. */
 describe("Camera", function () {
@@ -71,9 +71,37 @@ describe("Camera", function () {
         expect(y * camera.zoom).toBe(Math.round(y * camera.zoom));
     });
 
+    it("keeps bounds and screen coordinates correct when zoom changes", function () {
+        const camera = makeCamera();
+        camera.snapTo(1000, 500);
+        camera.setZoom(4);
+        expect(camera.zoom).toBe(4);
+        expect(camera.toScreen(1010, 500)).toEqual([440, 300]);
+        camera.snapTo(0, 0);
+        expect(camera.x).toBe(100);
+        expect(camera.y).toBe(75);
+        camera.setZoom(1);
+        expect(camera.x).toBe(400);
+        expect(camera.y).toBe(300);
+        camera.setZoom(-1);
+        expect(camera.zoom).toBe(1);
+    });
+
     it("reports how far the world has scrolled on screen", function () {
         const camera = makeCamera();
         camera.snapTo(1000, 500);
         expect(camera.scroll).toEqual([1600, 700]);
+    });
+});
+
+describe("Camera visibility", function () {
+    it("uses snapped view bounds and keeps partially visible objects", function () {
+        const camera = new Camera(3);
+        camera.setView(301, 201);
+        camera.snapTo(100.2, 100.2);
+        const view = camera.viewBounds;
+        expect(camera.toScreen(view.left, view.top)[0]).toBeCloseTo(0);
+        expect(Camera.visible(view, view.left - 10, view.top, 10, 10)).toBe(true);
+        expect(Camera.visible(view, view.left - 30, view.top, 10, 10)).toBe(false);
     });
 });

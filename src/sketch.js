@@ -1,27 +1,65 @@
-import { Player, StatBars } from "./player.js";
-import { ENEMY_SPRITE_PATH, createEnemySprites, spawnEnemies } from "./enemy.js";
-import { Menu } from "./menu.js";
-import { Inventory } from "./inventory.js";
-import { InventoryMenu } from "./inventoryMenu.js";
-import { DeveloperMenu } from "./developerMenu.js";
-import { LightingRenderer } from "./lightingRenderer.js";
-import { SpellCaster } from "./spellCaster.js";
-import { SpriteSheet } from "./spellEffects.js";
-import { LightOrb } from "./lightOrb.js";
-import { createRandom, generateWorld } from "./worldGenerator.js";
-import { WorldRenderer } from "./worldRenderer.js";
-import { Camera } from "./camera.js";
-import { Torch } from "./torch.js";
-import { WallCollider } from "./wallCollider.js";
+import { loadArt, drawArt } from "./rendering/spriteArt.js";
+import { Player, PlayerStats, StatBars } from "./entities/player.js";
+import { Enemy, ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
+import { Menu } from "./ui/menu.js";
+import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
+import { InventoryMenu } from "./ui/inventoryMenu.js";
+import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
+import { ItemToasts } from "./ui/itemToast.js";
+import { PerformanceMonitor } from "./ui/developerStats.js";
+import { Projectile } from "./combat/spellEffects.js";
+import { debugEnabled, safePlacement, removeOrdinaryEnemies } from "./config/debugSettings.js";
+import { ambientColor, tuneLight } from "./config/lightingSettings.js";
+import { gameSettings } from "./config/gameSettings.js";
+import { DeveloperMenu } from "./ui/developerMenu.js";
+import { LightingRenderer } from "./lighting/lightingRenderer.js";
+import { SpellCaster } from "./combat/spellCaster.js";
+import { loadSpellImages } from "./combat/spellArt.js";
+import { createPlayerSprites } from "./entities/playerSprites.js";
+export { createPlayerSprites } from "./entities/playerSprites.js";
+import { LightOrb } from "./lighting/lightOrb.js";
+import { XpDrop } from "./world/xpDrop.js";
+import { createRandom, generateTemplateWorld } from "./world/worldGenerator.js";
+import { roomCountForLevel } from "./world/templateGenerator.js";
+import { DungeonEntrance } from "./world/dungeonEntrance.js";
+import { HallwayDoors } from "./world/hallwayDoors.js";
+import { RoomEncounter, recoverEnemy, allocateRoomXp, roomAtPlayer, combatRoom } from "./world/roomEncounter.js";
+import { WorldRenderer } from "./world/worldRenderer.js";
+import { Camera } from "./rendering/camera.js";
+import { Torch } from "./world/torch.js";
+import { WallCollider } from "./world/wallCollider.js";
+import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./world/chest.js";
+import { createVaults } from "./world/vault.js";
+import { applyGear, useItem } from "./combat/itemEffects.js";
+import { Intro, loadIntroImages } from "./ui/intro.js";
+import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./entities/miniboss.js";
+import { Town } from "./world/town.js";
+import { TownRenderer } from "./world/townRenderer.js";
+import { FloorChoice } from "./ui/floorChoice.js";
+import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
+import { ClassChoice } from "./ui/classChoice.js";
+import { DungeonMap } from "./ui/dungeonMap.js";
+import { GameplayControls } from "./ui/gameplayControls.js";
+import { pixelBox } from "./ui/pixelUI.js";
+import { Shop, merchantOffers } from "./ui/shop.js";
+import { Upgrades } from "./progression/upgrades.js";
+import { TownWaypoints, WAYPOINT_ICONS } from "./ui/townWaypoints.js";
+import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
+import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
 
 // Objects used throughout the game.
 let player;
 let menu;
 let developerMenu;
+const performanceMonitor = new PerformanceMonitor();
 let inventory;
 let inventoryMenu;
 let playerSpriteSheet;
 let enemySpriteSheet;
+let enemyItemSprites = {};
+let enemyProjectiles = [];
+let enemyBombs = [];
+let xpDrops = [];
 let enemySprites;
 let enemies = [];
 let lighting;
@@ -30,26 +68,82 @@ let spellCaster;
 let lightOrb;
 let tileSheets;
 let world;
+let encounter = null;
+let dungeonEntrance = null;
+let hallwayDoors = null;
+let dungeonMap = null;
+let gateLightState = "";
+let generationMs = 0;
 let worldRenderer;
 let camera;
 let torches = [];
+let chests = [];
+let vaults = [];
+let interactPrompt = null;
 let walls;
 let statBars;
 let hotkeyMessage = "";
 let hotkeyMessageFrames = 0;
+let heldSliderDirection = 0;
+let heldSliderFrames = 0;
 let selectedClass = null;
-let HP, ATK, DEF, MP;
+const classChoice = new ClassChoice();
+const gameplayControls = new GameplayControls();
+// Opening sequence shown before the class popup.
+let intro;
+let introImages;
+
+// Dungeon level the player is on, shown in the HUD. Starts at 1.
+let dungeonLevel = 1;
+// Minibosses defeated so far. Each one makes the next boss a tier tougher.
+let bossesDefeated = 0;
+// This level's miniboss and the room it guards.
+let boss = null;
+let bossRoom = null;
+// Spells the miniboss casts. Kept apart from the player's caster, because
+// these effects hit the player instead of enemies.
+let bossCaster;
+let bossTarget;
+// Counts down, in 60 FPS frames, once the miniboss falls: the gates open, the
+// screen fades out, and the player walks through to the next level. 0 when idle.
+let gateTimer = 0;
+// Counts down while the next level fades in.
+let arriveTimer = 0;
+let gateMessage = "";
+// Big line on the banner while the screen fades out between areas.
+let gateTitle = "";
+// Where the fade-out leads: "continue" (next dungeon level) or "town".
+let gateDestination = FloorChoice.CONTINUE;
+// The "continue or return to town?" panel, shown once a floor's miniboss falls. Null when closed.
+let floorChoice = null;
+// The "Game Over" screen, shown when the player's health runs out. Null while alive.
+let gameOver = null;
+// The town shop panel (merchant or wishing fountain) while open. Null when closed.
+let shop = null;
+// Permanent upgrades, bought with XP and kept through death and between runs.
+let upgrades;
+
+// The town hub: its layout, its art, and the files they load from.
+let town;
+let townRenderer;
+let townAssets;
+// Floating markers that point to the fountain, the market stall, and the dungeon stairs.
+let townWaypoints;
+// Townsfolk who wander the town, chat, and react to the player's spells.
+let villagers = [];
+let villagerSheets = {};
+// Ducks on the pond, birds that scatter, and the market cat.
+let critters;
+let critterSheets = {};
+// True while the player is in the town, false while they are in the dungeon.
+// The game starts in the dungeon; the town is reached after clearing a floor.
+let inTown = false;
+const itemToasts = new ItemToasts();
 
 
-// The PNG is 512 x 128: eight 64 x 64 columns, two animation rows.
-const SPRITE_SIZE = 64;
 
 // Size of one world tile in world pixels; the tile art is 25 x 25.
 const TILE_SIZE = 25;
-
-// World size in tiles. Larger than the screen; the camera follows the player.
-const WORLD_COLS = 64;
-const WORLD_ROWS = 40;
 
 // Screen pixels per world pixel. A whole number keeps the pixel art crisp.
 const CAMERA_ZOOM = 3;
@@ -57,42 +151,40 @@ const CAMERA_ZOOM = 3;
 // Shown behind the world where there are no tiles.
 const VOID_COLOR = [16, 14, 18];
 
-const PLAYER_DIRECTIONS = [
-    "south", "southeast", "east", "northeast",
-    "north", "northwest", "west", "southwest"
-];
-
-
+// Color where no light reaches. The town is an evening village; the dungeon is nearly dark.
+const TOWN_AMBIENT = [0.8, 0.74, 0.66];
+const DUNGEON_AMBIENT = [0.16, 0.12, 0.095];
 
 /** Loads character artwork before setup(). */
 function preload() {
     playerSpriteSheet = loadImage("src/assets/player/mage-walk-8dir.png");
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
-    spellImages = {
-        fireball: loadImage("src/assets/player/fireball.png"),
-        iceball: loadImage("src/assets/player/fireball_blue.png"),
-        sparkle: loadImage("src/assets/player/flash01.png")
-    };
+    spellImages = loadSpellImages();
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png")
     };
-}
-
-/**
- * Cuts two animation frames per facing direction out of the PNG.
- * @param {p5.Image} sheet - Loaded character sprite sheet.
- * @returns {Object} Direction-to-animation-frame mapping.
- */
-export function createPlayerSprites(sheet) {
-    const sprites = {};
-    for (let column = 0; column < PLAYER_DIRECTIONS.length; column++) {
-        sprites[PLAYER_DIRECTIONS[column]] = [
-            sheet.get(column * SPRITE_SIZE, 0, SPRITE_SIZE, SPRITE_SIZE),
-            sheet.get(column * SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE)
-        ];
+    loadItemIcons(ITEM_CATALOG);
+    townAssets = {
+        ground: loadImage("src/assets/town/town.png"),
+        canopy: loadImage("src/assets/town/town_canopy.png"),
+        collision: loadImage("src/assets/town/town_collision.png"),
+        data: loadJSON("src/assets/town/town.json")
+    };
+    for (const [type, path] of Object.entries(VILLAGER_SHEET_PATHS)) {
+        villagerSheets[type] = loadImage(path);
     }
-    return sprites;
+    for (const [kind, path] of Object.entries(CRITTER_SHEET_PATHS)) {
+        critterSheets[kind] = loadImage(path);
+    }
+    introImages = loadIntroImages();
+    for (const path of ["dungeon/torch.png", "dungeon/chest.png", "dungeon/pressure-plates.png",
+        "dungeon/vault-gates.png", "dungeon/vault-key.png", "dungeon/vault-lock.png",
+        "dungeon/vault-lever.png", "dungeon/vault-runes.png", "pickups/xp-crystal.png",
+        "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
+        "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
+        "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
+        ...Object.values(WAYPOINT_ICONS)]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -100,29 +192,64 @@ function setup() {
     // Fill the browser window; windowResized() keeps it in sync.
     createCanvas(windowWidth, windowHeight);
     noSmooth();
+    // The browser may finish loading the font after p5 has started.
+    if (typeof document !== "undefined" && document.fonts) {
+        document.fonts.load('16px "Chakra Petch"').then(fonts => {
+            if (fonts.length) textFont("Chakra Petch");
+        }).catch(() => {});
+    }
 
     player = new Player(0, 0, createPlayerSprites(playerSpriteSheet));
+    // Optional attack art must not hold up the initial class-selection screen.
+    loadImage(ENEMY_ITEM_PATH, sheet => {
+        enemyItemSprites = createEnemyItemSprites(sheet);
+    }, error => console.warn("Enemy attack sprites unavailable:", error));
     enemySprites = {};
-    for (const type of ["skeleton", "goblin", "slime", "bat"]) {
+    for (const type of ENEMY_TYPES) {
         enemySprites[type] = createEnemySprites(enemySpriteSheet, type);
     }
     camera = new Camera(CAMERA_ZOOM);
     camera.setView(width, height);
     worldRenderer = new WorldRenderer(tileSheets.floor, tileSheets.wall, TILE_SIZE);
-    createWorld();
-    lightOrb = new LightOrb(player.x, player.y);
+    // Lighting is set up before the first area, because each area picks its own darkness.
+    lighting = new LightingRenderer(width, height);
+    town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
+    townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
+    townWaypoints = new TownWaypoints(town);
+    const villagerSprites = Object.fromEntries(Object.entries(villagerSheets)
+        .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
+    villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
+    critters = new Critters(town.critters, critterSheets);
     menu = new Menu();
     inventory = new Inventory();
-    developerMenu = new DeveloperMenu(player, menu, localStorage, inventory);
+    upgrades = new Upgrades();
+    developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
+    developerMenu.addAction("Teleport to town", teleportToTown);
+    window.addEventListener("blur", () => { developerMenu.heldKey = null; });
+    document.addEventListener("visibilitychange", () => performanceMonitor.clear());
     inventoryMenu = new InventoryMenu(inventory, menu);
-    lighting = new LightingRenderer(width, height);
+    createWorld();
+    lightOrb = new LightOrb(player.x, player.y);
     spellCaster = new SpellCaster({
-        fireball: new SpriteSheet(spellImages.fireball, 4, 10),
-        iceball: new SpriteSheet(spellImages.iceball, 4, 10),
-        sparkle: new SpriteSheet(spellImages.sparkle, 5, 2)
+        ...spellImages,
+        fireCompact: spellImages.fireball?.rows === 1,
+        iceCompact: spellImages.iceball?.rows === 1
     });
+    spellCaster.balance = gameSettings;
     spellCaster.walls = walls;
+    bossCaster = new SpellCaster(spellCaster.art, gameSettings);
+    bossCaster.walls = walls;
+    bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
+    player.stats.balance = gameSettings;
+    developerMenu.onApply = () => { player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); applyLightingSettings(); };
+    developerMenu.applySettings();
+    addPlayerControls();
+    addDebugControls();
+    addDungeonControls();
+    intro = new Intro(introImages);
+    gameplayControls.show();
+    GameOver.loadFonts();
 }
 
 /**
@@ -130,11 +257,50 @@ function setup() {
  * and points the camera at them.
  */
 function createWorld() {
+    inTown = false;
+    lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
     // A new seed every time, so each run gets a different layout.
-    world = generateWorld(WORLD_COLS, WORLD_ROWS, createRandom(Date.now()), { maxRooms: 14 });
+    const seed = Date.now() >>> 0;
+    const random = createRandom(seed);
+    // 2-3 chests per level. One is locked in a vault; with three, two are.
+    const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
+    const started=performance.now();
+    const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
+    world = generateTemplateWorld(seed, { bossTier: bossesDefeated + 1, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75) });
+    if (!world) throw new Error("Could not generate a dungeon with the required boss route");
+    generationMs=performance.now()-started;
     worldRenderer.build(world, 0, 0);
     walls = new WallCollider(world, TILE_SIZE);
-    enemies = spawnEnemies(world, TILE_SIZE, enemySprites);
+    encounter = world.roomIds ? new RoomEncounter(world,TILE_SIZE,walls) : null;
+    if (spellCaster) spellCaster.walls = walls;
+    enemies = spawnEnemies(world, TILE_SIZE, enemySprites, random, gameSettings, dungeonValue("enemyMultiplier",1));
+    if (world.roomIds) for (const room of world.rooms) allocateRoomXp(room,enemies);
+
+    // The miniboss occupies its dedicated arena beyond the mandatory combat rooms.
+    bossRoom = chooseBossRoom(world);
+    boss = null;
+    if (bossRoom) {
+        enemies = enemies.filter(enemy =>
+            !inRoom(bossRoom, enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, TILE_SIZE));
+        boss = spawnMiniboss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
+        enemies.push(boss);
+    }
+    // Spells still flying on the old level must not carry over.
+    if (spellCaster) spellCaster.effects = [];
+    if (bossCaster) {
+        bossCaster.effects = [];
+        bossCaster.walls = walls;
+    }
+
+    // Vault gates join the walls; plates, keys, and levers claim their tiles first.
+    const usedTiles = new Set(enemies.map(enemy =>
+        `${Math.floor((enemy.x+enemy.size/2)/TILE_SIZE)},${Math.floor((enemy.y+enemy.size/2)/TILE_SIZE)}`));
+    vaults = createVaults(world, TILE_SIZE, walls, random, usedTiles);
+    chests = [...vaults.map(vault => vault.chest),
+        ...spawnChests(world, TILE_SIZE, random, Math.max(0, chestCount - vaults.length), usedTiles)];
+    enemyProjectiles = [];
+    enemyBombs = [];
+    xpDrops = [];
 
     // Each torch hangs just below the wall line of its tile, flickering out of sync.
     torches = world.torches.map(({ col, row }, i) =>
@@ -146,9 +312,106 @@ function createWorld() {
         player.y = (row + 0.5) * TILE_SIZE - player.size / 2;
         player.stop();
     }
+    dungeonEntrance = new DungeonEntrance(world.rooms[0], TILE_SIZE, walls, player, dungeonValue("entranceEnabled", 1));
+    hallwayDoors = new HallwayDoors(world, TILE_SIZE, walls);
+    dungeonMap = new DungeonMap(world, TILE_SIZE);
+    lighting.setWorld(world, TILE_SIZE, walls.gates);
+    gateLightState = walls.gates.map(gate => gate.closed ? '1' : '0').join('');
+    // The orb would otherwise fly in from where the player stood on the old level.
+    if (lightOrb) lightOrb.snapTo(player, walls);
+
+    interactPrompt = null;
+    syncEnemies();
+    camera.setBounds(worldWidth(), worldHeight());
+    camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+}
+
+function syncEnemies() {
+    for (const enemy of enemies) enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
+}
+
+/**
+ * Moves the player to the town's spawn point. The town has no enemies, chests,
+ * vaults, or boss; its lanterns stand in for the dungeon's torches.
+ */
+function enterTown() {
+    inTown = true;
+    world = town;
+    encounter = null;
+    dungeonEntrance = null;
+    hallwayDoors = null;
+    dungeonMap = null;
+    walls = town.collider;
+    lighting.ambient = ambientColor(TOWN_AMBIENT, true);
+    // The town has no floor/wall tiles, so lights are not blocked there.
+    lighting.occlusion = null;
+    enemies = [];
+    vaults = [];
+    chests = [];
+    enemyProjectiles = [];
+    enemyBombs = [];
+    xpDrops = [];
+    boss = null;
+    bossRoom = null;
+    torches = town.lanterns;
+    // Spells still flying in the dungeon must not carry over.
+    if (spellCaster) {
+        spellCaster.effects = [];
+        spellCaster.walls = walls;
+    }
+    if (bossCaster) {
+        bossCaster.effects = [];
+        bossCaster.walls = walls;
+    }
+
+    // The spawn point is where the player's feet go.
+    const [x, y] = town.spawn;
+    player.x = x - (player.hitbox.x + player.hitbox.w / 2);
+    player.y = y - (player.hitbox.y + player.hitbox.h / 2);
+    player.stop();
+    if (lightOrb) lightOrb.snapTo(player, walls);
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+    townWaypoints.reset();
+    for (const villager of villagers) villager.reset();
+    critters.reset();
+}
+
+/**
+ * Developer shortcut: jumps straight to the town from anywhere. The dungeon
+ * level is unchanged, so the entrance leads back to the same level.
+ */
+function teleportToTown() {
+    if (developerMenu.isOpen) developerMenu.toggle();
+    if (inTown) {
+        showMessage("Already in town", 120);
+        return;
+    }
+    // Anything mid-transition is cancelled.
+    floorChoice = null;
+    gateTimer = 0;
+    player.speedBoostFrames = 0;
+    player.shieldFrames = 0;
+    enterTown();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Teleported to town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+}
+
+/** Takes the stairs down from town to the current dungeon level. */
+function enterDungeon() {
+    createWorld();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Dungeon level " + dungeonLevel, 180);
+}
+
+// Gate tiles occlude light only when their state changes, not on every frame.
+function refreshGateLighting() {
+    if (!walls?.gates || !lighting || inTown) return;
+    const state=walls.gates.map(gate=>gate.closed?'1':'0').join('');
+    if (state===gateLightState) return;
+    gateLightState=state;
+    lighting.updateGateTiles(world, walls.gates);
 }
 
 /** @returns {number} World width in world pixels. */
@@ -161,34 +424,367 @@ function worldHeight() {
     return world.rows * TILE_SIZE;
 }
 
+/**
+ * Shows a short message above the hotbar.
+ * @param {string} message - Text to show.
+ * @param {number} frames - How long, in frames.
+ */
+function showMessage(message, frames = 120) {
+    hotkeyMessage = message;
+    hotkeyMessageFrames = frames;
+}
+
+/** Adds an XP drop where an enemy was defeated. */
+function dropXp(dead) {
+    if (dead.rewarded) return;
+    dead.rewarded = true;
+    if (dead.isBoss) {
+        defeatBoss(dead);
+        return;
+    }
+    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2, Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20)));
+}
+
+// Frames the "gates open" banner shows before the player walks through,
+// the last GATE_FADE_FRAMES of which fade to black; then the new level fades in.
+const GATE_FRAMES = 210;
+const GATE_FADE_FRAMES = 60;
+const ARRIVE_FRAMES = 45;
+
+/**
+ * Rewards the player for a miniboss, which clears the floor, and asks whether
+ * to go deeper or back to town.
+ * @param {Miniboss} dead - The defeated boss.
+ */
+function defeatBoss(dead) {
+    if (encounter?.clearIfEmpty(enemies)) {
+        enemyProjectiles = [];
+        enemyBombs = [];
+        // Do not mutate the caster being iterated by a spell update.
+        bossCaster.effects = [];
+        refreshGateLighting();
+    }
+    const reward = minibossReward(dead.tier, dead);
+    // Given straight away, since the player leaves before pickups could be collected.
+    player.stats.gainExperience(reward.xp);
+    inventory.addGold(reward.gold);
+    bossesDefeated++;
+    gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
+    floorChoice = new FloorChoice(dungeonLevel, gateMessage);
+}
+
+/**
+ * Closes the floor-cleared panel and starts the fade out to the chosen place.
+ * @param {string} destination - FloorChoice.CONTINUE or FloorChoice.TOWN.
+ */
+function chooseAfterFloor(destination) {
+    floorChoice = null;
+    gateDestination = destination;
+    gateTitle = destination === FloorChoice.TOWN ? "Heading back to town..." : "The dungeon gates open!";
+    // A short beat with the banner, then the fade to black.
+    gateTimer = GATE_FADE_FRAMES + 30;
+}
+
+/**
+ * Counts down the gate sequence and moves the player on when it ends.
+ * @param {number} frameScale - Elapsed time in 60 FPS frames.
+ */
+function updateGates(frameScale) {
+    arriveTimer = Math.max(0, arriveTimer - frameScale);
+    if (gateTimer <= 0) return;
+    gateTimer = Math.max(0, gateTimer - frameScale);
+    if (gateTimer === 0) {
+        if (gateDestination === FloorChoice.TOWN) returnToTown();
+        else goToNextLevel();
+    }
+}
+
+/** @returns {boolean} True while the screen fades out, when the player can't act. */
+function walkingThroughGates() {
+    return gateTimer > 0 && gateTimer <= GATE_FADE_FRAMES;
+}
+
+/** Moves the player down to a new, harder dungeon level, keeping their stats and items. */
+function goToNextLevel() {
+    dungeonLevel++;
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
+    createWorld();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Dungeon level " + dungeonLevel, 180);
+}
+
+/**
+ * Brings the player back to town after a cleared floor, healed. The dungeon
+ * entrance then leads to the next level down.
+ */
+function returnToTown() {
+    dungeonLevel++;
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
+    enterTown();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Back in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+}
+
+/**
+ * Called when the player's health hits zero. Applies the death penalty
+ * (XP toward the next level and all potions are lost) and shows the Game Over screen.
+ */
+function playerDied() {
+    // Anything mid-transition is cancelled; the player is going back to town instead.
+    floorChoice = null;
+    shop = null;
+    gateTimer = 0;
+    player.stop();
+    player.speedBoostFrames = 0;
+    player.shieldFrames = 0;
+    const diedOn = inTown ? 0 : dungeonLevel;
+    const penalty = applyDeathPenalty(player.stats, inventory, dungeonLevel);
+    gameOver = new GameOver(diedOn, penalty);
+}
+
+/**
+ * Leaves the Game Over screen: back to town, one dungeon floor up from where
+ * the player died, with full health and mana.
+ */
+function respawnAfterDeath() {
+    const restart = gameOver.diedOn === 1;
+    dungeonLevel = gameOver.penalty.respawnLevel;
+    // Keep boss difficulty in step with the floor the player is sent back to.
+    bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
+    gameOver = null;
+    if (restart) {
+        spellCaster.cooldowns = {};
+        enterDungeon();
+    } else enterTown();
+    // Fresh bars, so the refill and lost XP don't animate as a hit or a drain.
+    statBars = new StatBars(player.stats);
+    arriveTimer = ARRIVE_FRAMES;
+    if (!restart) showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+}
+
+/** @returns {Chest|null} The closest unopened chest within reach of the player. */
+function nearbyChest() {
+    const room = world.roomIds ? roomAtPlayer(world, player, TILE_SIZE) : null;
+    return chests.find(chest => !chest.opened && chest.isNear(player) &&
+        (!world.roomIds || (room && world.roomIds.get(Math.floor(chest.x / TILE_SIZE),
+            Math.floor(chest.y / TILE_SIZE)) === room.id))) || null;
+}
+
+/**
+ * Space: opens a nearby chest, or uses a vault gate or lever.
+ * @returns {boolean} True if something was used.
+ */
+function interact() {
+    if (inTown) {
+        const shopId = town.shopAt(player);
+        if (shopId) {
+            openShop(shopId);
+            return true;
+        }
+        const villager = nearbyVillager(villagers, player);
+        if (villager) {
+            villager.talkTo(player);
+            return true;
+        }
+        if (!town.atEntrance(player)) return false;
+        enterDungeon();
+        return true;
+    }
+    const chest = nearbyChest();
+    if (chest) {
+        const reward = chest.open(inventory);
+        if (reward.item) {
+            // The item gets a pop-up saying what it does; gold just gets a line of text.
+            itemToasts.push(reward.item);
+            showMessage("Chest: " + reward.name + "!  (E to assign a hotkey)", 180);
+        } else {
+            showMessage("Chest: " + reward.name + "!", 180);
+        }
+        return true;
+    }
+    for (const vault of vaults) {
+        const message = vault.interact(player);
+        if (message) {
+            showMessage(message, 180);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Opens a town shop: the market stall sells items for gold, and the wishing
+ * fountain sells permanent upgrades for XP.
+ * @param {string} shopId - "merchant" or "shrine".
+ */
+function openShop(shopId) {
+    player.stop();
+    shop = shopId === "shrine"
+        ? new Shop("Wishing Fountain", { name: "XP", unit: "XP",
+            balance: () => Math.floor(player.stats.experience) },
+            upgrades.offers(player.stats))
+        : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
+            merchantOffers(inventory),
+            // A joke "microtransaction"
+            { label: "+ Buy Gold: $1 each", url: "https://account.venmo.com/u/mcrouton" });
+}
+
+/** Picks the "Space: ..." hint shown near chests, gates, and levers. */
+function updateInteractPrompt() {
+    if (inTown) {
+        const shopId = town.shopAt(player);
+        const villager = shopId ? null : nearbyVillager(villagers, player);
+        interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall"
+            : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
+            : villager ? "SPACE: Talk to " + villager.name
+            : town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
+        return;
+    }
+    interactPrompt = nearbyChest() ? "SPACE: Open chest" : null;
+    for (const vault of vaults) {
+        if (interactPrompt) break;
+        interactPrompt = vault.prompt(player);
+    }
+}
+
+/** Gold, keys held, and any running lever timer, under the stat bars. */
+function drawTreasureStatus() {
+    push();
+    noStroke();
+    textAlign(LEFT, TOP);
+    textSize(13);
+    if (!drawArt("pickups/gold-coin.png", 0, 0, 1, 1, 20, 162, 10, 10)) {
+        fill(235, 190, 60);
+        rect(20, 162, 10, 10, 2);
+        fill(255, 244, 161);
+        rect(23, 165, 4, 4);
+    }
+    fill(235);
+    let line = "Gold: " + inventory.gold;
+    const keys = vaults.filter(vault => vault.hasKey).length;
+    if (keys) line += "    Vault key x" + keys;
+    const opened = chests.filter(chest => chest.opened).length;
+    if (!inTown) line += "    Chests: " + opened + " / " + chests.length;
+    text(line, 38, 160);
+    for (const vault of vaults) {
+        if (vault.lockType === "lever" && vault.timer > 0 && !vault.solved) {
+            fill(255, 170, 90);
+            text("Vault gate closes in " + Math.ceil(vault.timer / 60) + "s!", 20, 180);
+        }
+    }
+    if (player.shieldFrames > 0 || player.speedBoostFrames > 0) {
+        const effects = [];
+        if (player.shieldFrames > 0) effects.push("Shield " + Math.ceil(player.shieldFrames / 60) + "s");
+        if (player.speedBoostFrames > 0) effects.push("Speed " + Math.ceil(player.speedBoostFrames / 60) + "s");
+        fill(150, 220, 255);
+        text(effects.join("    "), 20, 198);
+    }
+    pop();
+}
+
+/** The current dungeon level, in the top-right corner. */
+function drawDungeonLevel() {
+    push();
+    noStroke();
+    fill(235);
+    textAlign(RIGHT, TOP);
+    textSize(16);
+    text(inTown ? "Town" : "Dungeon level " + dungeonLevel, gameplayWidth() - 20, 20);
+    pop();
+}
+
+/** The miniboss's name and health across the top while the player is in its room. */
+function drawBossBar() {
+    if (!boss || !boss.isAlive() || !bossRoom) return;
+    if (!inRoom(bossRoom, player.x + player.size / 2, player.y + player.size / 2, TILE_SIZE)) return;
+    const barWidth = Math.min(420, gameplayWidth() - 40);
+    const x = (gameplayWidth() - barWidth) / 2;
+    const y = 50;
+    push();
+    noStroke();
+    fill(235);
+    textAlign(CENTER, BOTTOM);
+    textSize(15);
+    text(boss.name + "  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : ""), gameplayWidth() / 2, y - 4);
+    fill(20, 18, 26, 220);
+    rect(x, y, barWidth, 14, 4);
+    fill(boss.enraged ? 230 : 190, 45, 55);
+    rect(x + 2, y + 2, (barWidth - 4) * boss.health / boss.maxHealth, 10, 3);
+    pop();
+}
+
+/**
+ * The "dungeon gates open" banner after a miniboss falls, the fade to black as
+ * the player walks through, and the fade in on the next level.
+ */
+function drawGateOverlay() {
+    let dark = 0;
+    if (gateTimer > 0) dark = 1 - Math.min(1, gateTimer / GATE_FADE_FRAMES);
+    else if (arriveTimer > 0) dark = arriveTimer / ARRIVE_FRAMES;
+    push();
+    noStroke();
+    if (dark > 0) {
+        fill(0, 0, 0, 255 * dark);
+        rect(0, 0, gameplayWidth(), height);
+    }
+    if (gateTimer > 0) {
+        // Fade the banner in over its first half second.
+        const alpha = 255 * Math.min(1, (GATE_FRAMES - gateTimer) / 30);
+        const y = height * 0.3;
+        fill(20, 18, 26, 0.8 * alpha);
+        rect(gameplayWidth() / 2 - 260, y - 42, 520, 84, 8);
+        textAlign(CENTER, CENTER);
+        fill(255, 215, 120, alpha);
+        textSize(26);
+        text(gateTitle, gameplayWidth() / 2, y - 12);
+        fill(235, 235, 235, alpha);
+        textSize(14);
+        text(gateMessage, gameplayWidth() / 2, y + 20);
+    }
+    pop();
+}
+
 /** Draws the four assigned hotkeys during gameplay. */
 function drawHotbar() {
     push();
     const slotWidth = 70;
     const gap = 7;
-    const startX = width / 2 - (4 * slotWidth + 3 * gap) / 2;
+    const startX = gameplayWidth() / 2 - (4 * slotWidth + 3 * gap) / 2;
     const y = height - 66;
     for (let i = 0; i < 4; i++) {
         const key = inventory.keys[i];
         const item = inventory.getAssigned(key);
         const x = startX + i * (slotWidth + gap);
-        fill(48, 50, 70, 220);
-        stroke(170);
-        strokeWeight(1);
-        rect(x, y, slotWidth, 56, 5);
+        pixelBox(x, y, slotWidth, 56, false, 4);
         fill(255);
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(11);
-        text(key.toUpperCase(), x + slotWidth / 2, y + 11);
+        text(key.toUpperCase(), x + 9, y + 10);
         if (item) {
-            fill(...item.color);
-            rect(x + 26, y + 20, 18, 18, 3);
+            drawItemIcon(item, x + 19, y + 12, 32);
             fill(255);
             textSize(10);
-            text(item.symbol, x + 35, y + 29);
-            textSize(10);
-            text(item.shortName, x + slotWidth / 2, y + 47);
+            // Consumable quantities sit beside the item name.
+            const quantity = item.type === "potion" || item.type === "tool"
+                ? " x" + inventory.getQuantity(item.id) : "";
+            text(item.shortName + quantity, x + slotWidth / 2, y + 49);
+            if (spellCaster.knows(item.id)) {
+                const tuning = spellCaster.tuning(item.id, player);
+                if (gameSettings.get("HUD.manaLabels")) {
+                    fill(player.stats.mana >= tuning.manaCost ? color(155, 210, 255) : color(255, 125, 125));
+                    text(tuning.manaCost + " MP", x + slotWidth / 2, y - 10);
+                }
+                if (gameSettings.get("HUD.cooldownBars")) {
+                    const remaining = spellCaster.cooldownRemaining(item.id);
+                    const total = spellCaster.cooldownTotals[item.id] || tuning.cooldown;
+                    const fraction = total > 0 ? Math.min(1, remaining / total) : 0;
+                    fill(35, 30, 45); rect(x + 4, y + 3, slotWidth - 8, 4);
+                    fill(255, 205, 110); rect(x + 4, y + 3, (slotWidth - 8) * fraction, 4);
+                }
+            }
         } else {
             fill(155);
             textSize(15);
@@ -198,153 +794,517 @@ function drawHotbar() {
     pop();
 }
 
-/** Displays primitive stats from the selected wizard class. */
-function drawWizardStats() {
-    push();
-    const x = 1050;
-    const y = 25;
-    fill(38, 34, 48, 220);
-    stroke(190, 160, 110);
-    strokeWeight(1);
-    noStroke();
-    fill(255);
-    textAlign(LEFT, TOP);
-    textSize(14);
-    text("Mage Stats", x + 10, y + 8);
-    textSize(12);
-    if (selectedClass == "Fire") {
-        HP = 100;
-        MP = 30;
-        ATK = 50;
-        DEF = 10;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
-    }
-
-    else if (selectedClass == "Mind") {
-        HP = 70;
-        MP = 50;
-        ATK = 70;
-        DEF = 7;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
-    }
-
-    else if (selectedClass == "Earth") {
-        HP = 150;
-        MP = 30;
-        ATK = 50;
-        DEF = 20;
-        text("HP:" + HP, x + 10, y + 28);
-        text("MP: " + MP, x + 10, y + 48);
-        text("ATK: " + ATK, x + 10, y + 68);
-        text("DEF: " + DEF, x + 10, y + 88);
-    }
-    pop();
+/** Runtime controls are not exported as shared balancing defaults. */
+function addPlayerControls() {
+    const stats = player.stats;
+    const adjust = (value, delta, max) => Math.max(0, Math.min(max, value + delta));
+    developerMenu.addPage("Player", [
+        { label: "Current health", priority: 1, value: () => `${Math.ceil(stats.health)}/${stats.maxHealth}`,
+            change: dir => { stats.health = adjust(stats.health, dir * 5, stats.maxHealth); } },
+        { label: "Current mana", priority: 3, value: () => `${Math.floor(stats.mana)}/${stats.maxMana}`,
+            change: dir => { stats.mana = adjust(stats.mana, dir * 5, stats.maxMana); } },
+        { label: "Level", priority: 6, value: () => stats.level, change: dir => stats.changeLevel(dir), noRepeat: true },
+        { label: "Gold", priority: 7, value: () => inventory.gold, change: dir => inventory.setGold(inventory.gold + dir * 25) },
+        { label: "Current XP", priority: 8, value: () => `${Math.floor(stats.experience)}/${stats.experienceToNext}`,
+            change: dir => { stats.experience = adjust(stats.experience, dir * 10, stats.experienceToNext - 1); } },
+        { label: "Reset spell cooldowns", priority: 9, action: () => { spellCaster.cooldowns = {}; } }
+    ]);
 }
 
-/** Draws a popup for choosing the player's class. */
-function drawClassSelectionPopup() {
-    const classes = ["Fire", "Mind", "Earth"];
-    const popupWidth = 340;
-    const popupHeight = 190;
-    const popupX = (width - popupWidth) / 2;
-    const popupY = (height - popupHeight) / 2;
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-
-    push();
-    noStroke();
-    fill(0, 0, 0, 175);
-    rect(0, 0, width, height);
-    fill(38, 34, 48);
-    stroke(190, 160, 110);
-    strokeWeight(2);
-    rect(popupX, popupY, popupWidth, popupHeight, 10);
-    noStroke();
-    fill(255);
-    textAlign(CENTER, CENTER);
-    textSize(22);
-    text("Choose Your Class", width / 2, popupY + 45);
-
-    textSize(15);
-    for (let i = 0; i < classes.length; i++) {
-        const x = buttonStartX + i * (buttonWidth + buttonGap);
-        const y = popupY + 105;
-        fill(78, 70, 92);
-        stroke(210);
+function addDungeonControls() {
+    const currentRoom = () => encounter ? roomAtPlayer(world, player, TILE_SIZE) : null;
+    developerMenu.addPage("Dungeon", [
+        { label: "Dungeon seed", value: () => inTown ? "Town" : world.seed ?? "Legacy" },
+        { label: "Current room", value: () => currentRoom()?.templateId ?? (inTown ? "Town" : "Hallway") },
+        { label: "Encounter state", value: () => currentRoom()?.state ?? "None" },
+        { label: "Enemies remaining", value: () => encounter?.targets(enemies).length ?? 0 },
+        { label: "Map size (tiles)", value: () => `${world.cols} x ${world.rows}` },
+        { label: "Generation time", value: () => inTown ? "N/A" : `${generationMs.toFixed(0)} ms` },
+        { label: "Hostile objects", value: () => enemyProjectiles.length + enemyBombs.length },
+        { label: "Dungeon cache", value: () => `${(worldRenderer.cacheBytes / 1048576).toFixed(1)} MiB` }
+    ]);
+    let mapWorld = null, mapRevision = -1, floorRuns = [];
+    developerMenu.setPageHeader("Dungeon", ({ x, y, width, height }) => {
+        fill(20, 24, 32);
+        stroke(88, 96, 116);
         strokeWeight(1);
-        rect(x, y, buttonWidth, 42, 5);
+        rect(x - 5, y, width, height, 4);
         noStroke();
         fill(255);
-        text(classes[i], x + buttonWidth / 2, y + 21);
+        textAlign(LEFT, CENTER);
+        textSize(12);
+        text("Floor overview", x + 6, y + 12);
+        if (inTown || !world?.floor) {
+            fill(180);
+            textAlign(CENTER, CENTER);
+            text("Town / no dungeon floor", x - 5 + width / 2, y + height / 2 + 8);
+            return;
+        }
+        const pad = 8;
+        const innerW = width - pad * 2, innerH = height - 26 - pad;
+        // Fit the entire floor, even when a large map needs subpixel tiles.
+        const scale = Math.min(innerW / world.cols, innerH / world.rows);
+        const mapW = world.cols * scale, mapH = world.rows * scale;
+        const mapX = x - 5 + (width - mapW) / 2;
+        const mapY = y + 26 + (innerH - mapH) / 2;
+        noStroke();
+        fill(10, 12, 18);
+        rect(mapX, mapY, mapW, mapH);
+        // Cache contiguous floor runs; the preview need not scan every tile every frame.
+        if (mapWorld !== world || mapRevision !== world.floor.revision) {
+            mapWorld = world;
+            mapRevision = world.floor.revision;
+            floorRuns = [];
+            for (let row = 0; row < world.rows; row++) {
+                let col = 0;
+                while (col < world.cols) {
+                    if (!world.isFloor(col, row)) { col++; continue; }
+                    const start = col;
+                    while (col < world.cols && world.isFloor(col, row)) col++;
+                    floorRuns.push([start, row, col - start]);
+                }
+            }
+        }
+        fill(194, 184, 160);
+        for (const [col, row, length] of floorRuns) {
+            rect(mapX + col * scale, mapY + row * scale, length * scale, scale);
+        }
+        const active = currentRoom();
+        if (active) {
+            noFill();
+            stroke(255, 210, 90);
+            strokeWeight(Math.max(1, scale * 0.75));
+            rect(mapX + active.x * scale, mapY + active.y * scale, active.w * scale, active.h * scale);
+        }
+        const px = (player.x + player.size / 2) / TILE_SIZE;
+        const py = (player.y + player.size / 2) / TILE_SIZE;
+        noStroke();
+        fill(90, 220, 255);
+        const dot = Math.max(3, Math.min(6, scale * 2));
+        rect(mapX + px * scale - dot / 2, mapY + py * scale - dot / 2, dot, dot, 1);
+        const labelRoom = (room, label, color) => {
+            if (!room) return;
+            const [fx, fy] = room.focus ?? [room.w / 2 - 0.5, room.h / 2 - 0.5];
+            textAlign(CENTER, CENTER);
+            textSize(8);
+            stroke(15, 17, 23);
+            strokeWeight(2);
+            fill(color);
+            const half = textWidth(label) / 2 + 2;
+            const labelX = Math.max(x - 5 + half, Math.min(x - 5 + width - half,
+                mapX + (room.x + fx + 0.5) * scale));
+            text(label, labelX, mapY + (room.y + fy + 0.5) * scale);
+        };
+        labelRoom(world.rooms[0], "START", "#a5efa9");
+        labelRoom(bossRoom, "BOSS", "#ff9696");
+        for (const room of world.rooms) {
+            if (room.category === "Treasure / utility" || (!world.roomIds && chests.some(chest =>
+                chest.x / TILE_SIZE >= room.x && chest.x / TILE_SIZE < room.x + room.w &&
+                chest.y / TILE_SIZE >= room.y && chest.y / TILE_SIZE < room.y + room.h))) {
+                labelRoom(room, "CHEST", "#ffe099");
+            }
+        }
+        if (!world.roomIds) for (const vault of world.vaults) labelRoom(vault, "CHEST", "#ffe099");
+    }, 282);
+}
+
+function addDebugControls() {
+    const activeDungeon = () => !inTown && !gateTimer && !floorChoice && !gameOver;
+    const living = () => enemies.filter(enemy => enemy.isAlive());
+    developerMenu.addPage("Debugging", [
+        { label: "Remove all ordinary enemies (no XP)", confirm: true, priority: 2, action: () => {
+            if (activeDungeon()) showMessage(`Removed ${removeOrdinaryEnemies(enemies)} enemies`, 120);
+        } }
+    ]);
+    developerMenu.addAction("Teleport to miniboss room", () => {
+        if (!activeDungeon() || !bossRoom || !boss?.isAlive()) return;
+        const position = safePlacement(world, walls, TILE_SIZE, bossRoom, player.size, living(),
+            { x: (bossRoom.x + 1) * TILE_SIZE, y: (bossRoom.y + 1) * TILE_SIZE });
+        if (!position) { showMessage("No safe teleport position", 120); return; }
+        if (encounter) {
+            encounter.leave();
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+            refreshGateLighting();
+        }
+        Object.assign(player, position);
+        player.stop();
+        camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+        lightOrb.snapTo(player, walls);
+        updateInteractPrompt();
+    }, true);
+    developerMenu.addPage("Debugging.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
+        if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
+        const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
+        const row = Math.floor((player.y + player.size / 2) / TILE_SIZE);
+        const room = encounter ? roomAtPlayer(world, player, TILE_SIZE) :
+            world.rooms.find(room => col >= room.x && col < room.x + room.w && row >= room.y && row < room.y + room.h);
+        if (!room) { showMessage("Move into a room to spawn an enemy", 120); return; }
+        if (encounter && !combatRoom(room)) { showMessage("Spawn in a combat room", 120); return; }
+        const size = gameSettings.get("Enemies." + type + ".size");
+        const position = safePlacement(world, walls, TILE_SIZE, room, size, [...living(), player], player);
+        if (!position) { showMessage("No safe spawn position", 120); return; }
+        const enemy = new Enemy(position.x + (size - 25) / 2, position.y + (size - 25) / 2,
+            enemySprites[type] || {}, { type, health: 2, balance: gameSettings });
+        if (encounter) {
+            enemy.roomId = room.id;
+            if (room.state === "cleared") room.state = "unvisited";
+        }
+        enemies.push(enemy);
+        enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
+        showMessage("Spawned " + type, 120);
+    } })));
+}
+
+/** Draw debug geometry in world coordinates, without changing collisions. */
+function drawDebugGeometry() {
+    const playerBox = debugEnabled("playerHitbox"), enemyBoxes = debugEnabled("enemyHitboxes");
+    const shots = debugEnabled("projectileHitboxes"), ranges = debugEnabled("attackRanges");
+    if (!playerBox && !enemyBoxes && !shots && !ranges) return;
+    push();
+    noFill();
+    strokeWeight(1 / camera.zoom);
+    const box = entity => { const b = entity.getHitbox(); rect(b.x, b.y, b.w, b.h); };
+    if (playerBox) { stroke(100, 255, 180); box(player); }
+    if (enemyBoxes) { stroke(255, 100, 100); for (const enemy of enemies) if (enemy.isAlive()) box(enemy); }
+    if (shots) {
+        stroke(255, 200, 80);
+        for (const shot of enemyProjectiles) circle(shot.x, shot.y, shot.radius * 2);
+        for (const bomb of enemyBombs) circle(bomb.x, bomb.y, bomb.radius * 2);
+        for (const caster of [spellCaster, bossCaster]) for (const effect of caster.effects) {
+            if (effect instanceof Projectile && !effect.exploding) circle(effect.x, effect.y, Math.max(1, effect.style.collisionRadius * 2 || 0));
+        }
+    }
+    if (ranges) {
+        stroke(175, 125, 255, 150);
+        for (const enemy of enemies) if (enemy.isAlive()) {
+            const kinds = { skeleton: ["sword"], goblin: ["knife", "rush"], slime: ["slime"], bat: ["swoop"] };
+            for (const kind of kinds[enemy.type] || []) {
+                const range = enemy.setting(kind + ".range", 0);
+                if (range > 0) circle(enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, range * 2);
+            }
+            if (enemy.isBoss) circle(enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, enemy.setting("spellRange", 240) * 2);
+        }
     }
     pop();
 }
 
-/** Saves the class selected from the popup. */
-function mousePressed() {
-    if (selectedClass !== null) return;
+/** Applies the class and sets up the new player's starting kit. */
+function chooseClass(name) {
+    selectedClass = name;
+    player.stats.applyClass(selectedClass);
+    inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+    // Permanent upgrades from earlier runs apply from the start of this one.
+    upgrades.applyToRun(player.stats, inventory);
+    const startingMana = gameSettings.get("Player.startingMana");
+    if (startingMana >= 0) player.stats.mana = Math.min(startingMana, player.stats.maxMana);
+    statBars = new StatBars(player.stats);
+}
 
-    const classes = ["Fire", "Mind", "Earth"];
-    const buttonWidth = 88;
-    const buttonGap = 12;
-    const buttonsWidth = classes.length * buttonWidth + (classes.length - 1) * buttonGap;
-    const buttonStartX = (width - buttonsWidth) / 2;
-    const buttonY = (height - 190) / 2 + 105;
-    const index = Math.floor((mouseX - buttonStartX) / (buttonWidth + buttonGap));
-    if (index >= 0 && index < classes.length
-        && mouseX <= buttonStartX + index * (buttonWidth + buttonGap) + buttonWidth
-        && mouseY >= buttonY && mouseY <= buttonY + 42) {
-        selectedClass = classes[index];
+/** Clicks work for the intro, Game Over and floor choice, not class selection. */
+function mousePressed() {
+    if (!intro.done) {
+        intro.handleKey();
+        return;
     }
+    if (gameOver) {
+        if (gameOver.handleClick()) respawnAfterDeath();
+        return;
+    }
+    if (shop) {
+        shop.handleClick(mouseX, mouseY, width, height);
+        return;
+    }
+    if (floorChoice) {
+        const index = floorChoice.optionAt(mouseX, mouseY, width, height);
+        if (index >= 0) chooseAfterFloor(floorChoice.options[index].id);
+    }
+}
+
+/** The developer panel is suspended behind blocking menus. */
+function developerVisible() {
+    return developerMenu.isOpen && !menu.isOpen && !inventoryMenu.isOpen
+        && selectedClass !== null && !gameplayControls.isOpen && !gameOver && !floorChoice && !shop;
+}
+
+function gameplayWidth() {
+    return developerVisible() ? Math.max(1, Math.floor(width * 2 / 3)) : width;
+}
+
+function syncViewport() {
+    const w = gameplayWidth();
+    if (camera.viewWidth === w && camera.viewHeight === height) return;
+    camera.setView(w, height);
+    lighting.resize(w, height);
+}
+
+/** Repeat held slider keys after an initial delay; never auto-repeat test stats. */
+function updateHeldSlider() {
+    if (developerVisible()) developerMenu.updateRepeat(millis(), code => keyIsDown(code));
+    else developerMenu.heldKey = null;
+    const active = menu.isOpen ? menu : null;
+    const adjustable = Boolean(active);
+    const left = keyIsDown(65);
+    const right = keyIsDown(68);
+    const direction = adjustable && left !== right ? (left ? -1 : 1) : 0;
+    if (direction !== heldSliderDirection) {
+        heldSliderDirection = direction;
+        heldSliderFrames = 0;
+    }
+    if (!direction) return;
+    heldSliderFrames++;
+    // The first step already happens in keyPressed; avoid repeating a quick tap.
+    if (heldSliderFrames >= 16 && (heldSliderFrames - 16) % 6 === 0) {
+        active.changeSetting(direction);
+    }
+}
+
+/**
+ * Draws the gold MAGEQUEST lettering from the title screen in the HUD corner.
+ * Falls back to plain text if the image has not loaded.
+ * @param {number} x - Left edge of the letters.
+ * @param {number} y - Top of the letters.
+ * @param {number} letterHeight - How tall the capital letters should be.
+ */
+function drawGameLogo(x, y, letterHeight) {
+    const logo = introImages && introImages.title;
+    if (!logo || logo.width <= 1) {
+        text("MageQuest", x, y);
+        return;
+    }
+    // title.png has a 40 px glow margin around letters about 210 px tall.
+    const scale = letterHeight / 210;
+    push();
+    smooth();
+    image(logo, x - 40 * scale, y - 40 * scale, logo.width * scale, logo.height * scale);
+    pop();
+}
+
+function dungeonValue(key,fallback) {
+    return gameSettings.get("Dungeon." + key) ?? fallback;
+}
+
+/** Names the player's location in the browser tab: town is the overworld, the dungeon is combat. */
+function updateTabTitle() {
+    let title = "MageQuest";
+    if (selectedClass !== null) {
+        title += inTown ? ": Exploring the overworld" : ": In-combat";
+    }
+    // Only touch the DOM when the location changes, not every frame.
+    if (document.title !== title) document.title = title;
 }
 
 /** Main game loop; all menus freeze movement and momentum. */
 function draw() {
-    const paused = selectedClass === null || menu.isOpen || developerMenu.isOpen || inventoryMenu.isOpen;
-    if (!paused) {
+    // The opening sequence plays first; the game starts once it fades out.
+    if (!intro.done) {
+        intro.update(deltaTime);
+        intro.display();
+        return;
+    }
+
+    updateTabTitle();
+    if (performanceMonitor.isOpen) performanceMonitor.record(deltaTime, performance.now());
+    const paused = selectedClass === null || gameplayControls.isOpen
+        || menu.isOpen || inventoryMenu.isOpen
+        || floorChoice !== null || gameOver !== null || shop !== null;
+    syncViewport();
+    if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
+    const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
+    if (!paused && dungeonEntrance?.active && !walkingThroughGates()) {
+        dungeonEntrance.update(player, frameScale, dungeonValue("entranceSpeed", 1.8), dungeonValue("entranceGateTime", 0.6));
+        lightOrb.update(player, frameScale, walls);
+        camera.followRoom(player.x+player.size/2,player.y+player.size/2,null,0,frameScale);
+    } else if (!paused && !walkingThroughGates()) {
+        // Gear bonuses follow the inventory (chests and the developer menu change it).
+        applyGear(player, inventory);
         // Movement and spells are limited to the world, not the screen.
+        hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
         player.handleInput(worldWidth(), worldHeight(), walls);
 
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
-        const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
-        for (const enemy of enemies) enemy.updateWander(world, TILE_SIZE, walls, enemies, frameScale);
-        spellCaster.update(frameScale, worldWidth(), worldHeight());
-        lightOrb.update(player, frameScale);
+        const previousRoom = encounter?.activeRoom;
+        if (encounter) {
+            world.confineEnemies=Boolean(dungeonValue("confineEnemies",1));
+            encounter.enter(player,Boolean(dungeonValue("sealDoors",1)));
+        }
+        if (encounter && previousRoom !== encounter.activeRoom) {
+            if (encounter.activeRoom) lightOrb.snapTo(player,walls);
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+        }
+        const activeEnemies = encounter ? encounter.targets(enemies) : enemies;
+        const freeze = debugEnabled("freeze"), disableAttacks = debugEnabled("disableAttacks");
+        if (!freeze && encounter && !dungeonValue("activeOnly",1)) {
+            for (const enemy of enemies) {
+                if (!enemy.isAlive() || activeEnemies.includes(enemy)) continue;
+                // Debug mode simulates wandering, never attacks from another room.
+                enemy.updateWander(world,TILE_SIZE,walls,enemies,frameScale);
+            }
+        }
+        for (const enemy of activeEnemies) {
+            if (enemy.isAlive() && enemy.pendingSize != null && frameCount % 15 === 0) {
+                enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, activeEnemies, player);
+            }
+            enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
+            if (freeze) continue;
+            if (disableAttacks) {
+                enemy.swoopFrames = 0; enemy.rushFrames = 0;
+                enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
+                continue;
+            }
+            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
+            const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
+                walls, activeEnemies, enemyBombs, frameScale);
+            const landed = swooping || rushing ? false : enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
+            enemy.updateSlimeAttack(player, enemyProjectiles, landed);
+            enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
+            enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
+            if (enemy.isBoss) enemy.updateSpells(player, bossCaster, frameScale);
+            if (encounter) recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
+        }
+        for (const shot of enemyProjectiles) shot.update(frameScale, walls, world, TILE_SIZE, player);
+        enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
+        for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
+        enemyBombs = enemyBombs.filter(bomb => !bomb.done);
+        // In town, spells land on the villagers instead (they react but never get hurt).
+        spellCaster.update(frameScale, worldWidth(), worldHeight(), inTown ? villagers : activeEnemies, dropXp);
+        if (inTown) {
+            for (const villager of villagers) {
+                villager.noticeEffects(spellCaster.effects);
+                villager.update(frameScale, walls, player, worldWidth(), worldHeight());
+            }
+            critters.update(frameScale, player, walls);
+        }
+        bossCaster.update(frameScale, worldWidth(), worldHeight(), [bossTarget]);
+        const completedRoom=encounter?.activeRoom;
+        if (encounter?.clearIfEmpty(enemies)) {
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+            if (completedRoom?.category==="Miniboss" && boss && !boss.rewarded) {
+                if (boss.isAlive()) boss.takeDamage(boss.health);
+                dropXp(boss);
+            }
+        }
+        for (const drop of xpDrops) drop.collect(player);
+        xpDrops = xpDrops.filter(drop => !drop.collected);
+        for (const chest of chests) chest.update(frameScale);
+        itemToasts.update(frameScale);
+        for (const vault of vaults) {
+            const message = vault.update(player, frameScale);
+            if (message) showMessage(message, 180);
+        }
+        updateInteractPrompt();
+        player.updateBuffs(frameScale);
+        lightOrb.update(player, frameScale, walls);
         for (const torch of torches) torch.update(frameScale);
         player.stats.update(frameScale);
         statBars.update(frameScale);
-        camera.follow(player.x + player.size / 2, player.y + player.size / 2, frameScale);
+        const room=encounter ? roomAtPlayer(world,player,TILE_SIZE) : null;
+        const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
+        camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale,dungeonValue("cameraEase",0.08));
+        if (inTown) townWaypoints.update(camera, gameplayWidth(), height, Town.feet(player), frameScale);
+        if (!player.stats.isAlive()) playerDied();
     } else {
         player.stop();
     }
 
+    if (!paused) dungeonMap?.update(player);
+    if (gameOver) gameOver.update(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
+    updateHeldSlider();
+
+    syncViewport();
     background(...VOID_COLOR);
+    drawingContext.save();
+    drawingContext.beginPath();
+    drawingContext.rect(0, 0, gameplayWidth(), height);
+    drawingContext.clip();
+
+    const view = camera.viewBounds;
+    const visible = (x, y, w, h) => Camera.visible(view, x, y, w, h);
 
     // The world and player are drawn through the camera, in world pixels.
     push();
     camera.apply();
-    worldRenderer.display();
-    for (const enemy of enemies) if (enemy.isAlive()) enemy.display();
+    if (inTown) {
+        townRenderer.display(camera);
+        critters.displayWater(visible);
+    } else worldRenderer.display(view);
+    refreshGateLighting();
+    for (const vault of vaults) vault.display();
+    if (dungeonEntrance && visible(dungeonEntrance.center - 3*TILE_SIZE, dungeonEntrance.top, 6*TILE_SIZE, 4*TILE_SIZE)) dungeonEntrance.display();
+    hallwayDoors?.display(view);
+    if (encounter) encounter.displayGates();
+    for (const chest of chests) if (visible(chest.x - chest.size / 2, chest.y - chest.size / 2, chest.size, chest.size)) chest.display();
+    for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
+    for (const shot of enemyProjectiles) {
+        const r = Math.max(12, shot.size * Math.SQRT1_2);
+        if (visible(shot.x - r, shot.y - r, r * 2, r * 2)) shot.display(enemyItemSprites);
+    }
+    for (const bomb of enemyBombs) {
+        const r = Math.max(bomb.radius, bomb.size / 2);
+        if (visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.display(enemyItemSprites);
+    }
+    // Villagers and critters further up the screen than the player are drawn behind them.
+    const playerFeet = player.getHitbox().y + player.hitbox.h / 2;
+    const townFolk = inTown ? [
+        ...villagers.filter(v => visible(v.x - 12, v.y - 12, v.size + 24, v.size + 24))
+            .map(v => ({ sortY: v.feet[1], display: () => v.display() })),
+        ...critters.groundDrawables(visible)
+    ].sort((a, b) => a.sortY - b.sortY) : [];
+    for (const folk of townFolk) if (folk.sortY <= playerFeet) folk.display();
     player.display();
+    for (const folk of townFolk) if (folk.sortY > playerFeet) folk.display();
+    // Torches, drops, and sparkles are drawn before lighting, so they fade into the
+    // dark like everything else instead of showing through walls in unlit rooms.
+    for (const torch of torches) if (visible(torch.x - 3, torch.y - 10, 6, 10)) torch.display();
+    for (const drop of xpDrops) if (visible(drop.x - drop.size / 2, drop.y - drop.size / 2, drop.size, drop.size)) drop.display();
+    for (const vault of vaults) vault.displayOverlay();
+    for (const chest of chests) if (!chest.rich && visible(chest.x - chest.size / 2 - 8, chest.y - chest.size / 2 - 24, chest.size + 16, chest.size + 24)) chest.displayOverlay();
+    // Tree tops cover the player, so they can walk under trees.
+    if (inTown) {
+        townRenderer.displayCanopy(camera, player);
+        critters.displaySky(visible);
+    }
     pop();
 
-    lighting.display(getLights(), millis() / 1000, camera.scroll);
+    const lights = getLights();
+    lighting.display(lights, millis() / 1000, camera.scroll, camera.zoom);
 
-    // Spells and the orb glow, so draw them after lighting where darkness cannot dim them.
+    // Spells and the orb are light sources, so draw them after lighting where
+    // darkness cannot dim them.
     push();
     camera.apply();
-    for (const torch of torches) torch.display();
-    spellCaster.display();
+    spellCaster.display(view);
+    bossCaster.display(view);
     lightOrb.display();
+    if(encounter) encounter.displayDebug(dungeonValue("showRooms",0),dungeonValue("showMarkers",0),dungeonValue("showCorridors",0));
+    drawDebugGeometry();
     pop();
+    if (inTown) for (const villager of villagers) villager.displaySpeech(camera);
+    if (debugEnabled("lightRadii")) {
+        push(); noFill(); stroke(255, 220, 120, 140);
+        for (const light of lights) circle(light.x, light.y, light.radius * 2);
+        pop();
+    }
+
+    drawingContext.restore();
+
+    // The startup popup takes precedence over the gameplay HUD.
+    if (gameplayControls.isOpen) {
+        gameplayControls.display(player, inventory);
+        menu.displayBrightness();
+        return;
+    }
+
+    if (selectedClass === null) {
+        classChoice.display(inventory);
+        menu.displayBrightness();
+        return;
+    }
 
     // The HUD and menus below are drawn in screen pixels, outside the camera.
 
@@ -354,34 +1314,63 @@ function draw() {
     noStroke();
     textAlign(LEFT, TOP);
     textSize(menu.getTextSize());
-    text("MageQuest", 20, 20);
+    drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("Q: Settings    P: Dev    E: Inventory", 20, 55);
-    if (selectedClass === null) drawClassSelectionPopup();
-    drawWizardStats();
+    text("ESC: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use", 20, 55);
     pop();
 
+    drawDungeonLevel();
+    drawBossBar();
     statBars.display(20, 80);
-    statBars.displayHurtFlash();
+    statBars.displayHurtFlash(gameplayWidth());
+    drawTreasureStatus();
 
     drawHotbar();
+    const mapTop = performanceMonitor.isOpen ? 75 + performanceMonitor.panelHeight(height) + 8 : 75;
+    const mapSize = dungeonMap && dungeonValue("minimapVisible", 1)
+        ? dungeonMap.panelSize(gameplayWidth(), height, mapTop, dungeonValue("minimapSmall",180), dungeonValue("minimapLarge",340)) : 0;
+    if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1));
+    itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth());
     if (hotkeyMessageFrames > 0) {
         push();
         fill(235);
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(14);
-        text(hotkeyMessage, width / 2, height - 88);
+        text(hotkeyMessage, gameplayWidth() / 2, height - 88);
         pop();
         hotkeyMessageFrames--;
+    }
+    const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null;
+    if (inTown && !menuOpen && !gameOver && !gateTimer) townWaypoints.display();
+    if (interactPrompt && !menuOpen && selectedClass !== null) {
+        push();
+        textAlign(CENTER, CENTER);
+        textSize(14);
+        const w = textWidth(interactPrompt) + 20;
+        noStroke();
+        fill(20, 18, 26, 200);
+        rect(gameplayWidth() / 2 - w / 2, height - 128, w, 24, 5);
+        fill(255, 230, 150);
+        text(interactPrompt, gameplayWidth() / 2, height - 116);
+        pop();
     }
 
 
 
+    drawGateOverlay();
+    if (floorChoice) floorChoice.display();
+    if (shop) shop.display(menu.getTextSize());
+    if (gameOver) gameOver.display();
+
     // Render only the currently open overlay; brightness affects them all.
     menu.display();
-    developerMenu.display();
+    if (developerVisible()) developerMenu.display(gameplayWidth());
     inventoryMenu.display();
+    if (performanceMonitor.isOpen && !paused && !floorChoice && !gameOver) {
+        performanceMonitor.sample(performance.now());
+        performanceMonitor.display(gameplayWidth(), height);
+    } else if (paused && performanceMonitor.isOpen) performanceMonitor.clear();
     menu.displayBrightness();
 }
 
@@ -392,54 +1381,122 @@ function draw() {
  * Lights are kept in world pixels and converted to the screen for the lighting pass.
  * @returns {Object[]} Lights as {x, y, radius, color: [r, g, b]} in screen pixels.
  */
+function applyLightingSettings() {
+    lighting.ambient = ambientColor(inTown ? TOWN_AMBIENT : DUNGEON_AMBIENT, inTown);
+    lighting.setResolution(gameSettings.get("Lighting.resolution"));
+    lighting.maxLights = gameSettings.get("Lighting.maxLights");
+    lighting.shadowsEnabled = Boolean(gameSettings.get("Lighting.shadows"));
+    lighting.particlesEnabled = Boolean(gameSettings.get("Lighting.particles"));
+}
+
 function getLights() {
     const toScreen = light => {
         const [x, y] = camera.toScreen(light.x, light.y);
         return { x, y, radius: light.radius * camera.zoom, color: light.color };
     };
-    const onScreen = light => light.x + light.radius > 0 && light.x - light.radius < width
-        && light.y + light.radius > 0 && light.y - light.radius < height;
-    const distanceToCenter = light => Math.hypot(light.x - width / 2, light.y - height / 2);
+    const centerX = camera.viewWidth / 2;
+    const distanceToCenter = light => (light.x - centerX) ** 2 + (light.y - height / 2) ** 2;
 
-    const torchLights = torches.flatMap(torch => torch.getLights())
-        .map(toScreen)
-        .filter(onScreen)
+    const torchBrightness = gameSettings.get("Lighting.torchBrightness");
+    const torchRadius = gameSettings.get("Lighting.torchRadius");
+    const allTorches = torches.flatMap(torch => torch.getLights())
+        .map(light => toScreen(tuneLight(light, torchBrightness, torchRadius)));
+    const torchLights = allTorches.filter(light => lighting.mayReachView(light, camera.zoom))
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
-    return [...lightOrb.getLights(), ...spellCaster.getLights()].map(toScreen)
+    const orbLights = lightOrb.getLights().map(light => tuneLight(light,
+        gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")));
+    return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
+        ...(boss ? boss.getLights() : []),
+        ...(inTown ? villagers.flatMap(villager => villager.getLights()) : [])].map(toScreen)
         .concat(torchLights);
 }
 
 /**
  * Toggles one menu and closes the others, preserving their saved values.
- * @param {string} which - "q", "p", or "e".
+ * @param {string} which - "q" or "tab".
  */
 function toggleGameMenu(which) {
-    const targets = { q: menu, p: developerMenu, e: inventoryMenu };
+    const targets = { escape: menu, tab: inventoryMenu };
+    if (which === "tab" && menu.isOpen) {
+        menu.toggle();
+        player.stop();
+        return;
+    }
     const target = targets[which];
     const shouldOpen = !target.isOpen;
     for (const other of Object.values(targets)) {
         if (other.isOpen) other.toggle();
     }
     if (shouldOpen) target.toggle();
+    heldSliderDirection = 0;
+    heldSliderFrames = 0;
     player.stop();
 }
 
 /**
- * Handles global menu keys and assigns H/J/K/L during gameplay.
- * No spell effects are implemented yet; key activation is acknowledged in
- * the HUD so future gameplay effects can be added without changing menus.
+ * Handles global menu keys, Space to open chests and use vault locks, and H/J/K/L
+ * to cast spells or use potions, bombs, and gear during gameplay.
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
 function keyPressed(event) {
+    if (event && event.key === "Tab") event.preventDefault();
+    // Any key skips the intro to its title, then starts the game.
+    if (!intro.done) {
+        if (!event || !event.repeat) intro.handleKey();
+        return false;
+    }
+
     const pressedKey = key.toLowerCase();
-    if (["q", "p", "e"].includes(pressedKey)) {
+    // The Game Over screen takes every key until the player heads back to town.
+    if (gameOver) {
+        if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) respawnAfterDeath();
+        return false;
+    }
+    const controlKey = event && event.code === "Space" ? " " : pressedKey;
+    if (gameplayControls.handleKey(controlKey, Boolean(event && event.repeat))) return false;
+    if (selectedClass === null) {
+        if (!event || !event.repeat) {
+            const choice = classChoice.handleKey(event && event.code === "Space" ? " " : pressedKey);
+            if (choice) chooseClass(choice);
+        }
+        return false;
+    }
+
+    if (dungeonEntrance?.active) return false;
+
+    // An open shop takes every key until the player leaves it.
+    if (shop) {
+        if ((!event || !event.repeat) && shop.handleKey(pressedKey)) shop = null;
+        return false;
+    }
+
+    // The floor-cleared panel takes every key until a choice is made.
+    if (floorChoice) {
+        if (!event || !event.repeat) {
+            const chosen = floorChoice.handleKey(pressedKey);
+            if (chosen) chooseAfterFloor(chosen);
+        }
+        return false;
+    }
+    if (pressedKey === "m") {
+        if (!event?.repeat && dungeonMap && !menu.isOpen && !inventoryMenu.isOpen) dungeonMap.expanded = !dungeonMap.expanded;
+        return false;
+    }
+    if (pressedKey === "o") {
+        if (!event || !event.repeat) performanceMonitor.toggle();
+        return false;
+    }
+    if (pressedKey === "p") {
+        if (!event || !event.repeat) developerMenu.toggle();
+        return false;
+    }
+    if (["escape", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
     }
 
     const activeMenu = inventoryMenu.isOpen ? inventoryMenu
-        : developerMenu.isOpen ? developerMenu
         : menu.isOpen ? menu : null;
 
     if (activeMenu) {
@@ -447,16 +1504,33 @@ function keyPressed(event) {
             if (!event || !event.repeat) inventoryMenu.handleSpace();
             return false;
         }
-        // Keep W/S navigation one row per key press, just like the Q menu.
-        if (event && event.repeat && (pressedKey === "w" || pressedKey === "s")) {
+        // OS key repeat must not compete with our controlled A/D hold logic.
+        if (event && event.repeat && ["w", "s", "a", "d"].includes(pressedKey)) {
             return false;
         }
+        if (["w", "s"].includes(pressedKey)) heldSliderFrames = 0;
         activeMenu.handleInput(pressedKey);
+        return false;
+    }
+
+    const devKey = event?.code === "ShiftRight" ? "shiftright" : pressedKey;
+    if (developerVisible() && ["arrowup", "arrowdown", "arrowleft", "arrowright", "enter", "shiftright"].includes(devKey)) {
+        if (!event || !event.repeat) {
+            developerMenu.handleInput(devKey);
+            developerMenu.beginRepeat(devKey, millis());
+        }
+        return false;
+    }
+
+    // Space opens chests and works vault gates and levers.
+    if (pressedKey === " " || (event && event.code === "Space")) {
+        if (selectedClass !== null && (!event || !event.repeat)) interact();
         return false;
     }
 
     if (inventory.keys.includes(pressedKey)) {
         if (!event || !event.repeat) {
+            applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
                 if (!spellCaster.cast(item.id, player)) {
@@ -467,10 +1541,17 @@ function keyPressed(event) {
                 }
                 return false;
             }
-            hotkeyMessage = item
-                ? pressedKey.toUpperCase() + ": " + item.name + " (effect coming later)"
-                : pressedKey.toUpperCase() + ": No item assigned (press E)";
-            hotkeyMessageFrames = 100;
+            if (!item) {
+                showMessage(pressedKey.toUpperCase() + ": No item assigned (press TAB)", 100);
+                return false;
+            }
+            const result = useItem(item.id, {
+                player, inventory, enemies: inTown ? villagers : encounter ? encounter.targets(enemies) : enemies,
+                walls, effects: spellCaster.effects, onDefeat: dropXp
+            });
+            // Fire bombs in town catch villagers, not enemies.
+            if (inTown) result.message = result.message.replace("enemies", "villagers").replace("enemy", "villager");
+            showMessage(result.message, 100);
         }
         return false;
     }
@@ -482,8 +1563,7 @@ function keyPressed(event) {
  */
 function windowResized() {
     resizeCanvas(windowWidth, windowHeight);
-    camera.setView(width, height);
-    lighting.resize(width, height);
+    syncViewport();
 }
 
 // p5.js global mode finds these callbacks on window. Functions in a module are

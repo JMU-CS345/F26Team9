@@ -1,0 +1,108 @@
+import { drawItemIcon } from "./itemIcons.js";
+import { UI, pixelPanel, pixelBox, keycap, fitMenu } from "./pixelUI.js";
+
+/** One-time controls screen shown before the player chooses a class. */
+export class GameplayControls {
+    constructor() {
+        this.isOpen = false;
+    }
+
+    /** Opens the controls screen. */
+    show() {
+        this.isOpen = true;
+    }
+
+    /** Consumes input while open. Only a fresh Space press closes the screen. */
+    handleKey(key, repeat = false) {
+        if (!this.isOpen) return false;
+        if (key === " " && !repeat) this.isOpen = false;
+        return true;
+    }
+
+    /** Draws movement and hotbar examples using the original game artwork. */
+    display(player, inventory) {
+        if (!this.isOpen) return;
+        push();
+        noStroke();
+        fill(0, 0, 0, 175);
+        rect(0, 0, width, height);
+        fitMenu(580, 460);
+        const cx = width / 2;
+        const top = height / 2 - 230;
+        pixelPanel(cx - 290, top, 580, 460);
+        textAlign(CENTER, CENTER);
+        fill(255);
+        textSize(26);
+        text("Gameplay Controls", cx, top + 37);
+
+        // Movement diagram: one of the same animation frames used in the dungeon.
+        const mx = cx - 163;
+        textSize(17);
+        text("Movement", mx, top + 75);
+        keycap("W", mx, top + 108);
+        keycap("A", mx - 54, top + 157);
+        keycap("D", mx + 54, top + 157);
+        keycap("S", mx, top + 206);
+        image(player.sprites.south[0], mx - 26, top + 131, 52, 52);
+        stroke(UI.edge);
+        strokeWeight(1);
+        line(cx - 54, top + 65, cx - 54, top + 240);
+        noStroke();
+
+        // Show an example starting hotbar without changing the inventory.
+        const hx = cx + 109;
+        fill(255);
+        textSize(17);
+        text("Hotbar", hx, top + 75);
+        for (let i = 0; i < inventory.keys.length; i++) {
+            const key = inventory.keys[i];
+            const item = inventory.getItem(["fire_bolt", "healing_potion"][i]);
+            const x = hx - 108 + i * 72;
+            keycap(key.toUpperCase(), x, top + 108);
+            pixelBox(x - 32, top + 129, 64, 64, false, 4);
+            if (item) {
+                drawItemIcon(item, x - 16, top + 136, 32);
+                fill(255);
+                textSize(11);
+                const quantity = item.type === "potion" || item.type === "tool"
+                    ? " x" + 1 : "";
+                text(item.shortName + quantity, x, top + 181);
+            } else {
+                fill(UI.muted);
+                textSize(17);
+                text("-", x, top + 161);
+            }
+        }
+        fill(UI.muted);
+        textSize(12);
+        text("Press H / J / K / L to use your hotbar.", hx, top + 213);
+        text("Assign items in your inventory.", hx, top + 230);
+
+        stroke(UI.edge);
+        line(cx - 254, top + 251, cx + 254, top + 251);
+        noStroke();
+        keycap("ESC", cx - 85, top + 276, 48);
+        keycap("TAB", cx + 85, top + 276, 48);
+        fill(255);
+        textSize(13);
+        text("Settings", cx - 85, top + 301);
+        text("Inventory", cx + 85, top + 301);
+        keycap("SPACE", cx - 159, top + 333, 65);
+        fill(UI.muted);
+        textSize(13);
+        text("Interact within the dungeon / select in menus", cx + 35, top + 333);
+        fill(255); textSize(15);
+        text("Menus:", cx - 153, top + 360);
+        fill(UI.muted); textSize(13);
+        text("W/S to navigate · A/D to adjust · TAB to close", cx + 42, top + 360);
+        text("Inventory: WASD to move     M: Expand map", cx, top + 381);
+        stroke(UI.edge);
+        line(cx, top + 390, cx, top + 399);
+        noStroke();
+        fill(255);
+        textSize(16);
+        keycap("SPACE", cx - 91, top + 418, 65);
+        text("Press SPACE to continue", cx + 50, top + 418);
+        pop();
+    }
+}

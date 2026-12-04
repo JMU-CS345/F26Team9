@@ -1,0 +1,263 @@
+import { gameSettings } from "../config/gameSettings.js";
+import { DIRECTION_VECTORS, Projectile, LightningStrike, HealBurst } from "./spellEffects.js";
+
+// How far in front of the caster's center a spell appears.
+const CAST_OFFSET = 22;
+
+// Health restored by the heal spell.
+export const HEAL_AMOUNT = 30;
+
+// How far lightning reaches from the caster.
+const LIGHTNING_RANGE = 140;
+
+// Numeric spell defaults; the same entries generate the developer controls.
+export const SPELL_PARAMETERS = {
+    fire_bolt: { damage: 1, speed: 7, range: 520, lightRadius: 85, manaCost: 8, cooldown: 30 },
+    ice_shard: { damage: 1, speed: 8, range: 460, lightRadius: 80, manaCost: 8, cooldown: 30 },
+    mind_spike: { damage: 2, speed: 9, range: 520, lightRadius: 80, manaCost: 12, cooldown: 36 },
+    stone_shot: { damage: 2, speed: 5, range: 340, lightRadius: 60, manaCost: 8, cooldown: 40 },
+    lightning: { damage: 2, range: LIGHTNING_RANGE, lightRadius: 100, manaCost: 15, cooldown: 60 },
+    heal_spell: { heal: HEAL_AMOUNT, lightRadius: 60, manaCost: 20, cooldown: 120 }
+};
+
+export function defineSpellSettings(prefix, id, boss = false) {
+    const base = SPELL_PARAMETERS[id];
+    const define = (key, label, initial, min, max, step, priority) =>
+        gameSettings.define(prefix + "." + id + "." + key, label, initial, min, max, step, { priority });
+    if (base.damage !== undefined) define("damage", "Base damage", base.damage, 0, 50, 1, 0);
+    if (base.speed !== undefined) {
+        define("speed", "Projectile speed", base.speed, 0.5, 20, 0.5, 1);
+        define("size", "Projectile size (x)", 1, 0.25, 2, 0.1, 2);
+        define("spriteBrightness", "Projectile brightness (x)", 1, 0, 1.5, 0.05, 4);
+        define("collisionRadius", "Collision radius", 0, 0, 20, 1, 8);
+    }
+    if (!boss) {
+        define("manaCost", "Mana cost", base.manaCost, 0, 100, 1, 3);
+        define("cooldown", "Cooldown (frames)", base.cooldown, 0, 240, 5, 6);
+    }
+    if (base.range !== undefined) define("range", "Maximum range", base.range, 25, 1000, 5, 7);
+    define("effectBrightness", "Effect brightness (x)", 1, 0, 2, 0.05, 5);
+    define("lightScale", "Light radius (x)", 1, 0.25, 2, 0.1, 9);
+    if (base.heal !== undefined && !boss) define("heal", "Healing amount", base.heal, 0, 200, 5, 0);
+}
+
+function projectileStyle(tuning, caster, size = [48, 36]) {
+    return { speed: tuning.speed, range: tuning.range, damage: spellDamage(tuning.damage, caster),
+        size: size.map(value => value * (tuning.size ?? 1)), sizeScale: tuning.size ?? 1, lightRadius: tuning.lightRadius * (tuning.lightScale ?? 1),
+        spriteBrightness: tuning.spriteBrightness ?? 1, effectBrightness: tuning.effectBrightness ?? 1,
+        collisionRadius: tuning.collisionRadius ?? 0 };
+}
+
+/**
+ * Damage a spell deals: its base damage plus the caster's gear bonus (the Arcane Staff).
+ * @param {number} base - The spell's own damage.
+ * @param {Entity} caster - Entity casting the spell.
+ * @returns {number} Total damage.
+ */
+export function spellDamage(base, caster) {
+    const power = base + ((caster && caster.spellPower) || 0);
+    return caster?.isBoss ? power * (caster.setting?.("spellDamage", 1) ?? 1) : power;
+}
+
+/**
+ * Spell definitions keyed by inventory item id.
+ * cooldown is in 60 FPS frames; manaCost is taken from the caster's stats, if it
+ * has any; create() returns the new effect.
+ * create() receives the walls (or null) so spells can stop where a wall is.
+ */
+export const SPELLS = {
+    fire_bolt: {
+        cooldown: SPELL_PARAMETERS.fire_bolt.cooldown,
+        manaCost: SPELL_PARAMETERS.fire_bolt.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.fire_bolt) => new Projectile(x, y, dir, {
+            sheet: art.fireball, compact: (art.fireCompact ?? art.compact) ? "elemental" : null, trail: art.fireTrail, ...projectileStyle(tuning, caster), lightColor: [1.0, 0.55, 0.2], sparkColor: [255, 170, 70],
+            wobble: { amplitude: 3, wavelength: 220 }
+        })
+    },
+    ice_shard: {
+        cooldown: SPELL_PARAMETERS.ice_shard.cooldown,
+        manaCost: SPELL_PARAMETERS.ice_shard.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.ice_shard) => new Projectile(x, y, dir, {
+            sheet: art.iceball, compact: (art.iceCompact ?? art.compact) ? "elemental" : null, trail: art.iceTrail, ...projectileStyle(tuning, caster), lightColor: [0.45, 0.75, 1.0], sparkColor: [140, 200, 255],
+            wobble: { amplitude: 2, wavelength: 240 }
+        })
+    },
+    // Mind's starting spell: a fast psychic bolt that hits harder but costs more mana.
+    mind_spike: {
+        cooldown: SPELL_PARAMETERS.mind_spike.cooldown,
+        manaCost: SPELL_PARAMETERS.mind_spike.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.mind_spike) => new Projectile(x, y, dir, {
+            sheet: art.mind || art.iceball, compact: art.mind ? "mind" : (art.iceCompact ?? art.compact) ? "elemental" : null, trail: art.mindTrail,
+            tint: art.mind ? null : [205, 140, 255], ...projectileStyle(tuning, caster), lightColor: [0.75, 0.45, 1.0], sparkColor: [200, 150, 255],
+            wobble: { amplitude: 4, wavelength: 160 }
+        })
+    },
+    // Earth's starting spell: a slow, heavy rock with a short reach.
+    stone_shot: {
+        cooldown: SPELL_PARAMETERS.stone_shot.cooldown,
+        manaCost: SPELL_PARAMETERS.stone_shot.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.stone_shot) => new Projectile(x, y, dir, {
+            sheet: art.stone || art.fireball, compact: art.stone ? "stone" : (art.fireCompact ?? art.compact) ? "elemental" : null, trail: art.stoneTrail,
+            tint: art.stone ? null : [175, 140, 105], ...projectileStyle(tuning, caster, [40, 40]), lightColor: [0.7, 0.55, 0.35], sparkColor: [170, 140, 100]
+        })
+    },
+    lightning: {
+        cooldown: SPELL_PARAMETERS.lightning.cooldown,
+        manaCost: SPELL_PARAMETERS.lightning.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.lightning) => {
+            // The bolt ends at the first wall in its path.
+            const reach = walls ? walls.castRay(x, y, dir, tuning.range) : tuning.range;
+            return new LightningStrike(x, y, x + dir[0] * reach, y + dir[1] * reach,
+                art.sparkle, spellDamage(tuning.damage, caster), tuning);
+        }
+    },
+    heal_spell: {
+        cooldown: SPELL_PARAMETERS.heal_spell.cooldown,
+        manaCost: SPELL_PARAMETERS.heal_spell.manaCost,
+        create: (art, x, y, dir, caster, walls, tuning = SPELL_PARAMETERS.heal_spell) => {
+            // Minibosses have no stats; they heal through their own heal().
+            if (caster.stats) caster.stats.heal(tuning.heal);
+            else if (caster.heal) caster.heal();
+            return new HealBurst(caster, art.healing || art.sparkle, tuning);
+        }
+    }
+};
+
+for (const id of Object.keys(SPELLS)) defineSpellSettings("Spells", id);
+
+/** Casts spells, tracks cooldowns, and owns every active spell effect. */
+export class SpellCaster {
+    /**
+     * @param {Object} art - Sprite sheets: {fireball, iceball, sparkle}.
+     */
+    constructor(art, balance = null) {
+        this.balance = balance;
+        this.art = art;
+        this.effects = [];
+        this.cooldowns = {};
+        this.cooldownTotals = {};
+
+        // Walls that stop spells; set by the game once the world exists.
+        this.walls = null;
+    }
+
+    /**
+     * Checks whether an item id is a spell this caster knows.
+     * @param {string} id - Inventory item id.
+     * @returns {boolean} True if it can be cast.
+     */
+    knows(id) {
+        return Object.prototype.hasOwnProperty.call(SPELLS, id);
+    }
+
+    /**
+     * @param {string} id - Spell id.
+     * @returns {number} Frames until the spell can be cast again (0 when ready).
+     */
+    cooldownRemaining(id) {
+        return this.cooldowns[id] || 0;
+    }
+
+    tuning(id, caster) {
+        const base = SPELL_PARAMETERS[id];
+        const prefix = caster.isBoss ? "Minibosses." + caster.type + ".Spells." + id : "Spells." + id;
+        const result = { ...base };
+        for (const key of [...Object.keys(base), "size", "spriteBrightness", "effectBrightness", "lightScale", "collisionRadius"]) {
+            const value = this.balance?.get(prefix + "." + key);
+            if (value !== undefined) result[key] = value;
+        }
+        return result;
+    }
+
+    /**
+     * Casts a spell from the caster's center in the direction it faces.
+     * @param {string} id - Spell id.
+     * @param {Entity} caster - Entity casting the spell.
+     * @param {number[]|null} aim - Optional unit vector to cast along instead of the
+     *   caster's facing (minibosses aim straight at the player).
+     * @returns {boolean} True if the spell was cast; false if unknown, recharging,
+     *   or the caster does not have enough mana.
+     */
+    cast(id, caster, aim = null) {
+        if (!this.knows(id) || this.cooldownRemaining(id) > 0) return false;
+        const tuning = this.tuning(id, caster);
+        const cost = tuning.manaCost || 0;
+        if (caster.stats && !caster.stats.spendMana(cost)) return false;
+
+        const dir = aim || DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
+        const [originX, originY] = this.castOrigin(caster);
+
+        // Never start a spell on the far side of a wall the caster is facing.
+        const offset = this.walls
+            ? this.walls.castRay(originX, originY, dir, CAST_OFFSET) : CAST_OFFSET;
+        const x = originX + dir[0] * offset;
+        const y = originY + dir[1] * offset;
+
+        const effect = SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning);
+        // Lets whatever the effect hits tell which spell it was (villagers react per spell).
+        effect.spell = id;
+        this.effects.push(effect);
+        this.cooldowns[id] = tuning.cooldown;
+        this.cooldownTotals[id] = tuning.cooldown;
+        return true;
+    }
+
+    /**
+     * Where a spell starts: the caster's center, unless that point is inside or
+     * past a wall. A caster's head may overlap a wall in front of it, so in that
+     * case the spell starts from the furthest clear point between the caster's
+     * feet (which never enter walls) and its center.
+     * @param {Entity} caster - Entity casting the spell.
+     * @returns {number[]} [x, y] in world pixels.
+     */
+    castOrigin(caster) {
+        const centerX = caster.x + caster.size / 2;
+        const centerY = caster.y + caster.size / 2;
+        if (!this.walls || !caster.getHitbox) return [centerX, centerY];
+
+        const feet = caster.getHitbox();
+        const feetX = feet.x + feet.w / 2;
+        const feetY = feet.y + feet.h / 2;
+        const length = Math.hypot(centerX - feetX, centerY - feetY);
+        if (length === 0) return [centerX, centerY];
+
+        const toCenter = [(centerX - feetX) / length, (centerY - feetY) / length];
+        const clear = this.walls.castRay(feetX, feetY, toCenter, length);
+        return [feetX + toCenter[0] * clear, feetY + toCenter[1] * clear];
+    }
+
+    /**
+     * Advances cooldowns and effects, and removes finished effects.
+     * @param {number} frameScale - Elapsed time in 60 FPS frames.
+     * @param {number} w - Canvas width.
+     * @param {number} h - Canvas height.
+     */
+    update(frameScale, w, h, enemies = [], onDefeat = null) {
+        for (const id of Object.keys(this.cooldowns)) {
+            this.cooldowns[id] = Math.max(0, this.cooldowns[id] - frameScale);
+        }
+        for (const effect of this.effects) {
+            effect.update(frameScale, w, h, this.walls, enemies);
+            if (onDefeat && effect.defeatedEnemy) {
+                onDefeat(effect.defeatedEnemy);
+                effect.defeatedEnemy = null; // Never drop XP twice for one kill.
+            }
+            // Lightning and bombs can defeat several enemies at once.
+            if (onDefeat && effect.defeatedEnemies && effect.defeatedEnemies.length) {
+                for (const enemy of effect.defeatedEnemies) onDefeat(enemy);
+                effect.defeatedEnemies = [];
+            }
+        }
+        this.effects = this.effects.filter(effect => !effect.done);
+    }
+
+    /** @returns {Object[]} Lights from every active effect. */
+    getLights() {
+        return this.effects.flatMap(effect => effect.getLights());
+    }
+
+    /** Draws every active effect. Call after the lighting pass so effects stay bright. */
+    display(view) {
+        for (const effect of this.effects) effect.display(view);
+    }
+}

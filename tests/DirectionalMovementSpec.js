@@ -1,9 +1,10 @@
-import { Entity } from "../src/entity.js";
-import { Player, PlayerStats, StatBars } from "../src/player.js";
-import { DeveloperMenu } from "../src/developerMenu.js";
+import { GameSettings } from "../src/config/gameSettings.js";
+import { Entity } from "../src/entities/entity.js";
+import { Player, PlayerStats, StatBars } from "../src/entities/player.js";
+import { DeveloperMenu } from "../src/ui/developerMenu.js";
 import { createPlayerSprites } from "../src/sketch.js";
-import { SpellCaster } from "../src/spellCaster.js";
-import { Inventory, ITEM_CATALOG } from "../src/inventory.js";
+import { SpellCaster } from "../src/combat/spellCaster.js";
+import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
 
 /**
  * Jasmine tests for MageQuest's shared movement and facing logic.
@@ -532,15 +533,17 @@ describe("Developer menu settings", function () {
         expect(developer.isOpen).toBe(false);
     });
 
-    it("uses P-style toggle and W/S/A/D navigation", function () {
+    it("uses P-style toggle and arrow navigation", function () {
         const { player, developer } = makeMenu();
         developer.toggle();
+        developer.handleInput("arrowdown");
+        developer.handleInput("enter");
         expect(developer.isOpen).toBe(true);
-        developer.handleInput("s"); // select Base Speed
+        developer.handleInput("arrowdown"); // select Base Speed
         expect(developer.selectedSetting).toBe(1);
-        developer.handleInput("d");
+        developer.handleInput("arrowright");
         expect(player.speed).toBe(2.25);
-        developer.handleInput("a");
+        developer.handleInput("arrowleft");
         expect(player.speed).toBe(2);
         developer.toggle();
         expect(developer.isOpen).toBe(false);
@@ -549,7 +552,9 @@ describe("Developer menu settings", function () {
     it("makes friction adjustable and persistent", function () {
         const { player, storage, developer } = makeMenu();
         developer.toggle();
-        developer.handleInput("d");
+        developer.handleInput("arrowdown");
+        developer.handleInput("enter");
+        developer.handleInput("arrowright");
         expect(player.friction).toBe(0.3);
         developer.toggle();
         const second = new Player(100, 100);
@@ -560,12 +565,14 @@ describe("Developer menu settings", function () {
     it("adjusts acceleration and animation delay independently", function () {
         const { player, developer } = makeMenu();
         developer.toggle();
-        developer.handleInput("s");
-        developer.handleInput("s");
-        developer.handleInput("d");
+        developer.handleInput("arrowdown");
+        developer.handleInput("enter");
+        developer.handleInput("arrowdown");
+        developer.handleInput("arrowdown");
+        developer.handleInput("arrowright");
         expect(player.acceleration).toBe(0.8);
-        developer.handleInput("s");
-        developer.handleInput("a");
+        developer.handleInput("arrowdown");
+        developer.handleInput("arrowleft");
         expect(player.animationDelay).toBe(7);
         expect(player.speed).toBe(2);
     });
@@ -573,10 +580,12 @@ describe("Developer menu settings", function () {
     it("clamps adjustments to allowed bounds", function () {
         const { player, developer } = makeMenu();
         developer.toggle();
-        for (let i = 0; i < 100; i++) developer.handleInput("a");
+        developer.handleInput("arrowdown");
+        developer.handleInput("enter");
+        for (let i = 0; i < 100; i++) developer.handleInput("arrowleft");
         expect(player.friction).toBe(0.05);
-        developer.handleInput("s");
-        for (let i = 0; i < 100; i++) developer.handleInput("d");
+        developer.handleInput("arrowdown");
+        for (let i = 0; i < 100; i++) developer.handleInput("arrowright");
         expect(player.speed).toBe(8);
     });
 
@@ -595,14 +604,16 @@ describe("Developer menu settings", function () {
     it("uses a separate storage key from the regular menu", function () {
         const { storage, developer } = makeMenu();
         developer.toggle();
-        developer.handleInput("d");
+        developer.handleInput("arrowdown");
+        developer.handleInput("enter");
+        developer.handleInput("arrowright");
         expect(storage.getItem("mageQuestDeveloperSettings") !== null).toBe(true);
         expect(storage.getItem("mageQuestSettings")).toBe(null);
     });
 
     it("does not change movement settings when the menu is closed", function () {
         const { player, developer } = makeMenu();
-        developer.handleInput("d");
+        developer.handleInput("arrowright");
         expect(player.friction).toBe(0.25);
     });
 });
@@ -670,6 +681,47 @@ describe("Player stats", function () {
             expect(stats.gainExperience(310)).toBe(2);
             expect(stats.level).toBe(3);
             expect(stats.experience).toBe(10);
+        });
+
+        it("changes level directly, never going below 1", function () {
+            const stats = new PlayerStats({ maxHealth: 100, maxMana: 50 });
+            stats.takeDamage(40);
+            expect(stats.changeLevel(5)).toBe(5);
+            expect(stats.level).toBe(6);
+            expect(stats.maxHealth).toBe(150);
+            expect(stats.health).toBe(150);
+            expect(stats.maxMana).toBe(100);
+            expect(stats.changeLevel(-10)).toBe(-5);
+            expect(stats.level).toBe(1);
+            expect(stats.maxHealth).toBe(100);
+            expect(stats.health).toBe(100);
+            expect(stats.maxMana).toBe(50);
+        });
+
+        it("takes its starting stats from the chosen wizard class", function () {
+            const stats = new PlayerStats();
+            stats.applyClass("Earth");
+            expect(stats.wizardClass).toBe("Earth");
+            expect(stats.maxHealth).toBe(150);
+            expect(stats.health).toBe(150);
+            expect(stats.maxMana).toBe(30);
+            expect(stats.mana).toBe(30);
+            expect(stats.attack).toBe(50);
+            expect(stats.defense).toBe(20);
+        });
+
+        it("keeps the bars in step with the class stats", function () {
+            const stats = new PlayerStats();
+            stats.applyClass("Mind");
+            const bars = new StatBars(stats);
+            stats.takeDamage(35);
+            expect(bars.fraction("health")).toBe(0.5);
+            expect(bars.valueText("health")).toBe("35 / 70");
+            expect(bars.valueText("mana")).toBe("50 / 50");
+        });
+
+        it("rejects an unknown class", function () {
+            expect(() => new PlayerStats().applyClass("Water")).toThrow();
         });
     });
 
@@ -757,23 +809,96 @@ describe("Player stats", function () {
             expect(player.stats.health).toBeGreaterThan(player.stats.maxHealth - 50);
         });
 
-        it("lets the developer menu hit the player and add experience", function () {
-            const data = {};
-            const storage = { getItem: k => data[k] || null, setItem: (k, v) => { data[k] = v; } };
+        it("does not expose the old health, mana and level test controls", function () {
+            const storage = { getItem: () => null, setItem() {} };
             const player = new Player(0, 0);
-            const menu = new DeveloperMenu(player, { getTextSize: () => 18 }, storage,
-                new Inventory(storage));
-            menu.toggle();
-            const healthRow = menu.settings.length + ITEM_CATALOG.length;
-            for (let i = 0; i < healthRow; i++) menu.handleInput("s");
-
-            menu.handleInput("a");
-            expect(player.stats.health).toBe(player.stats.maxHealth - 15);
-
-            menu.handleInput("s");
-            menu.handleInput("s");
-            for (let i = 0; i < 4; i++) menu.handleInput("d");
-            expect(player.stats.level).toBe(2);
+            const menu = new DeveloperMenu(player, {}, storage);
+            expect(menu.categories.map(category => category.label)).toEqual(["Movement & camera"]);
+            expect(menu.rowCount).toBe(5);
         });
+    });
+});
+
+describe("Mage frame margin cleanup", function () {
+    it("clears only the detached right-margin pixels in the cached frames", function () {
+        const sheet = { get: () => ({
+            pixels: new Uint8ClampedArray(64 * 64 * 4).fill(255),
+            loadPixels() {}, updatePixels() {}
+        }) };
+        const frames = createPlayerSprites(sheet);
+        const pixels = frames.east[0].pixels;
+        expect(pixels[51 * 4 + 3]).toBe(255);
+        expect(pixels[52 * 4 + 3]).toBe(0);
+        expect(pixels[(63 * 64 + 63) * 4 + 3]).toBe(0);
+    });
+});
+
+describe("Live developer sidebar", function () {
+    function makeSidebar() {
+        const player = new Player(100, 100);
+        const storage = { getItem: () => null, setItem() {} };
+        const dev = new DeveloperMenu(player, { getTextSize: () => 18 }, storage);
+        dev.toggle();
+        return { dev, player };
+    }
+
+    it("does not consume gameplay keys as setting changes", function () {
+        const { dev, player } = makeSidebar();
+        dev.handleInput("arrowdown");
+        dev.handleInput("enter");
+        for (const key of ["w", "a", "s", "d", "h", "j", "k", "l", " "]) dev.handleInput(key);
+        expect(player.friction).toBe(0.25);
+        expect(dev.selectedSetting).toBe(0);
+        player.moveSmooth(1, 0, 500, 500);
+        expect(player.x).toBeGreaterThan(100);
+    });
+
+    it("retains the selected category after P closes and reopens it", function () {
+        const { dev } = makeSidebar();
+        dev.handleInput("arrowdown");
+        dev.handleInput("enter");
+        dev.handleInput("arrowdown");
+        dev.toggle();
+        dev.toggle();
+        expect(dev.category.label).toBe("Movement & camera");
+        expect(dev.selectedSetting).toBe(1);
+        dev.handleInput("escape");
+        expect(dev.category.label).toBe("Movement & camera");
+        dev.handleInput("shiftright");
+        expect(dev.category).toBeNull();
+    });
+
+    it("uses elapsed time for repeat and drops released keys", function () {
+        const { dev, player } = makeSidebar();
+        dev.handleInput("arrowdown");
+        dev.handleInput("enter");
+        dev.handleInput("arrowright");
+        dev.beginRepeat("arrowright", 0);
+        dev.updateRepeat(249, () => true);
+        expect(player.friction).toBe(0.3);
+        dev.updateRepeat(250, () => true);
+        expect(player.friction).toBe(0.35);
+        dev.updateRepeat(1000, () => false);
+        expect(player.friction).toBe(0.35);
+        expect(dev.heldKey).toBeNull();
+    });
+});
+
+
+describe("Developer menu shortcuts", function () {
+    it("runs a registered shortcut only with Enter, not movement or slider keys", function () {
+        const storage = { getItem: () => null, setItem: () => {} };
+        const dev = new DeveloperMenu({ stats: null }, { getTextSize: () => 18 }, storage,
+            null, null, new GameSettings({}));
+        let calls = 0;
+        dev.addAction("Teleport to town", () => calls++);
+        dev.toggle();
+        dev.categoryIndex = dev.categories.findIndex(category => category.label === "Shortcuts");
+        dev.handleInput("enter");
+        dev.handleInput("d");
+        dev.handleInput("arrowright");
+        expect(calls).toBe(0);
+        dev.handleInput("enter");
+        expect(calls).toBe(1);
     });
 });

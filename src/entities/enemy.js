@@ -1,0 +1,542 @@
+import { gameSettings } from "../config/gameSettings.js";
+import { brightSprite } from "../rendering/spriteArt.js";
+import { boxInRoom } from "../world/roomEncounter.js";
+import { Entity } from "./entity.js";
+import { EnemyProjectile } from "../combat/enemyProjectile.js";
+import { EnemyBomb } from "../combat/enemyBomb.js";
+
+// Resolve the existing sprite sheet relative to this module for Vite builds.
+export const ENEMY_SPRITE_PATH = new URL("../enemy_sprites (1).png", import.meta.url).href;
+export const ENEMY_ITEM_PATH = new URL("../assets/enemy_items.png", import.meta.url).href;
+
+// enemy_items.png is four 25px frames wide; rows are counted from zero.
+export function createEnemyItemSprites(sheet) {
+    const rows = { sword: 8, knife: 3, slime: 9, echo: 10, bomb: 7, explosion: 13 };
+    const result = {};
+    for (const [name, row] of Object.entries(rows)) {
+        result[name] = [];
+        for (let frame = 0; frame < 4; frame++) {
+            result[name].push(sheet.get(frame * 25, row * 25, 25, 25));
+        }
+    }
+    return result;
+}
+// Four enemy types, each with eight directional rows.
+export const ENEMY_REGISTRY = {};
+export const ENEMY_TYPES = [];
+
+// Add a registry entry when introducing an enemy; the menu is generated from
+// these definitions. New combat mechanics still belong in the enemy class.
+export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []) {
+    if (ENEMY_REGISTRY[type]) return;
+    ENEMY_TYPES.push(type);
+    ENEMY_REGISTRY[type] = { spriteRow, liftedFrame, attacks };
+    const prefix = "Enemies." + type;
+    const define = (key, label, initial, min, max, step, priority = 10) =>
+        gameSettings.define(prefix + "." + key, label, initial, min, max, step, { priority });
+    define("health", "Max health", 2, 1, 100, 1, 0);
+    define("damage", "Base damage", 1, 0, 50, 1, 1);
+    define("size", "Physical size", 25, 12, 40, 1, 2);
+    define("brightness", "Sprite brightness (x)", 1, 0, 1.5, 0.05, 3);
+    define("speed", "Movement speed (x)", 1, 0.25, 3, 0.25, 4);
+    define("xp", "XP reward", 20, 0, 200, 5, 5);
+    for (const attack of attacks) {
+        if (["sword", "knife", "slime"].includes(attack)) {
+            const slime = attack === "slime";
+            define(attack + ".damage", "Damage (x base)", 1, 0, 5, 0.25, 0);
+            define(attack + ".speed", "Projectile speed", slime ? 2.6 : 4, 0.5, 12, 0.5, 1);
+            define(attack + ".size", "Projectile size", 16, 8, 40, 2, 2);
+            define(attack + ".brightness", "Projectile brightness (x)", 1, 0, 1.5, 0.05, 3);
+            define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 360, 5);
+            define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 360, 5);
+            define(attack + ".range", slime ? "Attack range (0 = unlimited)" : "Attack range", slime ? 0 : 220, slime ? 0 : 25, 600, 10);
+            if (slime) {
+                define("slime.bounces", "Bounce count", 2, 0, 6, 1);
+                define("slime.count", "Projectile count", 2, 1, 6, 1);
+                define("slime.spread", "Projectile spread (rad)", 0.9, 0, 1.8, 0.1);
+            }
+        } else if (attack === "bomb") {
+            define("bomb.damage", "Bomb damage (x base)", 1, 0, 5, 0.25, 0);
+            define("bomb.size", "Bomb sprite size", 20, 10, 40, 2, 1);
+            define("bomb.brightness", "Bomb brightness (x)", 1, 0, 1.5, 0.05, 2);
+            define("bomb.radius", "Explosion radius", 50, 10, 100, 5);
+            define("bomb.fuse", "Fuse (frames)", 120, 15, 300, 15);
+        } else if (attack === "rush") {
+            define("rush.speed", "Rush speed", 5, 1, 10, 0.5);
+            define("rush.range", "Rush activation range", 180, 35, 400, 10);
+            define("rush.cooldown", "Rush cooldown (frames)", 300, 15, 600, 15);
+        } else if (attack === "swoop") {
+            define("swoop.speed", "Swoop speed", 8, 2, 16, 0.5);
+            define("swoop.duration", "Swoop duration (frames)", 25, 5, 45, 5);
+            define("swoop.range", "Swoop range", 200, 25, 400, 10);
+            define("swoop.cooldown", "Swoop cooldown (frames)", 180, 15, 360, 15);
+        }
+    }
+}
+registerEnemy("skeleton", 0, false, ["sword"]);
+registerEnemy("goblin", 1, false, ["knife", "bomb", "rush"]);
+registerEnemy("slime", 2, true, ["slime"]);
+registerEnemy("bat", 3, true, ["swoop"]);
+const DIRECTIONS = [
+    "south", "southeast", "east", "northeast",
+    "north", "northwest", "west", "southwest"
+];
+const SPRITE_SIZE = 25;
+
+/**
+ * Cuts two walking frames per direction from the existing enemy sprite sheet.
+ * The full sheet is 100 x 800 pixels (four columns and 32 rows).
+ * @param {p5.Image} sheet - Image loaded in preload() with loadImage().
+ * @param {string} type - "skeleton", "goblin", "slime", or "bat".
+ * @returns {Object} Sprites that work with Entity's animation methods.
+ */
+export function createEnemySprites(sheet, type = "skeleton") {
+    const typeIndex = ENEMY_REGISTRY[type]?.spriteRow;
+    if (typeIndex === undefined) throw new Error("Unknown enemy type: " + type);
+
+    const sprites = {};
+    for (let row = 0; row < DIRECTIONS.length; row++) {
+        const y = (typeIndex * DIRECTIONS.length + row) * SPRITE_SIZE;
+        // Entity currently alternates between two animation frames.
+        sprites[DIRECTIONS[row]] = [
+            sheet.get(0, y, SPRITE_SIZE, SPRITE_SIZE),
+            sheet.get(SPRITE_SIZE, y, SPRITE_SIZE, SPRITE_SIZE)
+        ];
+    }
+    if (ENEMY_REGISTRY[type].liftedFrame) {
+        for (let row = 0; row < DIRECTIONS.length; row++) {
+            sprites[DIRECTIONS[row]].push(sheet.get(50,
+                (typeIndex * DIRECTIONS.length + row) * SPRITE_SIZE, 25, 25));
+        }
+    }
+    return sprites;
+}
+
+/** Spawn encounters at approved markers, or one enemy per room on legacy floors. */
+export function spawnEnemies(world, tileSize, spritesByType, random = Math.random, balance = null, multiplier = 1) {
+    const types = ENEMY_TYPES;
+    const enemies = [];
+    for (let i = 1; i < world.rooms.length; i++) {
+        const room = world.rooms[i];
+        if (world.roomIds && !room.recommendedEnemyCount) continue;
+        if (world.roomIds && room.category === "Miniboss") continue;
+        const positions = [];
+        // Inset by one tile to stay away from wall art at room edges.
+        for (let row = room.y + 1; row < room.y + room.h - 1; row++) {
+            for (let col = room.x + 1; col < room.x + room.w - 1; col++) {
+                if (world.isFloor(col, row)) positions.push([col, row]);
+            }
+        }
+        if (world.roomIds) {
+            positions.length = 0;
+            for (const [x,y] of room.markers.E) positions.push([room.x+x,room.y+y]);
+        }
+        if (!positions.length) continue;
+        if (world.roomIds) {
+            const count = Math.min(positions.length, Math.max(1, Math.round(room.recommendedEnemyCount * multiplier)));
+            const composition = room.composition === "one of each" ? types.slice() : [];
+            for (const part of room.composition.split(" + ")) {
+                const match = part.match(/^(?:(\d+) )?(skeleton|goblin|slime|bat)s?$/);
+                if (match) for (let j=0;j<Number(match[1]||1);j++) composition.push(match[2]);
+            }
+            // Use the sample composition as a base, with a seeded alternate enemy.
+            if (composition.length && random()<0.4) {
+                composition[Math.floor(random()*composition.length)]=types[Math.floor(random()*types.length)];
+            }
+            for (let j=composition.length-1;j>0;j--) {
+                const k=Math.floor(random()*(j+1));
+                [composition[j],composition[k]]=[composition[k],composition[j]];
+            }
+            const entry=room.doors.find(door=>door.side===room.entrySide);
+            if (entry) positions.sort((a,b)=>{
+                const [x,y]=entry.tiles[0];
+                const distance=([c,r])=>Math.abs(c-room.x-x)+Math.abs(r-room.y-y);
+                return distance(b)-distance(a);
+            });
+            for (let j=0;j<count;j++) {
+                // Reserve the closest alternatives to the entry until necessary.
+                const choice = Math.floor(random()*Math.max(1,positions.length-(positions.length>count-j?1:0)));
+                const [col,row] = positions.splice(choice,1)[0];
+                const type = composition[j] ?? types[Math.floor(random()*types.length)];
+                const enemy = new Enemy((col+0.5)*tileSize-SPRITE_SIZE/2,
+                    (row+0.5)*tileSize-SPRITE_SIZE/2,spritesByType[type]||{},
+                    {type,speed:0.85+0.3*random(),random,health:2,balance});
+                enemy.roomId=room.id;
+                if (type==="slime") enemy.hopPause=20+random()*50;
+                enemies.push(enemy);
+            }
+            continue;
+        }
+        const type = types[(i - 1) % types.length];
+        const choice = Math.min(positions.length - 1, Math.floor(random() * positions.length));
+        const [col, row] = positions[choice];
+        const speed = 0.85 + 0.3 * random();
+        const enemy = new Enemy((col + 0.5) * tileSize - SPRITE_SIZE / 2,
+            (row + 0.5) * tileSize - SPRITE_SIZE / 2,
+            spritesByType[type] || {}, { type, speed, random, health: 2, balance });
+        if (world.roomIds) enemy.roomId = room.id;
+        enemies.push(enemy);
+    }
+    return enemies;
+}
+
+/** Basic dungeon enemy. Movement, facing, and drawing come from Entity. */
+export class Enemy extends Entity {
+    /**
+     * @param {number} x - Starting x-coordinate in world pixels.
+     * @param {number} y - Starting y-coordinate in world pixels.
+     * @param {Object} sprites - Directional frames from createEnemySprites().
+     * @param {Object} stats - Optional health, speed, and damage values.
+     */
+    constructor(x, y, sprites = {}, stats = {}) {
+        super(x, y, SPRITE_SIZE, stats.speed ?? 1, sprites);
+        this.maxHealth = stats.health ?? 3;
+        this.health = this.maxHealth;
+        this.hitFlash = 0;
+        this.damage = stats.damage ?? 1;
+        this.type = stats.type ?? "skeleton";
+        this.balance = stats.balance || null;
+        this.balancePrefix = "Enemies." + this.type;
+        this.baseSpeed = this.speed;
+        this.baseHealth = this.maxHealth;
+        this.baseDamage = this.damage;
+        this.baseSize = this.size;
+        this.brightness = 1;
+        this.random = stats.random ?? Math.random;
+        // Stagger first throws so spawned skeletons do not all fire together.
+        this.throwCooldown = 60 + this.random() * 60;
+        this.hopPause = 0; // Slimes briefly rest after each completed hop.
+        this.swoopCooldown = 120 + this.random() * 90;
+        this.swoopFrames = 0;
+        this.knifeCooldown = this.type === "goblin" ? 90 + this.random() * 90 : 0;
+        this.rushCooldown = 180 + this.random() * 120;
+        this.rushFrames = 0;
+        this.placeholderColor = [180, 60, 60];
+        // Minibosses attack faster (attackRate < 1 shortens every attack cooldown)
+        // and throw several projectiles at once (volley). Normal enemies use 1 and 1.
+        this.attackRate = stats.attackRate ?? 1;
+        this.volley = stats.volley ?? 1;
+    }
+
+    setting(key, fallback) {
+        return this.balance?.get(this.balancePrefix + "." + key) ?? fallback;
+    }
+
+    syncBalance(world, tileSize, walls, others, player) {
+        if (!this.balance || !this.isAlive()) return;
+        const max = this.isBoss ? this.baseHealth * this.setting("health", 1) : this.setting("health", this.baseHealth);
+        if (max !== this.maxHealth) {
+            this.health = this.health * max / this.maxHealth;
+            this.maxHealth = max;
+        }
+        this.damage = this.isBoss ? this.baseDamage * this.setting("damage", 1) : this.setting("damage", this.baseDamage);
+        this.speed = this.baseSpeed * this.setting("speed", 1);
+        this.brightness = this.setting("brightness", 1);
+        const size = this.isBoss ? this.baseSize * this.setting("size", 1) : this.setting("size", this.baseSize);
+        this.tryResize(size, world, tileSize, walls, others, player);
+    }
+
+    /** Preserve the center and leave a blocked size change pending. */
+    tryResize(size, world, tileSize, walls, others = [], player = null) {
+        if (size === this.size) { this.pendingSize = null; return true; }
+        this.pendingSize = size;
+        if (this.rushFrames > 0 || this.swoopFrames > 0) return false;
+        const x = this.x + (this.size - size) / 2;
+        const y = this.y + (this.size - size) / 2;
+        for (let row = Math.floor(y / tileSize); row <= Math.floor((y + size - 0.001) / tileSize); row++) {
+            for (let col = Math.floor(x / tileSize); col <= Math.floor((x + size - 0.001) / tileSize); col++) {
+                if (!world.isFloor(col, row)) return false;
+            }
+        }
+        if (world.confineEnemies !== false && !boxInRoom(world, this.roomId, { x, y, w: size, h: size }, tileSize)) return false;
+        if (walls.overlaps({ x, y, w: size, h: size })) return false;
+        if ([...others, ...(player ? [player] : [])].some(other => other !== this &&
+            (!other.isAlive || other.isAlive()) && x < other.x + other.size && x + size > other.x &&
+            y < other.y + other.size && y + size > other.y)) return false;
+        this.x = x; this.y = y; this.size = size;
+        this.hitbox = { x: 0, y: 0, w: size, h: size };
+        this.wanderTarget = null;
+        this.pendingSize = null;
+        return true;
+    }
+
+    projectileOptions(kind) {
+        return { speed: this.setting(kind + ".speed", kind === "slime" ? 2.6 : 4),
+            size: this.setting(kind + ".size", 16), brightness: this.setting(kind + ".brightness", 1),
+            life: this.setting(kind + ".life", kind === "slime" ? 200 : 80),
+            bounces: this.setting(kind + ".bounces", 2) };
+    }
+
+    /**
+     * Throws `count` projectiles in a fan centered on (dx, dy).
+     * @param {number} spread - Angle in radians between neighboring projectiles.
+     */
+    throwVolley(projectiles, x, y, dx, dy, kind, count, spread) {
+        const angle = Math.atan2(dy, dx);
+        for (let i = 0; i < count; i++) {
+            const a = angle + (i - (count - 1) / 2) * spread;
+            const shot = new EnemyProjectile(x, y, Math.cos(a), Math.sin(a), kind, this.damage * this.setting(kind + ".damage", 1), this.projectileOptions(kind));
+            shot.roomId = this.roomId;
+            projectiles.push(shot);
+        }
+    }
+
+    withinHome(world,tileSize,x,y) {
+        return world.confineEnemies === false || boxInRoom(world,this.roomId,
+            {x,y,w:this.size,h:this.size},tileSize);
+    }
+
+    /** Move one tile at a time, selecting neighboring floor tiles at random. */
+    updateWander(world, tileSize, walls, others = [], frameScale = 1) {
+        if (!this.isAlive()) return;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 1;
+        if (time === 0) return;
+        if (this.type === "slime" && this.hopPause > 0) {
+            this.hopPause = Math.max(0, this.hopPause - time);
+            this.updateAnimation(false, time);
+            return;
+        }
+
+        if (!this.wanderTarget) {
+            const col = Math.floor((this.x + this.size / 2) / tileSize);
+            const row = Math.floor((this.y + this.size / 2) / tileSize);
+            const choices = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => {
+                if (!world.isFloor(col + dx, row + dy)) return false;
+                const x = (col + dx + 0.5) * tileSize - this.size / 2;
+                const y = (row + dy + 0.5) * tileSize - this.size / 2;
+                return this.withinHome(world,tileSize,x,y) && !walls.overlaps({ x, y, w: this.size, h: this.size });
+            });
+            if (!choices.length) {
+                this.updateAnimation(false, time);
+                return;
+            }
+            const [dx, dy] = choices[Math.floor(this.random() * choices.length)];
+            this.wanderTarget = [
+                (col + dx + 0.5) * tileSize - this.size / 2,
+                (row + dy + 0.5) * tileSize - this.size / 2
+            ];
+        }
+
+        const [targetX, targetY] = this.wanderTarget;
+        const dx = targetX - this.x;
+        const dy = targetY - this.y;
+        const distance = Math.hypot(dx, dy);
+        const step = Math.min(distance, this.speed * time);
+        if (step === 0) {
+            this.wanderTarget = null;
+            this.updateAnimation(false, time);
+            return;
+        }
+        const x = this.x + dx / distance * step;
+        const y = this.y + dy / distance * step;
+        const overlapping = others.some(other => other !== this && other.isAlive() &&
+            x < other.x + other.size && x + this.size > other.x &&
+            y < other.y + other.size && y + this.size > other.y);
+        if (overlapping || !this.withinHome(world,tileSize,x,y) || walls.overlaps({ x, y, w: this.size, h: this.size })) {
+            this.wanderTarget = null; // Pick a different route next update.
+            this.updateAnimation(false, time);
+            return;
+        }
+        this.x = x;
+        this.y = y;
+        this.updateDirection(dx, dy);
+        this.updateAnimation(true, time);
+        if (step === distance) {
+            this.wanderTarget = null;
+            return true; // Reached the next tile: a slime has landed.
+        }
+    }
+
+    /** Throw a sword toward the player every two seconds while in range. */
+    updateSkeletonAttack(player, projectiles, frameScale = 1) {
+        if (this.type !== "skeleton" || !this.isAlive()) return;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
+        if (!time) return;
+        this.throwCooldown -= time;
+        if (this.throwCooldown > 0) return;
+
+        const x = this.x + this.size / 2;
+        const y = this.y + this.size / 2;
+        const dx = player.x + player.size / 2 - x;
+        const dy = player.y + player.size / 2 - y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 1 || distance > this.setting("sword.range", 220)) return;
+
+        this.throwVolley(projectiles, x, y, dx, dy, "sword", this.volley, 0.3);
+        this.throwCooldown = this.setting("sword.cooldown", 120) * this.attackRate; // Two seconds at 60 FPS.
+        this.updateDirection(dx, dy);
+    }
+
+    /** Goblins throw knives while wandering instead of chasing the player. */
+    updateGoblinAttack(player, projectiles, frameScale = 1) {
+        if (this.type !== "goblin" || !this.isAlive()) return;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
+        if (!time || this.rushFrames > 0 || (player.stats && !player.stats.isAlive())) return;
+        this.knifeCooldown -= time;
+        if (this.knifeCooldown > 0) return;
+
+        const x = this.x + this.size / 2;
+        const y = this.y + this.size / 2;
+        const dx = player.x + player.size / 2 - x;
+        const dy = player.y + player.size / 2 - y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 1 || distance > this.setting("knife.range", 220)) return;
+
+        this.throwVolley(projectiles, x, y, dx, dy, "knife", this.volley, 0.3);
+        this.knifeCooldown = this.setting("knife.cooldown", 150) * this.attackRate; // Two and a half seconds at 60 FPS.
+        this.updateDirection(dx, dy);
+    }
+
+    /** Rush toward a nearby player, dropping one timed bomb when the rush ends. */
+    updateGoblinRush(player, world, tileSize, walls, others = [], bombs = [], frameScale = 1) {
+        if (this.type !== "goblin" || !this.isAlive()) return false;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
+        if (!time) return this.rushFrames > 0;
+        if (player.stats && !player.stats.isAlive()) return false;
+        if (this.rushFrames <= 0) {
+            this.rushCooldown -= time;
+            if (this.rushCooldown > 0) return false;
+            const dx = player.x + player.size / 2 - this.x - this.size / 2;
+            const dy = player.y + player.size / 2 - this.y - this.size / 2;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 35 || distance > this.setting("rush.range", 180)) return false;
+            this.rushDx = dx / distance;
+            this.rushDy = dy / distance;
+            this.rushFrames = 24;
+            this.rushCooldown = this.setting("rush.cooldown", 300) * this.attackRate;
+            this.wanderTarget = null;
+        }
+        const travel = Math.min(time, this.rushFrames) * this.setting("rush.speed", 5);
+        const steps = Math.ceil(travel / 2); // Check collision in small steps.
+        for (let i = 0; i < steps; i++) {
+            const toPlayer = Math.hypot(player.x - this.x, player.y - this.y);
+            if (toPlayer <= 36 + (this.size - SPRITE_SIZE)) { this.rushFrames = 0; break; }
+            const x = this.x + this.rushDx * travel / steps;
+            const y = this.y + this.rushDy * travel / steps;
+            const corners = [[0, 0], [this.size, 0], [0, this.size], [this.size, this.size]];
+            const floor = corners.every(([ox, oy]) => world.isFloor(
+                Math.floor((x + ox - (ox ? 0.01 : 0)) / tileSize),
+                Math.floor((y + oy - (oy ? 0.01 : 0)) / tileSize)));
+            const overlap = others.some(other => other !== this && other.isAlive() &&
+                x < other.x + other.size && x + this.size > other.x &&
+                y < other.y + other.size && y + this.size > other.y);
+            if (!floor || overlap || !this.withinHome(world,tileSize,x,y) || walls.overlaps({ x, y, w: this.size, h: this.size })) {
+                this.rushFrames = 0;
+                break;
+            }
+            this.x = x;
+            this.y = y;
+        }
+        this.rushFrames = Math.max(0, this.rushFrames - time);
+        this.updateDirection(this.rushDx, this.rushDy);
+        this.updateAnimation(true, time);
+        if (!this.rushFrames) bombs.push(new EnemyBomb(
+            this.x + this.size / 2, this.y + this.size / 2, this.damage * this.setting("bomb.damage", 1), {
+                size: this.setting("bomb.size", 20), radius: this.setting("bomb.radius", 50),
+                brightness: this.setting("bomb.brightness", 1), fuse: this.setting("bomb.fuse", 120)
+            }));
+        return true;
+    }
+
+    /** Two bouncing slime balls spread toward the player on each landing. */
+    updateSlimeAttack(player, projectiles, landed) {
+        if (this.type !== "slime" || !this.isAlive() || !landed) return;
+        this.hopPause = this.setting("slime.cooldown", 45) * this.attackRate;
+        const x = this.x + this.size / 2;
+        const y = this.y + this.size / 2;
+        const range = this.setting("slime.range", 0);
+        if (range > 0 && Math.hypot(player.x + player.size / 2 - x, player.y + player.size / 2 - y) > range) return;
+        // Two balls 0.9 radians apart; a miniboss's volley adds more to the fan.
+        this.throwVolley(projectiles, x, y, player.x + player.size / 2 - x,
+            player.y + player.size / 2 - y, "slime", (this.setting("slime.count", 1 + this.volley) || 1 + this.volley), this.setting("slime.spread", 0.9));
+    }
+
+    /** Rush along a fixed direction, checking walls and other enemies each step. */
+    updateBatSwoop(player, world, tileSize, walls, others = [], frameScale = 1) {
+        if (this.type !== "bat" || !this.isAlive()) return false;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
+        if (!time) return this.swoopFrames > 0;
+        if (this.swoopFrames <= 0) {
+            this.swoopCooldown -= time;
+            if (this.swoopCooldown > 0) return false;
+            if (player.stats && !player.stats.isAlive()) return false;
+            const dx = player.x + player.size / 2 - this.x - this.size / 2;
+            const dy = player.y + player.size / 2 - this.y - this.size / 2;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 1 || distance > this.setting("swoop.range", 200)) return false;
+            this.swoopDx = dx / distance;
+            this.swoopDy = dy / distance;
+            this.swoopFrames = this.setting("swoop.duration", 25);
+            this.swoopCooldown = this.setting("swoop.cooldown", 180) * this.attackRate;
+            this.swoopHit = false;
+            this.wanderTarget = null;
+        }
+        const travel = Math.min(time, this.swoopFrames) * this.setting("swoop.speed", 8);
+        const steps = Math.ceil(travel / 2); // Don't skip narrow walls or player hits.
+        for (let i = 0; i < steps; i++) {
+            const x = this.x + this.swoopDx * travel / steps;
+            const y = this.y + this.swoopDy * travel / steps;
+            const corners = [[0, 0], [this.size, 0], [0, this.size], [this.size, this.size]];
+            const floor = corners.every(([ox, oy]) => world.isFloor(
+                Math.floor((x + ox - (ox ? 0.01 : 0)) / tileSize),
+                Math.floor((y + oy - (oy ? 0.01 : 0)) / tileSize)));
+            const overlap = others.some(other => other !== this && other.isAlive() &&
+                x < other.x + other.size && x + this.size > other.x &&
+                y < other.y + other.size && y + this.size > other.y);
+            if (!floor || overlap || !this.withinHome(world,tileSize,x,y) || walls.overlaps({ x, y, w: this.size, h: this.size })) {
+                this.swoopFrames = 0;
+                break;
+            }
+            this.x = x;
+            this.y = y;
+            if (!this.swoopHit && (!player.stats || player.stats.isAlive()) &&
+                Math.hypot(this.x + this.size / 2 - player.x - player.size / 2,
+                    this.y + this.size / 2 - player.y - player.size / 2) < this.size / 2 + player.size * 0.35) {
+                player.takeDamage(this.damage);
+                this.swoopHit = true; // Only once during this rush.
+            }
+        }
+        this.swoopFrames = Math.max(0, this.swoopFrames - time);
+        this.updateDirection(this.swoopDx, this.swoopDy);
+        this.updateAnimation(this.swoopFrames > 0, time);
+        return true;
+    }
+
+    /** Use the lifted enemy sprite during slime hops and bat swoops. */
+    getCurrentSprite() {
+        const frames = this.sprites[this.direction];
+        if (((this.type === "slime" && this.isMoving) ||
+            (this.type === "bat" && this.swoopFrames > 0)) && Array.isArray(frames) && frames[2]) {
+            return brightSprite(frames[2], this.brightness);
+        }
+        return brightSprite(super.getCurrentSprite(), this.brightness);
+    }
+
+    /** Draw the purple echo frames in front of a swooping bat. */
+    display(items = {}) {
+        push();
+        if (this.hitFlash > 0) tint(255, 60, 60);
+        super.display();
+        pop();
+        if (this.type !== "bat" || this.swoopFrames <= 0 || !items.echo?.length) return;
+        const frame = items.echo[Math.floor(this.swoopFrames / 3) % items.echo.length];
+        push();
+        imageMode(CENTER);
+        image(brightSprite(frame, this.brightness), this.x + this.size / 2 + this.swoopDx * 18,
+            this.y + this.size / 2 + this.swoopDy * 18, 20, 20);
+        pop();
+    }
+
+    /** Lowers health without allowing it to go below zero. */
+    takeDamage(amount) {
+        if (amount > 0 && this.isAlive()) {
+            this.health = Math.max(0, this.health - amount);
+            this.hitFlash = 12;
+        }
+    }
+
+    /** @returns {boolean} Whether this enemy still has health remaining. */
+    isAlive() {
+        return this.health > 0;
+    }
+}

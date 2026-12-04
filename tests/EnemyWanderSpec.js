@@ -1,6 +1,6 @@
-import { Enemy, spawnEnemies } from "../src/enemy.js";
-import { World, FLOOR, WALL, createRandom, generateWorld } from "../src/worldGenerator.js";
-import { WallCollider } from "../src/wallCollider.js";
+import { Enemy, spawnEnemies } from "../src/entities/enemy.js";
+import { World, FLOOR, WALL, createRandom, generateWorld } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 
 /** A narrow floor strip makes the possible movement directions predictable. */
 function strip() {

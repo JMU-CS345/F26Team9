@@ -53,9 +53,9 @@ Consensus Vote
 |--------|-------|-----|---------------------|
 | 1 | 11/2 | 11/8 | 11/9 |
 | 2 | 11/9 | 11/15 | 11/16 |
-| 3 | 11/16 | 11/29 | 11/30 |
-| 4 | 11/30 | 12/6 | 12/7 |
-| 5 | 12/7 | presentation day | presentation day | 
+| 3 | 11/16 | 11/29 | 11/30 | 12/4 |
+| 4 | 12/7 | 12/9 | 12/11 |
+| 5 | presentation day | 
 
 ### Meetings
 
@@ -172,7 +172,9 @@ _
 
 ### Code Review
 
-**Review turnaround:** Within 24 hours of a review request whenever possible. Team members should respond within 48 hours at the latest.
+**Review turnaround:** Whoever opens a pull request requests a reviewer on GitHub and posts the link in the team chat. The reviewer gives a first review within 24 hours. If they can't, they say so in the chat so another member can take it.
+
+**Before approving:** The reviewer runs the branch and says in the review what they tested.
 
 **Who reviews what:** Any teammate may review a pull request, but a pull request must receive approval from at least one teammate other than the author before it can be merged.
 
