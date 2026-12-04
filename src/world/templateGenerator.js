@@ -52,7 +52,49 @@ export function roomCountForLevel(base, multiplier, level) {
     return Math.max(MIN_ROOMS, Math.min(MAX_ROOMS, Math.round(base * multiplier ** Math.max(0, level - 1))));
 }
 
-export function roomPlan(count, random, bossTier = 1, chestCount = null) {
+// The stair alcove has no other exit; its internal gate can safely close behind the player.
+function entranceTemplate(wide) {
+    const width = wide ? 13 : 11, center = Math.floor(width / 2), height = 12;
+    const layout = Array.from({length: height}, (_, y) => Array.from({length: width}, (_, x) => {
+        if (y === 0 || y === height - 1 || x === 0 || x === width - 1) return '#';
+        if (y <= 4 && Math.abs(x - center) > (wide ? 2 : 1)) return '#';
+        return '.';
+    }));
+    layout[6][center] = 'P';
+    layout[height - 1][center - 1] = layout[height - 1][center] = 'D';
+    for (const x of [0, width - 1]) layout[7][x] = layout[8][x] = 'D';
+    layout[4][2] = layout[4][width - 3] = 'T';
+    // Keep the existing template ID and metadata conventions.
+    const template = {...ROOM_TEMPLATES[34], name: wide ? 'Wide Stair Entrance' : 'Stone Stair Entrance',
+        width, height, worldPixels: [width*25,height*25], focus: [center, 7], layout: layout.map(row => row.join(''))};
+    template.doors = orientRoom(template).doors;
+    return template;
+}
+
+// Compact rectangular layouts retain two-tile doorways, clear chest access and puzzle space.
+export function compactTreasure(template, scale) {
+    if (scale >= 1) return template;
+    const w = Math.max(7, Math.round(template.width * scale));
+    const h = Math.max(7, Math.round(template.height * scale));
+    const layout = Array.from({length: h}, (_, y) => Array.from({length: w}, (_, x) =>
+        x === 0 || x === w - 1 || y === 0 || y === h - 1 ? '#' : '.'));
+    const side = template.doors[0].side;
+    const mx = Math.floor(w / 2), my = Math.floor(h / 2);
+    if (side === 'S') layout[h - 1][mx - 1] = layout[h - 1][mx] = 'D';
+    else {
+        const x = side === 'W' ? 0 : w - 1;
+        layout[my - 1][x] = layout[my][x] = 'D';
+    }
+    const cx = side === 'E' ? 2 : w - 3, cy = 2;
+    layout[cy][cx] = 'C';
+    layout[0][2] = 'T';
+    const result = {...template, width: w, height: h, worldPixels: [w*25,h*25],
+        focus: [mx, my], layout: layout.map(row => row.join(''))};
+    result.doors = orientRoom(result).doors;
+    return result;
+}
+
+export function roomPlan(count, random, bossTier = 1, chestCount = null, chestScale = 0.75) {
     count = Math.max(MIN_ROOMS, Math.min(MAX_ROOMS, Math.round(count) || 12));
     const normal = ROOM_TEMPLATES.slice(0,24);
     const elite = ROOM_TEMPLATES.slice(24,30);
@@ -63,7 +105,7 @@ export function roomPlan(count, random, bossTier = 1, chestCount = null) {
         used.add(template.id);
         return template;
     };
-    const result = [ROOM_TEMPLATES[34]];
+    const result = [entranceTemplate(random() < 0.5)];
     const treasureCount = Math.max(2, Math.min(3, Math.round(chestCount ?? (count >= 15 ? 3 : 2))));
     const spare = count - 2 - treasureCount - REQUIRED_NORMAL_ROOMS;
     const eliteCount = Math.min(spare, Math.max(1, Math.floor(count / 6)));
@@ -72,7 +114,7 @@ export function roomPlan(count, random, bossTier = 1, chestCount = null) {
     for (let i=0; i<ordinaryCount; i++) result.push(choose(normal));
     for (let i=0; i<eliteCount; i++) result.push(choose(elite));
     if (recoveryCount) result.push(choose(ROOM_TEMPLATES.slice(35,37)));
-    for (let i=0; i<treasureCount; i++) result.push(choose(ROOM_TEMPLATES.slice(37,40)));
+    for (let i=0; i<treasureCount; i++) result.push(compactTreasure(choose(ROOM_TEMPLATES.slice(37,40)), chestScale));
     result.push(ROOM_TEMPLATES[30 + ((Math.max(1,bossTier)-1)%4)]);
     return result;
 }
@@ -207,9 +249,10 @@ function tryLoop(rooms,corridors,occupied,random) {
 }
 
 // Attach one room at a time to a free doorway. Reject a whole candidate before committing it.
-export function placeTemplateFloor(count,random,bossTier=1,chestCount=null) {
-    const plan=roomPlan(count,random,bossTier,chestCount);
-    const start={...orientRoom(plan[0],Math.floor(random()*4)),x:0,y:0,id:0,depth:0};
+export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chestScale=0.75) {
+    const plan=roomPlan(count,random,bossTier,chestCount,chestScale);
+    // Keep the staircase facing south in both entrance variants.
+    const start={...orientRoom(plan[0]),x:0,y:0,id:0,depth:0};
     const rooms=[start], corridors=[], occupied=new Set();
     // Build the mandatory combat chain first, then attach the remaining branches.
     const sequence = [...plan.slice(1, 1 + REQUIRED_NORMAL_ROOMS), plan.at(-1),
@@ -217,7 +260,7 @@ export function placeTemplateFloor(count,random,bossTier=1,chestCount=null) {
     for(let index=0; index<sequence.length; index++) {
         const template=sequence[index];
         const parents=index<=REQUIRED_NORMAL_ROOMS ? [rooms.at(-1)] : rooms.filter(r=>
-            !['Treasure / utility','Miniboss'].includes(r.category)&&r.doors.some(d=>!d.used));
+            !['Treasure / utility','Miniboss'].includes(r.category)&&r.id!==0&&r.doors.some(d=>!d.used));
         if(!parents.length || !parents.some(r=>r.doors.some(d=>!d.used))) return null;
         // Sample several legal positions; prefer a compact bounding rectangle.
         let best=null, bestScore=Infinity, valid=0;
@@ -252,9 +295,9 @@ export function placeTemplateFloor(count,random,bossTier=1,chestCount=null) {
 }
 
 // A bounded retry budget keeps an unlucky seed from hanging the game.
-export function generateTemplateLayout(count,random,bossTier=1,chestCount=null) {
+export function generateTemplateLayout(count,random,bossTier=1,chestCount=null,chestScale=0.75) {
     for(let attempt=0;attempt<12;attempt++) {
-        const layout=placeTemplateFloor(count,random,bossTier,chestCount);
+        const layout=placeTemplateFloor(count,random,bossTier,chestCount,chestScale);
         if(layout) return layout;
     }
     return null;
