@@ -296,7 +296,7 @@ export class Player extends Entity {
 
     /**
      * Converts WASD keyboard input into movement.
-     * Opposite keys cancel each other's components.
+     * Opposite keys cancel each other's components. Holding Space allows aiming in place.
      *
      * @param {number} canvasWidth - Width of the game canvas.
      * @param {number} canvasHeight - Height of the game canvas.
@@ -318,7 +318,15 @@ export class Player extends Entity {
         // Boosts apply only while moving, so the developer menu still edits the base speed.
         const baseSpeed = this.speed;
         this.speed = baseSpeed * this.speedMultiplier();
-        this.moveSmooth(dx, dy, canvasWidth, canvasHeight, frameScale, walls);
+        if (keyIsDown(32)) { // Space: coast to a stop using normal ground friction.
+            const facing = this.direction;
+            this.moveSmooth(0, 0, canvasWidth, canvasHeight, frameScale, walls);
+            // Keep aiming independent of the remaining movement while Space is held.
+            this.direction = facing;
+            this.updateDirection(dx, dy);
+        } else {
+            this.moveSmooth(dx, dy, canvasWidth, canvasHeight, frameScale, walls);
+        }
         this.speed = baseSpeed;
     }
 }
