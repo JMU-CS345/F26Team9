@@ -8,7 +8,11 @@ import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
 import { PerformanceMonitor } from "./ui/developerStats.js";
 import { Projectile } from "./combat/spellEffects.js";
+<<<<<<< Updated upstream
 import { debugEnabled, safePlacement, removeOrdinaryEnemies } from "./config/debugSettings.js";
+=======
+import { debugEnabled, safePlacement, killAllEnemies, teleportPlayerToBossRoom } from "./config/debugSettings.js";
+>>>>>>> Stashed changes
 import { ambientColor, tuneLight } from "./config/lightingSettings.js";
 import { gameSettings } from "./config/gameSettings.js";
 import { DeveloperMenu } from "./ui/developerMenu.js";
@@ -20,6 +24,7 @@ export { createPlayerSprites } from "./entities/playerSprites.js";
 import { LightOrb } from "./lighting/lightOrb.js";
 import { XpDrop } from "./world/xpDrop.js";
 import { createRandom, generateTemplateWorld } from "./world/worldGenerator.js";
+import { shuffleBossOrder, bossArenaForTier } from './world/floorBossRooms.js';
 import { roomCountForLevel } from "./world/templateGenerator.js";
 import { DungeonEntrance } from "./world/dungeonEntrance.js";
 import { HallwayDoors } from "./world/hallwayDoors.js";
@@ -32,7 +37,8 @@ import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./world/chest.js";
 import { createVaults } from "./world/vault.js";
 import { applyGear, useItem } from "./combat/itemEffects.js";
 import { Intro, loadIntroImages } from "./ui/intro.js";
-import { chooseBossRoom, inRoom, spawnMiniboss, playerAsTarget, minibossReward } from "./entities/miniboss.js";
+import { chooseBossRoom, inRoom, playerAsTarget, minibossReward } from "./entities/miniboss.js";
+import { spawnFloorBoss, BOSS_ART_PATHS, bossTestingRows } from "./entities/floorBoss.js";
 import { Town } from "./world/town.js";
 import { TownRenderer } from "./world/townRenderer.js";
 import { FloorChoice } from "./ui/floorChoice.js";
@@ -97,6 +103,7 @@ let introImages;
 let dungeonLevel = 1;
 // Minibosses defeated so far. Each one makes the next boss a tier tougher.
 let bossesDefeated = 0;
+let bossOrder = shuffleBossOrder();
 // This level's miniboss and the room it guards.
 let boss = null;
 let bossRoom = null;
@@ -162,7 +169,9 @@ function preload() {
     spellImages = loadSpellImages();
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
-        wall: loadImage("src/assets/tiles/wall_tiles_final.png")
+        wall: loadImage("src/assets/tiles/wall_tiles_final.png"),
+        bossFloors: Array.from({length:8},(_,i)=>loadImage(`src/assets/bosses/floor-${i}.png`)),
+        bossMotifs: Array.from({length:8},(_,i)=>loadImage(`src/assets/bosses/motif-${i}.png`))
     };
     loadItemIcons(ITEM_CATALOG);
     townAssets = {
@@ -184,7 +193,7 @@ function preload() {
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
-        ...Object.values(WAYPOINT_ICONS)]) loadArt(path);
+        ...Object.values(WAYPOINT_ICONS), ...BOSS_ART_PATHS]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -211,6 +220,8 @@ function setup() {
     camera = new Camera(CAMERA_ZOOM);
     camera.setView(width, height);
     worldRenderer = new WorldRenderer(tileSheets.floor, tileSheets.wall, TILE_SIZE);
+    worldRenderer.bossFloors = tileSheets.bossFloors;
+    worldRenderer.bossMotifs = tileSheets.bossMotifs;
     // Lighting is set up before the first area, because each area picks its own darkness.
     lighting = new LightingRenderer(width, height);
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
@@ -256,7 +267,7 @@ function setup() {
  * Generates a new world, moves the player to the middle of the starting room,
  * and points the camera at them.
  */
-function createWorld() {
+function createWorld(skipEntrance = false, testArena = null) {
     inTown = false;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
     // A new seed every time, so each run gets a different layout.
@@ -266,7 +277,9 @@ function createWorld() {
     const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
     const started=performance.now();
     const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
-    world = generateTemplateWorld(seed, { bossTier: bossesDefeated + 1, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75) });
+    const bossTier = bossesDefeated + 1;
+    const bossArena = testArena ?? bossArenaForTier(bossOrder, bossTier);
+    world = generateTemplateWorld(seed, { bossTier, bossArena, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75) });
     if (!world) throw new Error("Could not generate a dungeon with the required boss route");
     generationMs=performance.now()-started;
     worldRenderer.build(world, 0, 0);
@@ -282,7 +295,7 @@ function createWorld() {
     if (bossRoom) {
         enemies = enemies.filter(enemy =>
             !inRoom(bossRoom, enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, TILE_SIZE));
-        boss = spawnMiniboss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
+        boss = spawnFloorBoss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
         enemies.push(boss);
     }
     // Spells still flying on the old level must not carry over.
@@ -312,7 +325,7 @@ function createWorld() {
         player.y = (row + 0.5) * TILE_SIZE - player.size / 2;
         player.stop();
     }
-    dungeonEntrance = new DungeonEntrance(world.rooms[0], TILE_SIZE, walls, player, dungeonValue("entranceEnabled", 1));
+    dungeonEntrance = new DungeonEntrance(world.rooms[0], TILE_SIZE, walls, player, !skipEntrance && dungeonValue("entranceEnabled", 1));
     hallwayDoors = new HallwayDoors(world, TILE_SIZE, walls);
     dungeonMap = new DungeonMap(world, TILE_SIZE);
     lighting.setWorld(world, TILE_SIZE, walls.gates);
@@ -437,6 +450,8 @@ function showMessage(message, frames = 120) {
 /** Adds an XP drop where an enemy was defeated. */
 function dropXp(dead) {
     if (dead.rewarded) return;
+    // The boss reward is delayed until every surviving reinforcement is defeated.
+    if (dead.isBoss && enemies.some(e=>e!==dead && e.roomId===dead.roomId && e.isAlive())) return;
     dead.rewarded = true;
     if (dead.isBoss) {
         defeatBoss(dead);
@@ -555,6 +570,7 @@ function respawnAfterDeath() {
     bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
     gameOver = null;
     if (restart) {
+        bossOrder = shuffleBossOrder();
         spellCaster.cooldowns = {};
         enterDungeon();
     } else enterTown();
@@ -917,24 +933,14 @@ function addDebugControls() {
         } }
     ]);
     developerMenu.addAction("Teleport to miniboss room", () => {
-        if (!activeDungeon() || !bossRoom || !boss?.isAlive()) return;
-        const position = safePlacement(world, walls, TILE_SIZE, bossRoom, player.size, living(),
-            { x: (bossRoom.x + 1) * TILE_SIZE, y: (bossRoom.y + 1) * TILE_SIZE });
-        if (!position) { showMessage("No safe teleport position", 120); return; }
-        if (encounter) {
-            encounter.leave();
-            enemyProjectiles = [];
-            enemyBombs = [];
-            bossCaster.effects = [];
-            refreshGateLighting();
-        }
-        Object.assign(player, position);
-        player.stop();
-        camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
-        lightOrb.snapTo(player, walls);
-        updateInteractPrompt();
+        if (activeDungeon()) teleportToBossRoom();
     }, true);
+<<<<<<< Updated upstream
     developerMenu.addPage("Debugging.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
+=======
+    developerMenu.addPage("Shortcuts.Boss Testing", bossTestingRows(startBossTest));
+    developerMenu.addPage("Enemies.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
+>>>>>>> Stashed changes
         if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
         const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
         const row = Math.floor((player.y + player.size / 2) / TILE_SIZE);
@@ -955,6 +961,43 @@ function addDebugControls() {
         enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
         showMessage("Spawned " + type, 120);
     } })));
+}
+
+/** Place the player inside the arena and activate its normal encounter gates. */
+function teleportToBossRoom() {
+    if (!teleportPlayerToBossRoom(world, walls, TILE_SIZE, encounter, bossRoom, boss,
+        player, enemies, Boolean(dungeonValue("sealDoors", 1)))) {
+        showMessage("No safe boss teleport position", 120);
+        return false;
+    }
+    enemyProjectiles = [];
+    enemyBombs = [];
+    bossCaster.effects = [];
+    spellCaster.effects = [];
+    refreshGateLighting();
+    camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
+    lightOrb.snapTo(player, walls);
+    updateInteractPrompt();
+    return true;
+}
+
+/** Developer-only fresh encounter, keeping the selected floor and boss tier in sync. */
+function startBossTest(tier) {
+    if (gameOver || floorChoice || gateTimer || shop) {
+        showMessage("Finish the current transition before testing a boss", 120);
+        return;
+    }
+    dungeonLevel = tier;
+    bossesDefeated = tier - 1;
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
+    spellCaster.cooldowns = {};
+    bossCaster.cooldowns = {};
+    player.speedBoostFrames = 0;
+    player.shieldFrames = 0;
+    createWorld(true, tier);
+    arriveTimer = 0;
+    if (teleportToBossRoom()) showMessage("Boss Testing: " + boss.name, 180);
 }
 
 /** Draw debug geometry in world coordinates, without changing collisions. */
@@ -1130,6 +1173,7 @@ function draw() {
             encounter.enter(player,Boolean(dungeonValue("sealDoors",1)));
         }
         if (encounter && previousRoom !== encounter.activeRoom) {
+            if (previousRoom===bossRoom) boss?.resetAttack();
             if (encounter.activeRoom) lightOrb.snapTo(player,walls);
             enemyProjectiles = [];
             enemyBombs = [];
@@ -1151,8 +1195,15 @@ function draw() {
             enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
             if (freeze) continue;
             if (disableAttacks) {
+                if (enemy.isBoss) enemy.resetAttack();
                 enemy.swoopFrames = 0; enemy.rushFrames = 0;
                 enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
+                continue;
+            }
+            if (enemy.isBoss) {
+                enemy.updatePattern(player,world,walls,TILE_SIZE,activeEnemies,enemies,enemyProjectiles,enemyBombs,enemySprites,frameScale);
+                // Do not teleport the boss during legitimate stationary windups.
+                if(encounter && enemy.state==='MOVE') recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
                 continue;
             }
             const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
@@ -1162,7 +1213,6 @@ function draw() {
             enemy.updateSlimeAttack(player, enemyProjectiles, landed);
             enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
             enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
-            if (enemy.isBoss) enemy.updateSpells(player, bossCaster, frameScale);
             if (encounter) recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
         }
         for (const shot of enemyProjectiles) shot.update(frameScale, walls, world, TILE_SIZE, player);
@@ -1284,6 +1334,7 @@ function draw() {
     camera.apply();
     spellCaster.display(view);
     bossCaster.display(view);
+    if (boss && encounter?.activeRoom===bossRoom) boss.displayWarnings();
     lightOrb.display();
     if(encounter) encounter.displayDebug(dungeonValue("showRooms",0),dungeonValue("showMarkers",0),dungeonValue("showCorridors",0));
     drawDebugGeometry();
