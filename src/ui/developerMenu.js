@@ -116,7 +116,8 @@ export class DeveloperMenu {
         }
         rows.sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10));
         for (const child of children) {
-            const label = child.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+            const label = child === "sword" && key.endsWith(".skeleton") ? "Bone projectiles" :
+                child.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
             rows.push({ label, child });
         }
         if (key !== "Save Settings") {

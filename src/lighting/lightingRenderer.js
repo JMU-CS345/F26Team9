@@ -21,6 +21,8 @@ export class LightingRenderer {
         this.lightTint = lightTint;
         this.resolution = resolution;
         this.maxLights = MAX_LIGHTS;
+        this.maxProjectileLights = 6;
+        this.highQualityBlur = false;
         this.shadowsEnabled = true;
         this.particlesEnabled = true;
         this.layer = createGraphics(w, h, WEBGL);
@@ -181,6 +183,7 @@ export class LightingRenderer {
         composite.setUniform("uAmbient", this.ambient);
         composite.setUniform("uParticles", this.particlesEnabled === false ? 0 : 1);
         composite.setUniform("uLightMap", this.lightMap);
+        composite.setUniform("uHighQualityBlur", this.highQualityBlur ? 1 : 0);
 
         push();
         imageMode(CORNER);
@@ -256,11 +259,14 @@ export class LightingRenderer {
             || this.blocked[row * cols + col];
         const placed = [];
         let inspected = 0;
+        let projectileCount = 0;
         for (const light of lights) {
             if (placed.length >= (this.maxLights ?? MAX_LIGHTS)) break;
             inspected++;
+            if (light.projectile && projectileCount >= (this.maxProjectileLights ?? 6)) continue;
             if (!this.mayReachView(light, zoom)) continue;
             if (!this.occlusion) {
+                if (light.projectile) projectileCount++;
                 placed.push(light);
                 continue;
             }
@@ -269,8 +275,9 @@ export class LightingRenderer {
             const [x, y] = LightingRenderer.onFloor(worldX, worldY, this.tileSize, isBlocked);
             const adjusted = { ...light, x: x * zoom - scroll[0], y: y * zoom - scroll[1] };
             if (!this.overlapsView(adjusted, 4 / this.resolution)) continue;
-            adjusted.shadows = this.shadowsEnabled !== false && LightingRenderer.wallWithin(x, y, Math.max(light.radius, 1) / zoom,
-                this.tileSize, isBlocked);
+            adjusted.shadows = this.shadowsEnabled !== false && light.shadows !== false
+                && LightingRenderer.wallWithin(x, y, Math.max(light.radius, 1) / zoom, this.tileSize, isBlocked);
+            if (light.projectile) projectileCount++;
             placed.push(adjusted);
         }
         if (diagnostics) this.diagnostics = { submitted: lights.length, rendered: placed.length,

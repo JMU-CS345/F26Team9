@@ -62,6 +62,43 @@ describe("Enemy wandering", function () {
         }
     });
 
+    it("steers around a player while respecting room boundaries and collision", function () {
+        const world = new World(15, 15);
+        for (let row = 2; row < 13; row++) for (let col = 2; col < 13; col++) world.floor.set(col, row, FLOOR.BRICK);
+        const walls = new WallCollider(world, 25);
+        const enemy = new Enemy(100, 100, {}, { random: () => 0.4 });
+        const player = { x: 175, y: 175, size: 25 };
+        const positions = new Set();
+        for (let frame = 0; frame < 500; frame++) {
+            enemy.updateCombatMovement(player, world, 25, walls, [], 1);
+            expect(enemy.x).toBeGreaterThanOrEqual(50);
+            expect(enemy.y).toBeGreaterThanOrEqual(50);
+            expect(enemy.x + enemy.size).toBeLessThanOrEqual(325);
+            expect(enemy.y + enemy.size).toBeLessThanOrEqual(325);
+            expect(walls.overlaps(enemy.getHitbox())).toBeFalse();
+            positions.add(Math.floor(enemy.x / 25) + "," + Math.floor(enemy.y / 25));
+        }
+        expect(positions.size).toBeGreaterThan(5);
+    });
+    it("limits expensive heading searches when an enemy remains blocked", function () {
+        const enemy = new Enemy(100, 100, {}, { random: () => 0.4 });
+        let searches = 0;
+        enemy.chooseCombatHeading = () => { searches++; return 0; };
+        enemy.canMoveTo = () => false;
+        for (let frame = 0; frame < 30; frame++) {
+            enemy.updateCombatMovement({}, {}, 25, {}, [], 1);
+        }
+        expect(searches).toBe(5);
+        expect(enemy.x).toBe(100);
+    });
+    it("preserves slime landings with the new movement", function () {
+        const world = strip(), walls = new WallCollider(world, 25);
+        const slime = new Enemy(75, 50, {}, { type: "slime", random: () => 0.4 });
+        const player = { x: 150, y: 50, size: 25 };
+        let landed = false;
+        for (let i = 0; i < 100 && !landed; i++) landed = slime.updateCombatMovement(player, world, 25, walls);
+        expect(landed).toBeTrue();
+    });
     it("stays on valid, non-overlapping tiles in generated dungeons", function () {
         for (let seed = 1; seed <= 12; seed++) {
             const world = generateWorld(64, 40, createRandom(seed), { maxRooms: 14 });

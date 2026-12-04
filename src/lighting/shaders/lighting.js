@@ -215,6 +215,7 @@ uniform vec2 uScroll;     // camera offset, so motes stay put in the world
 uniform vec3 uAmbient;    // color where no light reaches
 uniform int uPass;
 uniform float uParticles;
+uniform float uHighQualityBlur;
 uniform sampler2D uLightMap; // light totals from LIGHTING_FRAG, same size as this layer
 
 float hash(vec2 p) {
@@ -259,8 +260,21 @@ float motes(vec2 pos) {
 // Soften the edge of the existing wall shadows without tracing extra rays.
 // A small weighted blur on the light map (not the artwork) keeps sprites sharp.
 vec3 softLight(vec2 uv) {
-    vec2 stepUV = 2.0 / uResolution;
     vec3 total = vec3(0.0);
+    if (uHighQualityBlur < 0.5) {
+        // Nine weighted samples cover a similar area to the old 25-tap blur.
+        vec2 stepUV = 3.0 / uResolution;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                float wx = x == 0 ? 2.0 : 1.0;
+                float wy = y == 0 ? 2.0 : 1.0;
+                vec2 sampleUV = clamp(uv + vec2(float(x), float(y)) * stepUV, 0.0, 1.0);
+                total += texture2D(uLightMap, sampleUV).rgb * wx * wy;
+            }
+        }
+        return total / 16.0;
+    }
+    vec2 stepUV = 2.0 / uResolution;
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             float wx = x == 0 ? 6.0 : (abs(float(x)) == 1.0 ? 4.0 : 1.0);

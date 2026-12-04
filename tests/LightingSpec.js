@@ -119,6 +119,25 @@ describe("LightingRenderer.placeLights", function () {
         }
     });
 
+    it("limits only visible projectile lights, leaving slots for environmental lights", function () {
+        const result = renderer();
+        result.maxProjectileLights = 1;
+        const distant = { ...light(-1000, 50), projectile: true };
+        const bolt = { ...light(50, 50), projectile: true };
+        const extra = { ...light(60, 50), projectile: true };
+        const torch = light(70, 50);
+        expect(result.placeLights([distant, bolt, extra, torch], [0, 0], 1)).toEqual([bolt, torch]);
+    });
+
+    it("does not trace shadows for a light with shadows disabled", function () {
+        const result = renderer(true);
+        const original = { ...light(45, 37.5), projectile: true, shadows: false };
+        const oldWallWithin = LightingRenderer.wallWithin;
+        LightingRenderer.wallWithin = () => { throw new Error("unexpected shadow check"); };
+        try { expect(result.placeLights([original], [0, 0], 1)[0].shadows).toBe(false); }
+        finally { LightingRenderer.wallWithin = oldWallWithin; }
+    });
+
     it("uses current view dimensions after a resize", function () {
         const result = renderer();
         const original = light(150, 50);

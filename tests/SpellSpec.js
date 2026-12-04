@@ -1,3 +1,4 @@
+import { gameSettings } from "../src/config/gameSettings.js";
 import { SpellCaster, SPELLS } from "../src/combat/spellCaster.js";
 import { Projectile, LightningStrike, HealBurst, DIRECTION_VECTORS } from "../src/combat/spellEffects.js";
 
@@ -78,8 +79,8 @@ describe("Spells", function () {
         // Long enough for the bolt to fly past both trailing light distances.
         run(spells, 12);
         const lights = spells.getLights();
-        // Bolt + its two trailing lights, three along the lightning, one for heal.
-        expect(lights.length).toBe(3 + 3 + 1);
+        // One light per traveling bolt by default, three along lightning, one for heal.
+        expect(lights.length).toBe(1 + 3 + 1);
         for (const light of lights) {
             expect(light.radius).toBeGreaterThan(0);
             expect(light.color.length).toBe(3);
@@ -93,6 +94,25 @@ describe("Spells", function () {
         const early = bolt.getLights()[0].color[0];
         for (let i = 0; i < 30; i++) bolt.update(1, 1000, 1000);
         expect(bolt.getLights()[0].color[0]).toBeLessThan(early);
+    });
+
+    it("limits default explosion light radius and supports restoring the old flash", function () {
+        const bolt = new Projectile(500, 500, DIRECTION_VECTORS.east,
+            { sheet: {}, speed: 7, range: 0, lightRadius: 100, lightColor: [1, 1, 1] });
+        bolt.explodeAge = 12;
+        expect(bolt.getLights()[0].radius).toBeCloseTo(130);
+        gameSettings.set("Lighting.explosionRadius", 2.2);
+        try { expect(bolt.getLights()[0].radius).toBeCloseTo(220); }
+        finally { gameSettings.reset("Lighting.explosionRadius"); }
+    });
+
+    it("can disable shadows on projectile lights without changing their sprite", function () {
+        const bolt = new Projectile(500, 500, DIRECTION_VECTORS.east,
+            { sheet: {}, speed: 7, range: 100, lightRadius: 100, lightColor: [1, 1, 1] });
+        expect(bolt.getLights()[0].shadows).toBe(true);
+        gameSettings.set("Lighting.projectileShadows", 0);
+        try { expect(bolt.getLights()[0].shadows).toBe(false); }
+        finally { gameSettings.reset("Lighting.projectileShadows"); }
     });
 
     it("ends lightning after its duration", function () {
@@ -147,13 +167,17 @@ describe("Spells", function () {
         it("places trailing lights behind the bolt on its path, dimmer than the bolt", function () {
             const bolt = new Projectile(0, 500, DIRECTION_VECTORS.east, style);
             for (let i = 0; i < 40; i++) bolt.update(1, 2000, 2000);
-            const [head, ...trail] = bolt.getLights();
-            expect(trail.length).toBe(Projectile.TRAIL_LIGHTS.length);
-            for (const light of trail) {
-                expect(light.x).toBeLessThan(head.x);
-                expect(light.color[0]).toBeLessThan(head.color[0]);
-                expect(Math.abs(light.y - 500)).toBeLessThanOrEqual(12 + 1e-9);
-            }
+            expect(bolt.getLights().length).toBe(1);
+            gameSettings.set("Lighting.projectileTrailLights", 1);
+            try {
+                const [head, ...trail] = bolt.getLights();
+                expect(trail.length).toBe(Projectile.TRAIL_LIGHTS.length);
+                for (const light of trail) {
+                    expect(light.x).toBeLessThan(head.x);
+                    expect(light.color[0]).toBeLessThan(head.color[0]);
+                    expect(Math.abs(light.y - 500)).toBeLessThanOrEqual(12 + 1e-9);
+                }
+            } finally { gameSettings.reset("Lighting.projectileTrailLights"); }
         });
 
         it("has no trailing lights right after leaving the caster", function () {
@@ -165,8 +189,13 @@ describe("Spells", function () {
         it("sheds sparks that drift backward and fade away", function () {
             const bolt = new Projectile(0, 500, DIRECTION_VECTORS.east, style);
             for (let i = 0; i < 10; i++) bolt.update(1, 2000, 2000);
-            expect(bolt.sparks.length).toBeGreaterThan(0);
-            for (const spark of bolt.sparks) expect(spark.vx).toBeLessThan(0);
+            expect(bolt.sparks.length).toBe(0);
+            gameSettings.set("Lighting.projectileSparks", 1);
+            try {
+                for (let i = 0; i < 10; i++) bolt.update(1, 2000, 2000);
+                expect(bolt.sparks.length).toBeGreaterThan(0);
+                for (const spark of bolt.sparks) expect(spark.vx).toBeLessThan(0);
+            } finally { gameSettings.reset("Lighting.projectileSparks"); }
         });
 
         it("keeps the same speed when there is no wobble", function () {

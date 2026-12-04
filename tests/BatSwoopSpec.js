@@ -33,9 +33,20 @@ describe("Bat swoop attacks", function () {
         for (let i = 1; i < 30; i++) enemy.updateBatSwoop(p, world, 25, walls);
         expect(p.hits).toBe(1);
         expect(p.health).toBe(46);
+        expect(enemy.x).toBeGreaterThan(p.x + p.size);
         expect(enemy.updateBatSwoop(p, world, 25, walls)).toBe(false);
     });
 
+    it("travels beyond the target at the slower shared dash speed", function () {
+        const { world, walls } = arena();
+        const enemy = bat(), p = player(150, 75);
+        enemy.balance = { get: key => ({ "Enemies.bat.swoop.speed": 2.5,
+            "Enemies.bat.swoop.duration": 45 })[key] };
+        enemy.swoopCooldown = 1;
+        for (let i = 0; i < 65; i++) enemy.updateBatSwoop(p, world, 25, walls);
+        expect(enemy.x).toBeGreaterThan(p.x + p.size);
+        expect(p.hits).toBe(1);
+    });
     it("stops at walls instead of passing through", function () {
         const { world, walls } = arena();
         world.floor.set(4, 3, 0);
