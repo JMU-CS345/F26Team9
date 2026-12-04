@@ -15,9 +15,22 @@ export function registerDungeonSettings(settings = gameSettings) {
         ["showMarkers", "Show spawn markers", 0, 0, 1, 1],
         ["showCorridors", "Show corridors", 0, 0, 1, 1]
     ];
+    definitions.push(
+        ["entranceEnabled", "Entrance cutscene", 1, 0, 1, 1],
+        ["entranceSpeed", "Stair walk (px / frame)", 1.8, 0.5, 5, 0.1],
+        ["entranceGateTime", "Entrance gate close (s)", 0.6, 0.1, 2, 0.1],
+        ["doorDistance", "Door trigger (world px)", 45, 15, 100, 5],
+        ["doorSpeed", "Door opening (s)", 0.22, 0.05, 1, 0.05],
+        ["chestScale", "Chest room size (next floor)", 0.75, 0.65, 1, 0.05, value => Math.round(value * 100) + "%"],
+        ["cameraEase", "Camera transition easing", 0.08, 0.02, 0.3, 0.01, value => value.toFixed(2)],
+        ["minimapVisible", "Player minimap", 1, 0, 1, 1],
+        ["minimapSmall", "Small minimap (screen px)", 180, 100, 300, 10],
+        ["minimapLarge", "Expanded minimap (screen px)", 340, 200, 600, 10],
+        ["minimapDoors", "Highlight unopened doors", 1, 0, 1, 1]
+    );
     definitions.forEach(([key, label, initial, min, max, step, format], priority) => {
         settings.define("Dungeon." + key, label, initial, min, max, step, {
-            priority, format: format ?? (max === 1 ? value => value ? "On" : "Off" : undefined)
+            priority, format: format ?? (min === 0 && max === 1 && step === 1 ? value => value ? "On" : "Off" : undefined)
         });
     });
 }

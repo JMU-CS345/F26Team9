@@ -19,6 +19,7 @@ export class Camera {
         this.viewHeight = 0;
         this.worldWidth = Infinity;
         this.worldHeight = Infinity;
+        this.focusOffset = [0, 0];
     }
 
     /** Changes zoom without replacing the current camera or losing world bounds. */
@@ -58,6 +59,7 @@ export class Camera {
     snapTo(x, y) {
         this.x = x;
         this.y = y;
+        this.focusOffset = [0, 0];
         this.clamp();
     }
 
@@ -76,12 +78,15 @@ export class Camera {
     }
 
     /** Blend toward a stable room focus without moving the player near the view edge. */
-    followRoom(x,y,focus,weight=0.3,frameScale=1) {
+    followRoom(x,y,focus,weight=0.3,frameScale=1,easing=0.08) {
         const clamp=(value,limit)=>Math.max(-limit,Math.min(limit,value));
         const influence=Math.max(0,Math.min(0.6,weight));
         const dx=focus ? clamp((focus[0]-x)*influence,this.viewWidth/(4*this.zoom)) : 0;
         const dy=focus ? clamp((focus[1]-y)*influence,this.viewHeight/(4*this.zoom)) : 0;
-        this.follow(x+dx,y+dy,frameScale);
+        const blend = 1 - Math.pow(1 - easing, frameScale);
+        this.focusOffset[0] += (dx - this.focusOffset[0]) * blend;
+        this.focusOffset[1] += (dy - this.focusOffset[1]) * blend;
+        this.follow(x+this.focusOffset[0],y+this.focusOffset[1],frameScale);
     }
 
     /**

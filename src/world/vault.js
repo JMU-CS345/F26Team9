@@ -365,6 +365,7 @@ function roomTiles(world, room, inset) {
     const tiles = [];
     for (let row = room.y + inset; row < room.y + room.h - inset; row++) {
         for (let col = room.x + inset; col < room.x + room.w - inset; col++) {
+            if (world.roomIds && room.id === 0 && row <= room.y + 4) continue;
             if (world.isFloor(col, row) && (!world.roomIds || world.roomIds.get(col,row) === room.id)) tiles.push([col, row]);
         }
     }

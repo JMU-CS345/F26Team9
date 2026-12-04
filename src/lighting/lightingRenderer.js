@@ -56,12 +56,17 @@ export class LightingRenderer {
      * @param {number} tileSize - Size of one tile in world pixels.
      */
     setWorld(world, tileSize, gates = []) {
-        const blocked = LightingRenderer.blockedTiles(world, gates);
+        const blocked = LightingRenderer.blockedTiles(world);
+        this.baseBlocked = blocked.slice();
+        this.closedGateTiles = LightingRenderer.gateTiles(world, gates);
+        for (const index of this.closedGateTiles) blocked[index] = true;
         const image = createImage(world.cols, world.rows);
         image.loadPixels();
         blocked.forEach((isBlocked, i) => {
             const value = isBlocked ? 255 : 0;
-            image.pixels.set([value, value, value, 255], i * 4);
+            const offset = i * 4;
+            image.pixels[offset] = image.pixels[offset + 1] = image.pixels[offset + 2] = value;
+            image.pixels[offset + 3] = 255;
         });
         image.updatePixels();
 
@@ -69,6 +74,39 @@ export class LightingRenderer {
         this.blocked = blocked;
         this.gridSize = [world.cols, world.rows];
         this.tileSize = tileSize;
+    }
+
+    static gateTiles(world, gates) {
+        const tiles = new Set();
+        for (const gate of gates) if (gate.closed) {
+            for (const [col, row] of gate.tiles) tiles.add(row * world.cols + col);
+        }
+        return tiles;
+    }
+
+    // Reuse the same shader texture. Only tiles whose combined gate state changed
+    // need new pixels; an open hallway door must not erase a closed combat seal.
+    updateGateTiles(world, gates) {
+        const next = LightingRenderer.gateTiles(world, gates);
+        const changed = [];
+        for (const index of this.closedGateTiles) {
+            if (!next.has(index) && !this.baseBlocked[index]) changed.push(index);
+        }
+        for (const index of next) {
+            if (!this.closedGateTiles.has(index) && !this.baseBlocked[index]) changed.push(index);
+        }
+        this.closedGateTiles = next;
+        if (!changed.length) return;
+        const image = this.occlusion;
+        for (const index of changed) {
+            const closed = next.has(index);
+            this.blocked[index] = closed;
+            const offset = index * 4, value = closed ? 255 : 0;
+            image.pixels[offset] = image.pixels[offset + 1] = image.pixels[offset + 2] = value;
+        }
+        // The bundled p5 version offsets partial updates incorrectly; upload the
+        // existing small tile image without allocating or rereading its pixels.
+        image.updatePixels();
     }
 
     /**

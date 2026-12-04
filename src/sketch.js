@@ -21,6 +21,8 @@ import { LightOrb } from "./lighting/lightOrb.js";
 import { XpDrop } from "./world/xpDrop.js";
 import { createRandom, generateTemplateWorld } from "./world/worldGenerator.js";
 import { roomCountForLevel } from "./world/templateGenerator.js";
+import { DungeonEntrance } from "./world/dungeonEntrance.js";
+import { HallwayDoors } from "./world/hallwayDoors.js";
 import { RoomEncounter, recoverEnemy, allocateRoomXp, roomAtPlayer, combatRoom } from "./world/roomEncounter.js";
 import { WorldRenderer } from "./world/worldRenderer.js";
 import { Camera } from "./rendering/camera.js";
@@ -36,6 +38,7 @@ import { TownRenderer } from "./world/townRenderer.js";
 import { FloorChoice } from "./ui/floorChoice.js";
 import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
 import { ClassChoice } from "./ui/classChoice.js";
+import { DungeonMap } from "./ui/dungeonMap.js";
 import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
@@ -66,6 +69,9 @@ let lightOrb;
 let tileSheets;
 let world;
 let encounter = null;
+let dungeonEntrance = null;
+let hallwayDoors = null;
+let dungeonMap = null;
 let gateLightState = "";
 let generationMs = 0;
 let worldRenderer;
@@ -260,12 +266,10 @@ function createWorld() {
     const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
     const started=performance.now();
     const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
-    world = generateTemplateWorld(seed, { bossTier: bossesDefeated + 1, roomCount, chestCount });
+    world = generateTemplateWorld(seed, { bossTier: bossesDefeated + 1, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75) });
     if (!world) throw new Error("Could not generate a dungeon with the required boss route");
     generationMs=performance.now()-started;
     worldRenderer.build(world, 0, 0);
-    lighting.setWorld(world, TILE_SIZE);
-    gateLightState = "";
     walls = new WallCollider(world, TILE_SIZE);
     encounter = world.roomIds ? new RoomEncounter(world,TILE_SIZE,walls) : null;
     if (spellCaster) spellCaster.walls = walls;
@@ -292,7 +296,6 @@ function createWorld() {
     const usedTiles = new Set(enemies.map(enemy =>
         `${Math.floor((enemy.x+enemy.size/2)/TILE_SIZE)},${Math.floor((enemy.y+enemy.size/2)/TILE_SIZE)}`));
     vaults = createVaults(world, TILE_SIZE, walls, random, usedTiles);
-    refreshGateLighting();
     chests = [...vaults.map(vault => vault.chest),
         ...spawnChests(world, TILE_SIZE, random, Math.max(0, chestCount - vaults.length), usedTiles)];
     enemyProjectiles = [];
@@ -309,6 +312,11 @@ function createWorld() {
         player.y = (row + 0.5) * TILE_SIZE - player.size / 2;
         player.stop();
     }
+    dungeonEntrance = new DungeonEntrance(world.rooms[0], TILE_SIZE, walls, player, dungeonValue("entranceEnabled", 1));
+    hallwayDoors = new HallwayDoors(world, TILE_SIZE, walls);
+    dungeonMap = new DungeonMap(world, TILE_SIZE);
+    lighting.setWorld(world, TILE_SIZE, walls.gates);
+    gateLightState = walls.gates.map(gate => gate.closed ? '1' : '0').join('');
     // The orb would otherwise fly in from where the player stood on the old level.
     if (lightOrb) lightOrb.snapTo(player, walls);
 
@@ -330,6 +338,9 @@ function enterTown() {
     inTown = true;
     world = town;
     encounter = null;
+    dungeonEntrance = null;
+    hallwayDoors = null;
+    dungeonMap = null;
     walls = town.collider;
     lighting.ambient = ambientColor(TOWN_AMBIENT, true);
     // The town has no floor/wall tiles, so lights are not blocked there.
@@ -400,7 +411,7 @@ function refreshGateLighting() {
     const state=walls.gates.map(gate=>gate.closed?'1':'0').join('');
     if (state===gateLightState) return;
     gateLightState=state;
-    lighting.setWorld(world,TILE_SIZE,walls.gates);
+    lighting.updateGateTiles(world, walls.gates);
 }
 
 /** @returns {number} World width in world pixels. */
@@ -1100,14 +1111,19 @@ function draw() {
         || floorChoice !== null || gameOver !== null || shop !== null;
     syncViewport();
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
-    if (!paused && !walkingThroughGates()) {
+    const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
+    if (!paused && dungeonEntrance?.active && !walkingThroughGates()) {
+        dungeonEntrance.update(player, frameScale, dungeonValue("entranceSpeed", 1.8), dungeonValue("entranceGateTime", 0.6));
+        lightOrb.update(player, frameScale, walls);
+        camera.followRoom(player.x+player.size/2,player.y+player.size/2,null,0,frameScale);
+    } else if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow the inventory (chests and the developer menu change it).
         applyGear(player, inventory);
         // Movement and spells are limited to the world, not the screen.
+        hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
         player.handleInput(worldWidth(), worldHeight(), walls);
 
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
-        const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
         const previousRoom = encounter?.activeRoom;
         if (encounter) {
             world.confineEnemies=Boolean(dungeonValue("confineEnemies",1));
@@ -1187,15 +1203,16 @@ function draw() {
         for (const torch of torches) torch.update(frameScale);
         player.stats.update(frameScale);
         statBars.update(frameScale);
-        const room=encounter?.activeRoom;
+        const room=encounter ? roomAtPlayer(world,player,TILE_SIZE) : null;
         const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
-        camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale);
+        camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale,dungeonValue("cameraEase",0.08));
         if (inTown) townWaypoints.update(camera, gameplayWidth(), height, Town.feet(player), frameScale);
         if (!player.stats.isAlive()) playerDied();
     } else {
         player.stop();
     }
 
+    if (!paused) dungeonMap?.update(player);
     if (gameOver) gameOver.update(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     updateHeldSlider();
 
@@ -1218,6 +1235,8 @@ function draw() {
     } else worldRenderer.display(view);
     refreshGateLighting();
     for (const vault of vaults) vault.display();
+    if (dungeonEntrance && visible(dungeonEntrance.center - 3*TILE_SIZE, dungeonEntrance.top, 6*TILE_SIZE, 4*TILE_SIZE)) dungeonEntrance.display();
+    hallwayDoors?.display(view);
     if (encounter) encounter.displayGates();
     for (const chest of chests) if (visible(chest.x - chest.size / 2, chest.y - chest.size / 2, chest.size, chest.size)) chest.display();
     for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
@@ -1307,7 +1326,11 @@ function draw() {
     drawTreasureStatus();
 
     drawHotbar();
-    itemToasts.display(performanceMonitor.isOpen ? 75 + performanceMonitor.panelHeight(height) + 8 : 16, gameplayWidth());
+    const mapTop = performanceMonitor.isOpen ? 75 + performanceMonitor.panelHeight(height) + 8 : 75;
+    const mapSize = dungeonMap && dungeonValue("minimapVisible", 1)
+        ? dungeonMap.panelSize(gameplayWidth(), height, mapTop, dungeonValue("minimapSmall",180), dungeonValue("minimapLarge",340)) : 0;
+    if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1));
+    itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth());
     if (hotkeyMessageFrames > 0) {
         push();
         fill(235);
@@ -1440,6 +1463,8 @@ function keyPressed(event) {
         return false;
     }
 
+    if (dungeonEntrance?.active) return false;
+
     // An open shop takes every key until the player leaves it.
     if (shop) {
         if ((!event || !event.repeat) && shop.handleKey(pressedKey)) shop = null;
@@ -1452,6 +1477,10 @@ function keyPressed(event) {
             const chosen = floorChoice.handleKey(pressedKey);
             if (chosen) chooseAfterFloor(chosen);
         }
+        return false;
+    }
+    if (pressedKey === "m") {
+        if (!event?.repeat && dungeonMap && !menu.isOpen && !inventoryMenu.isOpen) dungeonMap.expanded = !dungeonMap.expanded;
         return false;
     }
     if (pressedKey === "o") {

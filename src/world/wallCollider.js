@@ -20,6 +20,7 @@ export class WallCollider {
         // gate's tiles are fully solid, so the player, enemies, and every spell or
         // projectile that checks walls is stopped by it.
         this.gates = [];
+        this.gatesByTile = new Map();
         this.cache = new Array(world.cols * world.rows);
         this.floorRevision = world.floor?.revision;
         this.wallRevision = world.walls?.revision;
@@ -31,12 +32,20 @@ export class WallCollider {
      */
     addGate(gate) {
         this.gates.push(gate);
+        // Gates can overlap (a hallway door and a combat seal). Index the tiles,
+        // but keep references to the gates so their live closed flags still apply.
+        for (const [col, row] of gate.tiles) {
+            const key = row * this.world.cols + col;
+            if (!this.gatesByTile.has(key)) this.gatesByTile.set(key, []);
+            this.gatesByTile.get(key).push(gate);
+        }
     }
 
     /** @returns {boolean} True if a closed gate covers the tile. */
     gateBlocks(col, row) {
-        return this.gates.some(gate => gate.closed
-            && gate.tiles.some(([c, r]) => c === col && r === row));
+        if (col < 0 || row < 0 || col >= this.world.cols || row >= this.world.rows) return false;
+        const gates = this.gatesByTile.get(row * this.world.cols + col);
+        return gates ? gates.some(gate => gate.closed) : false;
     }
 
     /**
