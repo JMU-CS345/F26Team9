@@ -11,7 +11,7 @@ export const ENEMY_ITEM_PATH = new URL("../assets/enemy_items.png", import.meta.
 
 // enemy_items.png is four 25px frames wide; rows are counted from zero.
 export function createEnemyItemSprites(sheet) {
-    const rows = { sword: 8, knife: 3, slime: 9, echo: 10, bomb: 7, explosion: 13 };
+    const rows = { bone: 1, sword: 8, knife: 3, slime: 9, echo: 10, bomb: 7, explosion: 13 };
     const result = {};
     for (const [name, row] of Object.entries(rows)) {
         result[name] = [];
@@ -40,6 +40,10 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
     define("brightness", "Sprite brightness (x)", 1, 0, 1.5, 0.05, 3);
     define("speed", "Movement speed (x)", 1, 0.25, 3, 0.25, 4);
     define("xp", "XP reward", 20, 0, 200, 5, 5);
+    define("movement.turnRate", "Turn rate (degrees/frame)", 8, 1, 30, 0.5);
+    define("movement.directionTime", "Direction interval (frames)", 40, 10, 180, 5);
+    define("movement.spacing", "Preferred spacing (px)",
+        { skeleton: 120, goblin: 85, slime: 65, bat: 100 }[type] ?? 85, 20, 250, 5);
     for (const attack of attacks) {
         if (["sword", "knife", "slime"].includes(attack)) {
             const slime = attack === "slime";
@@ -50,6 +54,7 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
             define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 360, 5);
             define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 360, 5);
             define(attack + ".range", slime ? "Attack range (0 = unlimited)" : "Attack range", slime ? 0 : 220, slime ? 0 : 25, 600, 10);
+            if (attack === "sword") define("sword.spinRate", "Bone spin (degrees/frame)", 18, 0, 90, 1);
             if (slime) {
                 define("slime.bounces", "Bounce count", 2, 0, 6, 1);
                 define("slime.count", "Projectile count", 2, 1, 6, 1);
@@ -61,15 +66,26 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
             define("bomb.brightness", "Bomb brightness (x)", 1, 0, 1.5, 0.05, 2);
             define("bomb.radius", "Explosion radius", 50, 10, 100, 5);
             define("bomb.fuse", "Fuse (frames)", 120, 15, 300, 15);
+            define("bomb.fireRadius", "Fire radius (px)", 45, 10, 120, 5);
+            define("bomb.fireDamage", "Fire damage (x base)", 0.5, 0, 5, 0.1);
+            define("bomb.fireInterval", "Fire tick interval (seconds)", 0.5, 0.1, 2, 0.1);
+            define("bomb.fireDuration", "Fire duration (seconds)", 2, 0, 8, 0.25);
         } else if (attack === "rush") {
+            define("rush.approachDistance", "Bomb drop distance (px)", 42, 25, 100, 1);
+            define("rush.duration", "Maximum approach (frames)", 60, 10, 180, 5);
             define("rush.speed", "Rush speed", 5, 1, 10, 0.5);
             define("rush.range", "Rush activation range", 180, 35, 400, 10);
             define("rush.cooldown", "Rush cooldown (frames)", 300, 15, 600, 15);
         } else if (attack === "swoop") {
             define("swoop.speed", "Swoop speed", 8, 2, 16, 0.5);
-            define("swoop.duration", "Swoop duration (frames)", 25, 5, 45, 5);
+            define("swoop.duration", "Base swoop duration (frames)", 25, 5, 45, 5);
             define("swoop.range", "Swoop range", 200, 25, 400, 10);
             define("swoop.cooldown", "Swoop cooldown (frames)", 180, 15, 360, 15);
+            define("swoop.distance", "Maximum dash distance (px)", 240, 40, 480, 5);
+            define("swoop.overshoot", "Distance past player (px)", 45, 0, 100, 5);
+            define("swoop.trailLength", "Echo offset (px)", 18, 0, 30, 1);
+            define("swoop.trailSize", "Echo size (px)", 20, 5, 40, 1);
+            define("swoop.trailOpacity", "Echo opacity", 0.7, 0, 1, 0.05);
         }
     }
 }
@@ -261,7 +277,9 @@ export class Enemy extends Entity {
     }
 
     projectileOptions(kind) {
-        return { speed: this.setting(kind + ".speed", kind === "slime" ? 2.6 : 4),
+        // Keep the original sword setting keys so saved profiles still work.
+        if (kind === "bone") kind = "sword";
+        return { spinRate: this.setting(kind + ".spinRate", 18), speed: this.setting(kind + ".speed", kind === "slime" ? 2.6 : 4),
             size: this.setting(kind + ".size", 16), brightness: this.setting(kind + ".brightness", 1),
             life: this.setting(kind + ".life", kind === "slime" ? 200 : 80),
             bounces: this.setting(kind + ".bounces", 2) };
@@ -275,7 +293,7 @@ export class Enemy extends Entity {
         const angle = Math.atan2(dy, dx);
         for (let i = 0; i < count; i++) {
             const a = angle + (i - (count - 1) / 2) * spread;
-            const shot = new EnemyProjectile(x, y, Math.cos(a), Math.sin(a), kind, this.damage * this.setting(kind + ".damage", 1), this.projectileOptions(kind));
+            const shot = new EnemyProjectile(x, y, Math.cos(a), Math.sin(a), kind, this.damage * this.setting((kind === "bone" ? "sword" : kind) + ".damage", 1), this.projectileOptions(kind));
             shot.roomId = this.roomId;
             projectiles.push(shot);
         }
@@ -284,6 +302,102 @@ export class Enemy extends Entity {
     withinHome(world,tileSize,x,y) {
         return world.confineEnemies === false || boxInRoom(world,this.roomId,
             {x,y,w:this.size,h:this.size},tileSize);
+    }
+
+    // Test the full body, not just its center. Also prevent walking across holes
+    // or into other enemies when taking a diagonal route around an obstacle.
+    canMoveTo(x, y, world, tileSize, walls, others) {
+        if (!this.withinHome(world, tileSize, x, y) || walls.overlaps({ x, y, w: this.size, h: this.size })) return false;
+        const right = Math.floor((x + this.size - 0.001) / tileSize);
+        const bottom = Math.floor((y + this.size - 0.001) / tileSize);
+        for (let row = Math.floor(y / tileSize); row <= bottom; row++) {
+            for (let col = Math.floor(x / tileSize); col <= right; col++) {
+                if (!world.isFloor(col, row)) return false;
+            }
+        }
+        return !others.some(other => other !== this && other.isAlive() &&
+            x < other.x + other.size && x + this.size > other.x &&
+            y < other.y + other.size && y + this.size > other.y);
+    }
+
+    // Choose among nearby clear headings. Favor circling the player while
+    // correcting distance, rather than always chasing or retreating.
+    chooseCombatHeading(player, world, tileSize, walls, others) {
+        const dx = player.x + player.size / 2 - this.x - this.size / 2;
+        const dy = player.y + player.size / 2 - this.y - this.size / 2;
+        const distance = Math.hypot(dx, dy);
+        const spacing = this.setting("movement.spacing", 85);
+        const toward = Math.atan2(dy, dx);
+        const radial = Math.max(-0.8, Math.min(0.8, (distance - spacing) / Math.max(spacing, 1)));
+        if (this.orbitSide === undefined || this.random() < 0.18) this.orbitSide = this.random() < 0.5 ? -1 : 1;
+        const desired = toward + this.orbitSide * Math.acos(radial) + (this.random() - 0.5) * 0.7;
+        let best = null, score = -Infinity;
+        // Check near and farther points, favoring directions with room to move.
+        for (let i = 0; i < 16; i++) {
+            const angle = (i < 8 ? desired : 0) + (i % 8) * Math.PI / 4;
+            const vx = Math.abs(Math.cos(angle)) < 1e-9 ? 0 : Math.cos(angle);
+            const vy = Math.abs(Math.sin(angle)) < 1e-9 ? 0 : Math.sin(angle);
+            if (!this.canMoveTo(this.x + vx * 2, this.y + vy * 2, world, tileSize, walls, others)) continue;
+            let clearance = 0;
+            for (const reach of [tileSize / 2, tileSize]) {
+                if (!this.canMoveTo(this.x + vx * reach, this.y + vy * reach, world, tileSize, walls, others)) break;
+                clearance++;
+            }
+            const value = Math.cos(angle - desired) + 0.35 * clearance +
+                0.25 * Math.cos(angle - (this.combatHeading ?? angle));
+            if (value > score) { best = angle; score = value; }
+        }
+        return best;
+    }
+
+    /** Smooth, collision-checked steering during an active encounter. */
+    updateCombatMovement(player, world, tileSize, walls, others = [], frameScale = 1) {
+        if (!this.isAlive()) return false;
+        const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
+        if (!time) return false;
+        if (this.type === "slime" && this.hopPause > 0) {
+            this.hopPause = Math.max(0, this.hopPause - time);
+            this.updateAnimation(false, time);
+            return false;
+        }
+        this.combatDirectionTime = (this.combatDirectionTime ?? 0) - time;
+        if (this.combatDirectionTime <= 0 || this.combatDirectionTime === undefined) {
+            this.combatTargetHeading = this.chooseCombatHeading(player, world, tileSize, walls, others);
+            this.combatDirectionTime = this.combatTargetHeading == null ? 10 :
+                this.setting("movement.directionTime", 40) * (0.75 + this.random() * 0.5);
+        }
+        if (this.combatTargetHeading == null) { this.updateAnimation(false, time); return false; }
+        if (this.combatHeading == null) this.combatHeading = this.combatTargetHeading;
+        const delta = this.combatTargetHeading - this.combatHeading;
+        const difference = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const turn = this.setting("movement.turnRate", 8) * Math.PI / 180 * time;
+        this.combatHeading += Math.max(-turn, Math.min(turn, difference));
+        const vx = Math.abs(Math.cos(this.combatHeading)) < 1e-9 ? 0 : Math.cos(this.combatHeading);
+        const vy = Math.abs(Math.sin(this.combatHeading)) < 1e-9 ? 0 : Math.sin(this.combatHeading);
+        const travel = this.speed * time;
+        const steps = Math.max(1, Math.ceil(travel / 2));
+        let moved = 0;
+        for (let i = 0; i < steps; i++) {
+            const x = this.x + vx * travel / steps, y = this.y + vy * travel / steps;
+            if (!this.canMoveTo(x, y, world, tileSize, walls, others)) {
+                // Keep turning, but avoid rescoring every direction each frame
+                // when several enemies are blocked in the same area.
+                if (Math.abs(difference) <= turn) this.combatDirectionTime = Math.min(this.combatDirectionTime, 6);
+                break;
+            }
+            this.x = x; this.y = y;
+            moved += travel / steps;
+        }
+        if (moved) this.updateDirection(vx, vy);
+        this.updateAnimation(moved > 0, time);
+        if (this.type !== "slime") return false;
+        // Slimes still land and fire their distinctive bouncing projectiles.
+        this.hopDistance = (this.hopDistance ?? 0) + moved;
+        if (this.hopDistance >= tileSize || (this.hopDistance > 0 && !moved)) {
+            this.hopDistance = 0;
+            return true;
+        }
+        return false;
     }
 
     /** Move one tile at a time, selecting neighboring floor tiles at random. */
@@ -347,7 +461,7 @@ export class Enemy extends Entity {
         }
     }
 
-    /** Throw a sword toward the player every two seconds while in range. */
+    /** Throw a spinning bone toward the player every two seconds while in range. */
     updateSkeletonAttack(player, projectiles, frameScale = 1) {
         if (this.type !== "skeleton" || !this.isAlive()) return;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
@@ -362,7 +476,7 @@ export class Enemy extends Entity {
         const distance = Math.hypot(dx, dy);
         if (distance < 1 || distance > this.setting("sword.range", 220)) return;
 
-        this.throwVolley(projectiles, x, y, dx, dy, "sword", this.volley, 0.3);
+        this.throwVolley(projectiles, x, y, dx, dy, "bone", this.volley, 0.3);
         this.throwCooldown = this.setting("sword.cooldown", 120) * this.attackRate; // Two seconds at 60 FPS.
         this.updateDirection(dx, dy);
     }
@@ -399,20 +513,30 @@ export class Enemy extends Entity {
             const dx = player.x + player.size / 2 - this.x - this.size / 2;
             const dy = player.y + player.size / 2 - this.y - this.size / 2;
             const distance = Math.hypot(dx, dy);
-            if (distance < 35 || distance > this.setting("rush.range", 180)) return false;
+            if (distance < 1 || distance > this.setting("rush.range", 180)) return false;
             this.rushDx = dx / distance;
             this.rushDy = dy / distance;
-            this.rushFrames = 24;
+            this.rushFrames = this.setting("rush.duration", 60);
             this.rushCooldown = this.setting("rush.cooldown", 300) * this.attackRate;
             this.wanderTarget = null;
+            this.combatTargetHeading = null;
+            this.combatDirectionTime = 0;
         }
         const travel = Math.min(time, this.rushFrames) * this.setting("rush.speed", 5);
         const steps = Math.ceil(travel / 2); // Check collision in small steps.
         for (let i = 0; i < steps; i++) {
-            const toPlayer = Math.hypot(player.x - this.x, player.y - this.y);
-            if (toPlayer <= 36 + (this.size - SPRITE_SIZE)) { this.rushFrames = 0; break; }
-            const x = this.x + this.rushDx * travel / steps;
-            const y = this.y + this.rushDy * travel / steps;
+            const dx = player.x + player.size / 2 - this.x - this.size / 2;
+            const dy = player.y + player.size / 2 - this.y - this.size / 2;
+            const distance = Math.hypot(dx, dy);
+            // Allow space for both sprites even if the developer changes their size.
+            const spacing = Math.max(this.setting("rush.approachDistance", 42),
+                (this.size + player.size) / Math.SQRT2 + 2);
+            if (distance <= spacing) { this.rushFrames = 0; break; }
+            this.rushDx = dx / distance;
+            this.rushDy = dy / distance;
+            const step = Math.min(travel / steps, distance - spacing);
+            const x = this.x + this.rushDx * step;
+            const y = this.y + this.rushDy * step;
             const corners = [[0, 0], [this.size, 0], [0, this.size], [this.size, this.size]];
             const floor = corners.every(([ox, oy]) => world.isFloor(
                 Math.floor((x + ox - (ox ? 0.01 : 0)) / tileSize),
@@ -433,7 +557,11 @@ export class Enemy extends Entity {
         if (!this.rushFrames) bombs.push(new EnemyBomb(
             this.x + this.size / 2, this.y + this.size / 2, this.damage * this.setting("bomb.damage", 1), {
                 size: this.setting("bomb.size", 20), radius: this.setting("bomb.radius", 50),
-                brightness: this.setting("bomb.brightness", 1), fuse: this.setting("bomb.fuse", 120)
+                brightness: this.setting("bomb.brightness", 1), fuse: this.setting("bomb.fuse", 120),
+                fireRadius: this.setting("bomb.fireRadius", 45),
+                fireDamage: this.damage * this.setting("bomb.fireDamage", 0.5),
+                fireInterval: this.setting("bomb.fireInterval", 0.5) * 60,
+                fireDuration: this.setting("bomb.fireDuration", 2) * 60
             }));
         return true;
     }
@@ -466,10 +594,15 @@ export class Enemy extends Entity {
             if (distance < 1 || distance > this.setting("swoop.range", 200)) return false;
             this.swoopDx = dx / distance;
             this.swoopDy = dy / distance;
-            this.swoopFrames = this.setting("swoop.duration", 25);
+            const speed = this.setting("swoop.speed", 8);
+            const travel = Math.min(this.setting("swoop.distance", 240), Math.max(
+                speed * this.setting("swoop.duration", 25), distance + this.setting("swoop.overshoot", 45)));
+            this.swoopFrames = travel / speed;
             this.swoopCooldown = this.setting("swoop.cooldown", 180) * this.attackRate;
             this.swoopHit = false;
             this.wanderTarget = null;
+            this.combatTargetHeading = null;
+            this.combatDirectionTime = 0;
         }
         const travel = Math.min(time, this.swoopFrames) * this.setting("swoop.speed", 8);
         const steps = Math.ceil(travel / 2); // Don't skip narrow walls or player hits.
@@ -512,18 +645,24 @@ export class Enemy extends Entity {
         return brightSprite(super.getCurrentSprite(), this.brightness);
     }
 
-    /** Draw the purple echo frames in front of a swooping bat. */
+    /** Draw a directional echo behind the bat, then the bat itself. */
     display(items = {}) {
+        if (this.type === "bat" && this.swoopFrames > 0 && items.echo?.length) {
+            const frame = items.echo[Math.floor(this.swoopFrames / 3) % items.echo.length];
+            const offset = this.setting("swoop.trailLength", 18);
+            const size = this.setting("swoop.trailSize", 20);
+            push();
+            translate(this.x + this.size / 2 - this.swoopDx * offset,
+                this.y + this.size / 2 - this.swoopDy * offset);
+            rotate(Math.atan2(this.swoopDy, this.swoopDx));
+            imageMode(CENTER);
+            tint(255, 255 * this.setting("swoop.trailOpacity", 0.7));
+            image(brightSprite(frame, this.brightness), 0, 0, size, size);
+            pop();
+        }
         push();
         if (this.hitFlash > 0) tint(255, 60, 60);
         super.display();
-        pop();
-        if (this.type !== "bat" || this.swoopFrames <= 0 || !items.echo?.length) return;
-        const frame = items.echo[Math.floor(this.swoopFrames / 3) % items.echo.length];
-        push();
-        imageMode(CENTER);
-        image(brightSprite(frame, this.brightness), this.x + this.size / 2 + this.swoopDx * 18,
-            this.y + this.size / 2 + this.swoopDy * 18, 20, 20);
         pop();
     }
 

@@ -20,6 +20,7 @@ export class EnemyProjectile {
         this.distance = 0;
         this.life = options.life ?? (kind === "slime" ? 200 : 80);
         this.frame = 0;
+        this.spinRate = options.spinRate ?? 18;
         this.done = false;
     }
 
@@ -86,10 +87,11 @@ export class EnemyProjectile {
     display(sprites) {
         const frames = sprites[this.kind];
         if (!frames || !frames.length || this.done) return;
-        const sprite = frames[Math.floor(this.frame / 6) % frames.length];
+        const sprite = frames[this.kind === "bone" ? 0 : Math.floor(this.frame / 6) % frames.length];
         push();
         translate(this.x, this.y);
-        if (this.kind === "sword" || this.kind === "knife") {
+        if (this.kind === "bone") rotate(this.frame * this.spinRate * Math.PI / 180);
+        else if (this.kind === "sword" || this.kind === "knife") {
             rotate(Math.atan2(this.dy, this.dx) + Math.PI / 2);
         }
         imageMode(CENTER);

@@ -1158,7 +1158,7 @@ function draw() {
             const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
             const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
                 walls, activeEnemies, enemyBombs, frameScale);
-            const landed = swooping || rushing ? false : enemy.updateWander(world, TILE_SIZE, walls, activeEnemies, frameScale);
+            const landed = swooping || rushing ? false : enemy.updateCombatMovement(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
             enemy.updateSlimeAttack(player, enemyProjectiles, landed);
             enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
             enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
@@ -1239,6 +1239,10 @@ function draw() {
     hallwayDoors?.display(view);
     if (encounter) encounter.displayGates();
     for (const chest of chests) if (visible(chest.x - chest.size / 2, chest.y - chest.size / 2, chest.size, chest.size)) chest.display();
+    for (const bomb of enemyBombs) {
+        const r = bomb.fireRadius;
+        if (bomb.fireFrames > 0 && visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.displayFire();
+    }
     for (const enemy of enemies) if (enemy.isAlive() && visible(enemy.x - 40, enemy.y - 40, enemy.size + 80, enemy.size + 80)) enemy.display(enemyItemSprites);
     for (const shot of enemyProjectiles) {
         const r = Math.max(12, shot.size * Math.SQRT1_2);
@@ -1385,6 +1389,8 @@ function applyLightingSettings() {
     lighting.ambient = ambientColor(inTown ? TOWN_AMBIENT : DUNGEON_AMBIENT, inTown);
     lighting.setResolution(gameSettings.get("Lighting.resolution"));
     lighting.maxLights = gameSettings.get("Lighting.maxLights");
+    lighting.maxProjectileLights = gameSettings.get("Lighting.maxProjectileLights");
+    lighting.highQualityBlur = Boolean(gameSettings.get("Lighting.highQualityBlur"));
     lighting.shadowsEnabled = Boolean(gameSettings.get("Lighting.shadows"));
     lighting.particlesEnabled = Boolean(gameSettings.get("Lighting.particles"));
 }
@@ -1392,7 +1398,7 @@ function applyLightingSettings() {
 function getLights() {
     const toScreen = light => {
         const [x, y] = camera.toScreen(light.x, light.y);
-        return { x, y, radius: light.radius * camera.zoom, color: light.color };
+        return { ...light, x, y, radius: light.radius * camera.zoom };
     };
     const centerX = camera.viewWidth / 2;
     const distanceToCenter = light => (light.x - centerX) ** 2 + (light.y - height / 2) ** 2;
@@ -1533,7 +1539,7 @@ function keyPressed(event) {
             applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
-                if (!spellCaster.cast(item.id, player)) {
+                if (!spellCaster.cast(item.id, player, null, encounter ? encounter.targets(enemies) : enemies)) {
                     hotkeyMessage = spellCaster.cooldownRemaining(item.id) > 0
                         ? item.name + " is recharging"
                         : "Not enough mana for " + item.name;

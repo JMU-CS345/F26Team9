@@ -1,5 +1,5 @@
 import { gameSettings } from "../config/gameSettings.js";
-import { DIRECTION_VECTORS, Projectile, LightningStrike, HealBurst } from "./spellEffects.js";
+import { DIRECTION_VECTORS, Projectile, LightningStrike, HealBurst, findAimTarget, steerToward } from "./spellEffects.js";
 
 // How far in front of the caster's center a spell appears.
 const CAST_OFFSET = 22;
@@ -32,6 +32,11 @@ export function defineSpellSettings(prefix, id, boss = false) {
         define("collisionRadius", "Collision radius", 0, 0, 20, 1, 8);
     }
     if (!boss) {
+        if (base.damage !== undefined) {
+            define("aimStrength", "Aim assist (0 = off)", 0.08, 0, 1, 0.01, 12);
+            define("aimAngle", "Aim cone half-angle (degrees)", 20, 0, 60, 1, 13);
+            define("aimRange", "Aim detection range (px)", Math.min(240, base.range), 0, 600, 5, 14);
+        }
         define("manaCost", "Mana cost", base.manaCost, 0, 100, 1, 3);
         define("cooldown", "Cooldown (frames)", base.cooldown, 0, 240, 5, 6);
     }
@@ -45,7 +50,8 @@ function projectileStyle(tuning, caster, size = [48, 36]) {
     return { speed: tuning.speed, range: tuning.range, damage: spellDamage(tuning.damage, caster),
         size: size.map(value => value * (tuning.size ?? 1)), sizeScale: tuning.size ?? 1, lightRadius: tuning.lightRadius * (tuning.lightScale ?? 1),
         spriteBrightness: tuning.spriteBrightness ?? 1, effectBrightness: tuning.effectBrightness ?? 1,
-        collisionRadius: tuning.collisionRadius ?? 0 };
+        collisionRadius: tuning.collisionRadius ?? 0,
+        aimStrength: tuning.aimStrength ?? 0, aimAngle: tuning.aimAngle ?? 20, aimRange: tuning.aimRange ?? 0 };
 }
 
 /**
@@ -166,6 +172,11 @@ export class SpellCaster {
             const value = this.balance?.get(prefix + "." + key);
             if (value !== undefined) result[key] = value;
         }
+        if (!caster.isBoss && base.damage !== undefined) {
+            result.aimStrength = this.balance?.get(prefix + ".aimStrength") ?? 0.08;
+            result.aimAngle = this.balance?.get(prefix + ".aimAngle") ?? 20;
+            result.aimRange = Math.min(result.range, this.balance?.get(prefix + ".aimRange") ?? 240);
+        }
         return result;
     }
 
@@ -178,14 +189,17 @@ export class SpellCaster {
      * @returns {boolean} True if the spell was cast; false if unknown, recharging,
      *   or the caster does not have enough mana.
      */
-    cast(id, caster, aim = null) {
+    cast(id, caster, aim = null, enemies = []) {
         if (!this.knows(id) || this.cooldownRemaining(id) > 0) return false;
         const tuning = this.tuning(id, caster);
         const cost = tuning.manaCost || 0;
         if (caster.stats && !caster.stats.spendMana(cost)) return false;
 
-        const dir = aim || DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
+        let dir = aim || DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
         const [originX, originY] = this.castOrigin(caster);
+        const target = !aim && tuning.aimStrength > 0
+            ? findAimTarget(originX, originY, dir, enemies, this.walls, tuning) : null;
+        if (target) dir = steerToward(originX, originY, dir, target, tuning.aimStrength);
 
         // Never start a spell on the far side of a wall the caster is facing.
         const offset = this.walls
@@ -196,6 +210,7 @@ export class SpellCaster {
         const effect = SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning);
         // Lets whatever the effect hits tell which spell it was (villagers react per spell).
         effect.spell = id;
+        if (effect instanceof Projectile) effect.aimTarget = target;
         this.effects.push(effect);
         this.cooldowns[id] = tuning.cooldown;
         this.cooldownTotals[id] = tuning.cooldown;
