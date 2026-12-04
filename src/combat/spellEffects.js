@@ -243,7 +243,7 @@ export class Projectile {
             if (!enemy) continue;
             this.x = x;
             this.y = y;
-            enemy.takeDamage(this.style.damage);
+            enemy.takeDamage(this.style.damage, { spell: this.spell, x, y, dx: this.dx, dy: this.dy });
             if (!enemy.isAlive()) this.defeatedEnemy = enemy;
             return true;
         }
@@ -500,7 +500,9 @@ export class LightningStrike {
                 const x = this.x1 + (this.x2 - this.x1) * i / steps;
                 const y = this.y1 + (this.y2 - this.y1) * i / steps;
                 if (x >= enemy.x && x <= enemy.x + enemy.size && y >= enemy.y && y <= enemy.y + enemy.size) {
-                    enemy.takeDamage(this.damage);
+                    const length = Math.hypot(this.x2 - this.x1, this.y2 - this.y1) || 1;
+                    enemy.takeDamage(this.damage, { spell: this.spell || "lightning", x, y,
+                        dx: (this.x2 - this.x1) / length, dy: (this.y2 - this.y1) / length });
                     if (!enemy.isAlive()) this.defeatedEnemies.push(enemy);
                     break;
                 }

@@ -18,6 +18,10 @@ export class Town {
         this.entrance = data.entrance;
         // Spots where the player can shop: {id, x, y, w, h}. See shopAt().
         this.shops = data.shops || [];
+        // Townsfolk: {type, name, x, y, wander}, with x and y where their feet start.
+        this.villagers = data.villagers || [];
+        // Ducks, birds, and cats: see Critters in critters.js.
+        this.critters = data.critters || {};
 
         const cellSize = data.cellSize;
         this.collider = new TownCollider(solidCells,

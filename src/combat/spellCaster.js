@@ -193,7 +193,10 @@ export class SpellCaster {
         const x = originX + dir[0] * offset;
         const y = originY + dir[1] * offset;
 
-        this.effects.push(SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning));
+        const effect = SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning);
+        // Lets whatever the effect hits tell which spell it was (villagers react per spell).
+        effect.spell = id;
+        this.effects.push(effect);
         this.cooldowns[id] = tuning.cooldown;
         this.cooldownTotals[id] = tuning.cooldown;
         return true;
