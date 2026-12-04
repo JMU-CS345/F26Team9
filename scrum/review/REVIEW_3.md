@@ -12,7 +12,7 @@
 
 **Absent:** N/A
 
-**Presenter:** _TODO: name the one member giving the demo_
+**Presenter:** Kevin
 
 **Deployed build reviewed:** https://jmu-cs345.github.io/F26Team9/
 
@@ -61,7 +61,8 @@
 | 3      | 19        | 19        |
 | 4      |           |           |
 
-**Burndown or board snapshot:** _TODO: attach a screenshot of the Sprint 3 board_
+**Burndown or board snapshot:** <img width="926" height="701" alt="image" src="https://github.com/user-attachments/assets/d99c20d4-892d-40d3-8190-607d7c0fb8bc" />
+
 
 **What explains the difference between committed and completed?**
 There is no difference: we completed all 19 committed points, even though we committed more than our average velocity (13.5). Two stories (#26 and #5) built on Sprint 2 work, and members worked extra on either side of Thanksgiving. Most of the work was merged between 11/29 and 12/2, after the break, which left little slack at the end of the sprint. We also had time to start the town's shop and upgrade fountain (PR #128) ahead of schedule. One story changed shape while being built: the level exit (#101) became a gate that opens when the floor's miniboss is defeated, since the miniboss (#18) already guards the farthest room.
@@ -133,8 +134,6 @@ There is no difference: we completed all 19 committed points, even though we com
 ---
 
 ## 7. Stakeholder Feedback
-
-_TODO: record what the instructor said at the review: what they liked, what should change, and any new priorities._
 Stakeholder was astonished with the level of quality that was presented in this review. He called the game "perfect".
 The only feedback he gave was to make sure the game remains polished in the coming week.
 ---
