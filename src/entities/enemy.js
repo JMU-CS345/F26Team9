@@ -33,13 +33,15 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
     ENEMY_REGISTRY[type] = { spriteRow, liftedFrame, attacks };
     const prefix = "Enemies." + type;
     const define = (key, label, initial, min, max, step, priority = 10) =>
-        gameSettings.define(prefix + "." + key, label, initial, min, max, step, { priority });
-    define("health", "Max health", 2, 1, 100, 1, 0);
-    define("damage", "Base damage", 1, 0, 50, 1, 1);
+        gameSettings.define(prefix + "." + key, label, initial, min, max, step, {
+            priority, integer: /(^|\.)(xp|life|cooldown|fuse|duration|bounces|count|directionTime)$/.test(key)
+        });
+    define("health", "Max health", 2, 0.1, 1000, 1, 0);
+    define("damage", "Base damage", 1, 0, 500, 1, 1);
     define("size", "Physical size", 25, 12, 40, 1, 2);
-    define("brightness", "Sprite brightness (x)", 1, 0, 1.5, 0.05, 3);
+    define("brightness", "Sprite brightness (x)", 1, 0, 3, 0.05, 3);
     define("speed", "Movement speed (x)", 1, 0.25, 3, 0.25, 4);
-    define("xp", "XP reward", 20, 0, 200, 5, 5);
+    define("xp", "XP reward", 20, 0, 2000, 5, 5);
     define("movement.turnRate", "Turn rate (degrees/frame)", 8, 1, 30, 0.5);
     define("movement.directionTime", "Direction interval (frames)", 40, 10, 180, 5);
     define("movement.spacing", "Preferred spacing (px)",
@@ -47,13 +49,13 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
     for (const attack of attacks) {
         if (["sword", "knife", "slime"].includes(attack)) {
             const slime = attack === "slime";
-            define(attack + ".damage", "Damage (x base)", 1, 0, 5, 0.25, 0);
+            define(attack + ".damage", "Damage (x base)", 1, 0, 20, 0.25, 0);
             define(attack + ".speed", "Projectile speed", slime ? 2.6 : 4, 0.5, 12, 0.5, 1);
             define(attack + ".size", "Projectile size", 16, 8, 40, 2, 2);
-            define(attack + ".brightness", "Projectile brightness (x)", 1, 0, 1.5, 0.05, 3);
-            define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 360, 5);
-            define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 360, 5);
-            define(attack + ".range", slime ? "Attack range (0 = unlimited)" : "Attack range", slime ? 0 : 220, slime ? 0 : 25, 600, 10);
+            define(attack + ".brightness", "Projectile brightness (x)", 1, 0, 3, 0.05, 3);
+            define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 600, 5);
+            define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 1800, 5);
+            define(attack + ".range", slime ? "Attack range (0 = unlimited)" : "Attack range", slime ? 0 : 220, slime ? 0 : 5, 1200, 10);
             if (attack === "sword") define("sword.spinRate", "Bone spin (degrees/frame)", 18, 0, 90, 1);
             if (slime) {
                 define("slime.bounces", "Bounce count", 2, 0, 6, 1);
@@ -61,11 +63,11 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
                 define("slime.spread", "Projectile spread (rad)", 0.9, 0, 1.8, 0.1);
             }
         } else if (attack === "bomb") {
-            define("bomb.damage", "Bomb damage (x base)", 1, 0, 5, 0.25, 0);
+            define("bomb.damage", "Bomb damage (x base)", 1, 0, 20, 0.25, 0);
             define("bomb.size", "Bomb sprite size", 20, 10, 40, 2, 1);
-            define("bomb.brightness", "Bomb brightness (x)", 1, 0, 1.5, 0.05, 2);
+            define("bomb.brightness", "Bomb brightness (x)", 1, 0, 3, 0.05, 2);
             define("bomb.radius", "Explosion radius", 50, 10, 100, 5);
-            define("bomb.fuse", "Fuse (frames)", 120, 15, 300, 15);
+            define("bomb.fuse", "Fuse (frames)", 120, 5, 1200, 15);
             define("bomb.fireRadius", "Fire radius (px)", 45, 10, 120, 5);
             define("bomb.fireDamage", "Fire damage (x base)", 0.5, 0, 5, 0.1);
             define("bomb.fireInterval", "Fire tick interval (seconds)", 0.5, 0.1, 2, 0.1);
@@ -75,12 +77,12 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
             define("rush.duration", "Maximum approach (frames)", 60, 10, 180, 5);
             define("rush.speed", "Rush speed", 5, 1, 10, 0.5);
             define("rush.range", "Rush activation range", 180, 35, 400, 10);
-            define("rush.cooldown", "Rush cooldown (frames)", 300, 15, 600, 15);
+            define("rush.cooldown", "Rush cooldown (frames)", 300, 15, 1800, 15);
         } else if (attack === "swoop") {
             define("swoop.speed", "Swoop speed", 8, 2, 16, 0.5);
             define("swoop.duration", "Base swoop duration (frames)", 25, 5, 45, 5);
             define("swoop.range", "Swoop range", 200, 25, 400, 10);
-            define("swoop.cooldown", "Swoop cooldown (frames)", 180, 15, 360, 15);
+            define("swoop.cooldown", "Swoop cooldown (frames)", 180, 15, 1800, 15);
             define("swoop.distance", "Maximum dash distance (px)", 240, 40, 480, 5);
             define("swoop.overshoot", "Distance past player (px)", 45, 0, 100, 5);
             define("swoop.trailLength", "Echo offset (px)", 18, 0, 30, 1);

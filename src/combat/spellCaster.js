@@ -23,12 +23,14 @@ export const SPELL_PARAMETERS = {
 export function defineSpellSettings(prefix, id, boss = false) {
     const base = SPELL_PARAMETERS[id];
     const define = (key, label, initial, min, max, step, priority) =>
-        gameSettings.define(prefix + "." + id + "." + key, label, initial, min, max, step, { priority });
-    if (base.damage !== undefined) define("damage", "Base damage", base.damage, 0, 50, 1, 0);
+        gameSettings.define(prefix + "." + id + "." + key, label, initial, min, max, step, {
+            priority, integer: key === "cooldown"
+        });
+    if (base.damage !== undefined) define("damage", "Base damage", base.damage, 0, 500, 1, 0);
     if (base.speed !== undefined) {
         define("speed", "Projectile speed", base.speed, 0.5, 20, 0.5, 1);
         define("size", "Projectile size (x)", 1, 0.25, 2, 0.1, 2);
-        define("spriteBrightness", "Projectile brightness (x)", 1, 0, 1.5, 0.05, 4);
+        define("spriteBrightness", "Projectile brightness (x)", 1, 0, 3, 0.05, 4);
         define("collisionRadius", "Collision radius", 0, 0, 20, 1, 8);
     }
     if (!boss) {
@@ -37,13 +39,13 @@ export function defineSpellSettings(prefix, id, boss = false) {
             define("aimAngle", "Aim cone half-angle (degrees)", 20, 0, 60, 1, 13);
             define("aimRange", "Aim detection range (px)", Math.min(240, base.range), 0, 600, 5, 14);
         }
-        define("manaCost", "Mana cost", base.manaCost, 0, 100, 1, 3);
-        define("cooldown", "Cooldown (frames)", base.cooldown, 0, 240, 5, 6);
+        define("manaCost", "Mana cost", base.manaCost, 0, 1000, 1, 3);
+        define("cooldown", "Cooldown (frames)", base.cooldown, 0, 1800, 5, 6);
     }
-    if (base.range !== undefined) define("range", "Maximum range", base.range, 25, 1000, 5, 7);
-    define("effectBrightness", "Effect brightness (x)", 1, 0, 2, 0.05, 5);
+    if (base.range !== undefined) define("range", "Maximum range", base.range, 5, 2000, 5, 7);
+    define("effectBrightness", "Effect brightness (x)", 1, 0, 3, 0.05, 5);
     define("lightScale", "Light radius (x)", 1, 0.25, 2, 0.1, 9);
-    if (base.heal !== undefined && !boss) define("heal", "Healing amount", base.heal, 0, 200, 5, 0);
+    if (base.heal !== undefined && !boss) define("heal", "Healing amount", base.heal, 0, 2000, 5, 0);
 }
 
 function projectileStyle(tuning, caster, size = [48, 36]) {

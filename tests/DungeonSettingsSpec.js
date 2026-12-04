@@ -27,12 +27,12 @@ describe("Dungeon settings integration", () => {
         expect(JSON.parse(data[settings.storageKey])["Dungeon.roomCount"]).toBe(13);
         menu.handleInput("arrowdown");
         menu.handleInput("arrowright");
-        expect(settings.get("Dungeon.roomGrowth")).toBe(1.15);
+        expect(settings.get("Dungeon.roomGrowth")).toBe(1.105);
         const restored = new GameSettings({});
         registerDungeonSettings(restored);
         restored.load(storage);
         expect(restored.get("Dungeon.roomCount")).toBe(13);
-        expect(restored.get("Dungeon.roomGrowth")).toBe(1.15);
+        expect(restored.get("Dungeon.roomGrowth")).toBe(1.105);
         expect(settings.import({ "Dungeon.roomCount": 30, "Enemies.skeleton.health": 9 })).toBeTrue();
         expect(settings.get("Dungeon.roomCount")).toBe(20);
         menu.selectedSetting = menu.pageRows.length - 1;

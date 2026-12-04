@@ -1,5 +1,5 @@
 import { HEAL_POTION_AMOUNT, MANA_POTION_AMOUNT, SPEED_POTION_FRAMES, SHIELD_POTION_FRAMES,
-         BOMB_DAMAGE, STAFF_SPELL_POWER, BOOTS_SPEED_BONUS } from "../combat/itemEffects.js";
+         BOMB_DAMAGE } from "../combat/itemEffects.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { SPELLS, HEAL_AMOUNT } from "../combat/spellCaster.js";
 import { Player } from "../entities/player.js";
@@ -62,12 +62,12 @@ function buildInfo() {
             details: "Throw down to deal " + BOMB_DAMAGE + " damage to every enemy around you."
         },
         arcane_staff: {
-            summary: "Passive: +" + STAFF_SPELL_POWER + " spell damage",
-            details: "While you carry it, every damaging spell deals +" + STAFF_SPELL_POWER + " damage."
+            summary: "Passive: +" + gameSettings.get("Inventory.Passive equipment.staffPower") + " spell damage",
+            details: "While equipped, every damaging spell deals +" + gameSettings.get("Inventory.Passive equipment.staffPower") + " damage."
         },
         swift_boots: {
-            summary: "Passive: +" + percent(BOOTS_SPEED_BONUS) + " move speed",
-            details: "While you carry them, you move " + percent(BOOTS_SPEED_BONUS) + " faster."
+            summary: "Passive: +" + percent(gameSettings.get("Inventory.Passive equipment.bootsSpeed")) + " move speed",
+            details: "While equipped, you move " + percent(gameSettings.get("Inventory.Passive equipment.bootsSpeed")) + " faster."
         }
     };
 }
@@ -76,6 +76,7 @@ let info = null;
 
 /** @returns {string} A short note on what an item does, for notifications. */
 export function describeItem(item) {
+    if (item.type === "gear") return buildInfo()[item.id]?.summary ?? item.type;
     info ??= buildInfo();
     if (item.id === "heal_spell") return "Spell: restores " + gameSettings.get("Spells.heal_spell.heal") + " HP";
     return info[item.id] ? info[item.id].summary : item.type;
@@ -83,6 +84,7 @@ export function describeItem(item) {
 
 /** @returns {string} A full sentence or two on what an item does. */
 export function itemDetails(item) {
+    if (item.type === "gear") return buildInfo()[item.id]?.details ?? "";
     info ??= buildInfo();
     if (item.id === "heal_spell") return "Heals you for " + gameSettings.get("Spells.heal_spell.heal") + " health using mana instead of a potion.";
     const details = info[item.id] ? info[item.id].details : "";
@@ -100,7 +102,7 @@ export function itemFacts(item) {
         return ["Costs " + gameSettings.get("Spells." + item.id + ".manaCost") + " MP",
             seconds(gameSettings.get("Spells." + item.id + ".cooldown")) + " cooldown", "Never used up"];
     }
-    if (item.type === "gear") return ["Works while carried"];
+    if (item.type === "gear") return ["Works while equipped"];
     return ["Used up when used"];
 }
 

@@ -1,4 +1,7 @@
-import { safePlacement, removeOrdinaryEnemies } from "../src/config/debugSettings.js";
+import { safePlacement, removeOrdinaryEnemies, killAllEnemies } from "../src/config/debugSettings.js";
+import { RoomEncounter } from "../src/world/roomEncounter.js";
+import { generateTemplateWorld } from "../src/world/worldGenerator.js";
+import { WallCollider } from "../src/world/wallCollider.js";
 import { gameSettings } from "../src/config/gameSettings.js";
 
 describe("Debug controls", () => {
@@ -22,5 +25,37 @@ describe("Debug controls", () => {
         gameSettings.set("Debugging.freeze", 1);
         try { expect(gameSettings.snapshot()["Debugging.freeze"]).toBeUndefined(); }
         finally { gameSettings.reset("Debugging.freeze"); }
+    });
+});
+
+
+describe("Kill All Enemies", () => {
+    it("unseals the current room and defeats a boss outside it exactly once", () => {
+        const world = generateTemplateWorld(17);
+        const room = world.rooms[1];
+        const walls = new WallCollider(world, 25);
+        const encounter = new RoomEncounter(world, 25, walls);
+        room.state = "active";
+        encounter.activeRoom = room;
+        for (const gate of room.gates) gate.closed = true;
+        const ordinary = { roomId: room.id, health: 3, isAlive() { return this.health > 0; } };
+        const boss = { roomId: world.rooms.at(-1).id, isBoss: true, health: 30,
+            isAlive() { return this.health > 0; }, takeDamage(amount) { this.health -= amount; } };
+        let defeated = 0;
+        const reward = enemy => { expect(enemy).toBe(boss); enemy.rewarded = true; defeated++; };
+        expect(killAllEnemies([ordinary, boss], encounter, reward)).toBe(2);
+        expect(ordinary.health).toBe(0);
+        expect(boss.health).toBe(0);
+        expect(defeated).toBe(1);
+        expect(room.state).toBe("cleared");
+        expect(room.gates.every(gate => !gate.closed)).toBeTrue();
+        expect(encounter.activeRoom).toBeNull();
+        expect(killAllEnemies([ordinary, boss], encounter, reward)).toBe(0);
+        expect(defeated).toBe(1);
+    });
+    it("handles a legacy floor without encounters or a boss", () => {
+        const enemy = { health: 2, isAlive() { return this.health > 0; } };
+        expect(killAllEnemies([enemy], null, () => { throw new Error("Unexpected reward"); })).toBe(1);
+        expect(enemy.health).toBe(0);
     });
 });

@@ -1,3 +1,4 @@
+import { gameSettings } from "../config/gameSettings.js";
 import { drawArt } from "../rendering/spriteArt.js";
 /**
  * What happens when the player presses the hotkey of a non-spell item.
@@ -18,9 +19,11 @@ export const SHIELD_POTION_FRAMES = 480;  // 8 seconds.
 export const BOMB_DAMAGE = 3;
 export const BOMB_RADIUS = 70;
 
-// Passive gear bonuses, active while the item is owned.
+// Passive gear bonuses, active only while equipped.
 export const STAFF_SPELL_POWER = 1;
 export const BOOTS_SPEED_BONUS = 0.2;
+gameSettings.define("Inventory.Passive equipment.staffPower", "Staff spell damage bonus", STAFF_SPELL_POWER, 0, 20, 0.1);
+gameSettings.define("Inventory.Passive equipment.bootsSpeed", "Boots speed bonus (fraction)", BOOTS_SPEED_BONUS, 0, 2, 0.01);
 
 /**
  * Copies gear bonuses from the inventory onto the player. Call each frame so
@@ -29,8 +32,8 @@ export const BOOTS_SPEED_BONUS = 0.2;
  * @param {Inventory} inventory - The player's items.
  */
 export function applyGear(player, inventory) {
-    player.spellPower = inventory.has("arcane_staff") ? STAFF_SPELL_POWER : 0;
-    player.gearSpeedBonus = inventory.has("swift_boots") ? BOOTS_SPEED_BONUS : 0;
+    player.spellPower = inventory.isEquipped("arcane_staff") ? gameSettings.get("Inventory.Passive equipment.staffPower") : 0;
+    player.gearSpeedBonus = inventory.isEquipped("swift_boots") ? gameSettings.get("Inventory.Passive equipment.bootsSpeed") : 0;
 }
 
 /**
@@ -92,9 +95,9 @@ export function useItem(id, context) {
                                 : "Fire Bomb: nothing in range");
         }
         case "arcane_staff":
-            return { used: false, message: "Arcane Staff (passive): spells deal +" + STAFF_SPELL_POWER + " damage" };
+            return { used: false, message: "Equip the Arcane Staff for its passive bonus" };
         case "swift_boots":
-            return { used: false, message: "Swift Boots (passive): +" + BOOTS_SPEED_BONUS * 100 + "% move speed" };
+            return { used: false, message: "Equip the Swift Boots for their passive bonus" };
         default:
             return { used: false, message: "Nothing happens" };
     }

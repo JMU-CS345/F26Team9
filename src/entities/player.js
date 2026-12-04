@@ -4,11 +4,11 @@ import { gameSettings } from "../config/gameSettings.js";
 
 // -1 means use the selected class's default starting mana; 0 means empty.
 for (const [key, label, initial, min, max, step, priority] of [
-    ["maxHealth", "Base max health (0 = class)", 0, 0, 1000, 5, 0],
-    ["maxMana", "Base max mana (0 = class)", 0, 0, 500, 5, 2],
-    ["startingMana", "Starting mana (-1 = full)", -1, -1, 500, 1, 4],
-    ["regen", "Mana regen / second", 3, 0, 30, 0.5, 5]
-]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority });
+    ["maxHealth", "Base max health (0 = class)", 0, 0, 10000, 5, 0],
+    ["maxMana", "Base max mana (0 = class)", 0, 0, 5000, 5, 2],
+    ["startingMana", "Starting mana (-1 = full)", -1, -1, 5000, 1, 4],
+    ["regen", "Mana regen / second", 3, 0, 300, 0.5, 5]
+]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority, integer: key === "startingMana" });
 gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20 });
 gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21 });
 

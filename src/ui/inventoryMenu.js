@@ -2,89 +2,95 @@ import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu } from "./pixelUI.js"
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
 
-/**
- * TAB-key inventory screen: four hotkeys across the top and four inventory slots
- * per page below. WASD navigates; Space picks, cancels or assigns an item.
- */
+/** TAB menu: hotbar above the backpack, passive equipment on the right. */
 export class InventoryMenu {
-    /**
-     * @param {Inventory} inventory - The player's owned items and hotkeys.
-     * @param {Menu} menu - Main settings menu (for matching font-size setting).
-     */
     constructor(inventory, menu) {
         this.inventory = inventory;
         this.menu = menu;
         this.isOpen = false;
-        this.row = 1;             // 0: H/J/K/L hotkeys; 1: inventory.
+        this.row = 1; // 0: hotbar, 1+: backpack rows
         this.hotkeyIndex = 0;
         this.inventoryIndex = 0;
+        this.equipmentIndex = 0;
+        this.inEquipment = false;
         this.selectedItemId = null;
+        this.selectedSlot = null;
+        this.message = "";
     }
 
-    /** Opens/closes the menu without losing assignments. */
     toggle() {
         this.isOpen = !this.isOpen;
         if (this.isOpen) {
             this.row = 1;
             this.inventoryIndex = 0;
             this.hotkeyIndex = 0;
+            this.equipmentIndex = 0;
+            this.inEquipment = false;
         }
+        this.clearSelection();
+    }
+
+    clearSelection() {
         this.selectedItemId = null;
+        this.selectedSlot = null;
+        this.message = "";
     }
 
-    /** Returns the first inventory index for the current four-slot page. */
-    getPageStart() {
-        return Math.floor(this.inventoryIndex / 4) * 4;
+    focusedSlot() {
+        if (this.inEquipment) return "gear:" + this.equipmentIndex;
+        if (this.row === 0) return this.inventory.keys[this.hotkeyIndex];
+        return "bag:" + this.inventoryIndex;
     }
 
-    /**
-     * Changes the keyboard highlight between hotkeys and inventory entries.
-     * @param {string} key - W, A, S or D (lowercase).
-     */
     handleInput(key) {
         if (!this.isOpen) return;
-        if (key === "w") this.row = 0;
-        if (key === "s") this.row = 1;
-        if (key !== "a" && key !== "d") return;
-
-        const amount = key === "d" ? 1 : -1;
-        if (this.row === 0) {
-            this.hotkeyIndex = Math.max(0, Math.min(3, this.hotkeyIndex + amount));
-        } else {
-            const lastIndex = Math.max(3, this.inventory.ownedItems().length - 1);
-            this.inventoryIndex = Math.max(0, Math.min(lastIndex, this.inventoryIndex + amount));
+        if (this.inEquipment) {
+            if (key === "w") this.equipmentIndex = Math.max(0, this.equipmentIndex - 1);
+            if (key === "s") this.equipmentIndex = Math.min(2, this.equipmentIndex + 1);
+            if (key === "a") {
+                this.inEquipment = false;
+                this.row = Math.min(this.row, this.inventory.bagRows());
+                this.inventoryIndex = Math.min(this.inventoryIndex, this.inventory.bagRows() * 4 - 1);
+            }
+            return;
+        }
+        const rows = this.inventory.bagRows();
+        const column = this.row === 0 ? this.hotkeyIndex : this.inventoryIndex % 4;
+        if (key === "w" || key === "s") {
+            this.row = Math.max(0, Math.min(rows, this.row + (key === "w" ? -1 : 1)));
+            if (this.row === 0) this.hotkeyIndex = column;
+            else this.inventoryIndex = (this.row - 1) * 4 + column;
+        } else if (key === "d" && column === 3) {
+            this.inEquipment = true;
+            this.equipmentIndex = Math.min(2, this.row);
+        } else if (key === "a" || key === "d") {
+            const next = Math.max(0, Math.min(3, column + (key === "d" ? 1 : -1)));
+            if (this.row === 0) this.hotkeyIndex = next;
+            else this.inventoryIndex = (this.row - 1) * 4 + next;
         }
     }
 
-    /**
-     * Space toggles selection or places it in a chosen hotkey.
-     * Space on an assigned hotkey with nothing selected clears that hotkey.
-     */
+    /** Pick up a stack, then swap or move it with a second Space press. */
     handleSpace() {
         if (!this.isOpen) return;
-        if (this.row === 1) {
-            const item = this.inventory.ownedItems()[this.inventoryIndex];
-            if (!item) {
-                this.selectedItemId = null;
-            } else {
-                this.selectedItemId = this.selectedItemId === item.id ? null : item.id;
+        const slot = this.focusedSlot();
+        const id = this.inventory.readSlot(slot);
+        if (!this.selectedSlot) {
+            if (id) {
+                this.selectedSlot = slot;
+                this.selectedItemId = id;
             }
-        } else {
-            const key = this.inventory.keys[this.hotkeyIndex];
-            if (this.selectedItemId && this.inventory.getQuantity(this.selectedItemId) > 0) {
-                // Space on an already-matching slot toggles that binding off.
-                const already = this.inventory.getAssigned(key);
-                if (already && already.id === this.selectedItemId) {
-                    this.inventory.unassign(key);
-                } else {
-                    this.inventory.assign(this.selectedItemId, key);
-                }
-                this.selectedItemId = null;
-            } else {
-                this.inventory.unassign(key);
-                this.selectedItemId = null;
-            }
+            return;
         }
+        if (this.inventory.readSlot(this.selectedSlot) !== this.selectedItemId) {
+            this.clearSelection();
+            return;
+        }
+        if (slot === this.selectedSlot || this.inventory.swapSlots(this.selectedSlot, slot)) {
+            this.clearSelection();
+            this.row = Math.min(this.row, this.inventory.bagRows());
+            this.inventoryIndex = Math.min(this.inventoryIndex, this.inventory.bagRows() * 4 - 1);
+        } else this.message = "That item cannot go in this slot";
     }
 
     /**
@@ -111,8 +117,8 @@ export class InventoryMenu {
             fill(255);
             textSize(12);
             text(item.shortName, x + 47, y + 67);
-            // Owned inventory entries display quantity, but hotkey slots do not.
-            if (/^\d+$/.test(label)) {
+            // Only items consumed on use display a stack count.
+            if (item.type === "potion" || item.type === "tool") {
                 fill(230);
                 textSize(10);
                 text("x" + this.inventory.getQuantity(item.id), x + 83, y + 48);
@@ -176,76 +182,61 @@ export class InventoryMenu {
         fill(0, 0, 0, 160);
         rect(0, 0, width, height);
 
-        fitMenu(560, 566);
-        translate(0, -35);
-        pixelPanel(width / 2 - 280, height / 2 - 248, 560, 566);
+        const rows = this.inventory.bagRows();
+        const panelWidth = 680;
+        const panelHeight = Math.max(560, 350 + rows * 108);
+        fitMenu(panelWidth, panelHeight);
+        const left = width / 2 - panelWidth / 2;
+        const top = height / 2 - panelHeight / 2;
+        pixelPanel(left, top, panelWidth, panelHeight);
 
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(Math.min(this.menu.getTextSize() + 7, 30));
-        text("Inventory", width / 2, height / 2 - 213);
+        text("Inventory", width / 2, top + 27);
         textSize(14);
         fill(UI.edge);
         textAlign(RIGHT, CENTER);
-        text("Gold: " + this.inventory.gold, width / 2 + 262, height / 2 - 213);
-        textAlign(CENTER, CENTER);
+        text("Gold: " + this.inventory.gold, left + panelWidth - 18, top + 27);
+
+        const startX = left + 22, gap = 18;
+        const hotbarY = top + 78, inventoryY = top + 210;
+        const gearX = left + 548;
+        const draw = (slot, x, y, label) => {
+            const item = this.inventory.getItem(this.inventory.readSlot(slot));
+            this.drawSlot(x, y, item, label, this.focusedSlot() === slot,
+                this.selectedSlot === slot);
+        };
         fill(255);
-
-        const startX = width / 2 - 215;
-        const gap = 18;
-        const hotbarY = height / 2 - 157;
-        const inventoryY = height / 2 + 23;
+        textAlign(CENTER, CENTER);
         textSize(17);
-        text("ASSIGN TO H / J / K / L", width / 2, hotbarY - 32);
-
+        text("HOTBAR", startX + 215, hotbarY - 25);
+        text("EQUIPMENT", gearX + 47, hotbarY - 25);
         for (let i = 0; i < 4; i++) {
             const key = this.inventory.keys[i];
-            const item = this.inventory.getAssigned(key);
-            this.drawSlot(startX + i * (94 + gap), hotbarY, item, key,
-                          this.row === 0 && this.hotkeyIndex === i, false);
+            draw(key, startX + i * (94 + gap), hotbarY, key);
         }
-
         fill(255);
-        noStroke();
-        textAlign(CENTER, CENTER);
         textSize(17);
-        text("INVENTORY", width / 2, inventoryY - 32);
-
-        const owned = this.inventory.ownedItems();
-        const first = this.getPageStart();
-        for (let i = 0; i < 4; i++) {
-            const item = owned[first + i] || null;
-            this.drawSlot(startX + i * (94 + gap), inventoryY, item,
-                          String(first + i + 1),
-                          this.row === 1 && this.inventoryIndex === first + i,
-                          Boolean(item && this.selectedItemId === item.id));
+        text("INVENTORY", startX + 215, inventoryY - 25);
+        for (let i = 0; i < rows * 4; i++) {
+            draw("bag:" + i, startX + (i % 4) * (94 + gap),
+                inventoryY + Math.floor(i / 4) * 108, String(i + 1));
         }
+        for (let i = 0; i < 3; i++) draw("gear:" + i, gearX, hotbarY + i * 108, "E" + (i + 1));
 
-        noStroke();
-        fill(UI.muted);
-        textSize(13);
-        const pages = Math.max(1, Math.ceil(owned.length / 4));
-        text("Inventory page " + (Math.floor(first / 4) + 1) + " / " + pages,
-             width / 2, inventoryY + 107);
-
-        const selected = this.selectedItemId && this.inventory.getItem(this.selectedItemId);
-        const focused = this.row === 1 ? owned[this.inventoryIndex]
-            : this.inventory.getAssigned(this.inventory.keys[this.hotkeyIndex]);
-        this.drawDescription(focused || null, width / 2 - 262, inventoryY + 125, 524, 92);
-
+        const focused = this.inventory.getItem(this.inventory.readSlot(this.focusedSlot()));
+        const selected = this.inventory.getItem(this.selectedItemId);
+        const descriptionY = top + panelHeight - 145;
+        this.drawDescription(focused || null, left + 18, descriptionY, panelWidth - 36, 92);
         fill(255);
         textAlign(CENTER, CENTER);
-        textSize(14);
-        text(selected ? "Selected: " + selected.shortName + " (W then A/D, Space to assign)"
-                      : "Space on an item to pick it up, then on a hotkey to assign it",
-             width / 2, inventoryY + 235);
-        fill(UI.muted);
         textSize(13);
-        text("WASD: Move    SPACE: Select",
-             width / 2, inventoryY + 258);
-        text("TAB: Close",
-             width / 2, inventoryY + 277);
+        text(this.message || (selected ? "Selected: " + selected.shortName + " — Space to place or swap"
+            : "Space: pick up an item    WASD: move"), width / 2, descriptionY + 108);
+        fill(UI.muted);
+        text("TAB: Close    Gear only in equipment; spells and consumables in hotbar", width / 2, descriptionY + 129);
         pop();
     }
 }

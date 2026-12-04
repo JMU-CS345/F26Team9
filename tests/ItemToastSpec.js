@@ -58,7 +58,7 @@ describe("Item descriptions", function () {
 
     it("labels items by type", function () {
         expect(itemTypeLabel({ type: "potion" })).toBe("Potion");
-        expect(itemFacts({ id: "arcane_staff", type: "gear" })).toEqual(["Works while carried"]);
+        expect(itemFacts({ id: "arcane_staff", type: "gear" })).toEqual(["Works while equipped"]);
         expect(itemFacts({ id: "fire_bomb", type: "tool" })).toEqual(["Used up when used"]);
     });
 });

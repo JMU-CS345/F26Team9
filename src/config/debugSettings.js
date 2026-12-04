@@ -40,3 +40,18 @@ export function removeOrdinaryEnemies(enemies) {
     }
     return count;
 }
+
+// Ordinary enemies give no debug XP. Bosses must use the normal defeat handler
+// even when the player is outside their room, so progression is not skipped.
+export function killAllEnemies(enemies, encounter, onBossDefeat) {
+    let count = removeOrdinaryEnemies(enemies);
+    const bosses = enemies.filter(enemy => enemy.isBoss && !enemy.rewarded);
+    for (const boss of bosses) {
+        if (boss.isAlive()) { boss.takeDamage(boss.health); count++; }
+    }
+    encounter?.clearIfEmpty(enemies);
+    for (const boss of bosses) {
+        if (!boss.isAlive()) onBossDefeat(boss);
+    }
+    return count;
+}
