@@ -1,13 +1,13 @@
 import { gameSettings } from "./gameSettings.js";
 
 for (const [key, label, value, min, max, step] of [
-    ["orbBrightness", "Orb brightness", 1, 0, 2, 0.05],
-    ["torchBrightness", "Torch / lantern brightness", 1, 0, 2, 0.05],
-    ["ambient", "Ambient brightness", 1, 0, 2, 0.05],
+    ["orbBrightness", "Orb brightness", 1, 0, 4, 0.05],
+    ["torchBrightness", "Torch / lantern brightness", 1, 0, 4, 0.05],
+    ["ambient", "Ambient brightness", 1, 0, 4, 0.05],
     ["orbRadius", "Orb light radius multiplier", 1, 0.25, 2, 0.1],
     ["torchRadius", "Torch light radius multiplier", 1, 0.25, 2, 0.1],
-    ["dungeonAmbient", "Dungeon ambient multiplier", 1, 0, 2, 0.05],
-    ["townAmbient", "Town ambient multiplier", 1, 0, 2, 0.05],
+    ["dungeonAmbient", "Dungeon ambient multiplier", 1, 0, 4, 0.05],
+    ["townAmbient", "Town ambient multiplier", 1, 0, 4, 0.05],
     ["resolution", "Lighting resolution", 0.5, 0.25, 1, 0.125],
     ["maxLights", "Maximum lights", 32, 0, 32, 1],
     ["shadows", "Shadows (0 off / 1 on)", 1, 0, 1, 1],

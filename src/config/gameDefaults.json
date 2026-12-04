@@ -280,5 +280,8 @@
   "Movement & camera.speed": 2.25,
   "Movement & camera.acceleration": 0.5,
   "Movement & camera.animationDelay": 6,
-  "Movement & camera.zoom": 2.75
+  "Movement & camera.zoom": 2.75,
+  "Developer controls.holdDelay": 150,
+  "Developer controls.accelerationTime": 1000,
+  "Developer controls.maxRepeatRate": 150
 }

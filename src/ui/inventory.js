@@ -3,7 +3,7 @@
  * - potion: used up when pressed (see itemEffects.js).
  * - spell: cast with mana; never used up (see spellCaster.js).
  * - tool: used up when pressed, like the Fire Bomb.
- * - gear: works passively while owned; pressing its hotkey describes it.
+ * - gear: works passively while equipped; cannot occupy a hotkey.
  * New items go at the end so developer-menu rows keep their order.
  */
 export const ITEM_CATALOG = [
@@ -37,6 +37,8 @@ export class Inventory {
         this.keys = ["h", "j", "k", "l"];
         this.quantities = {};
         this.bindings = { h: null, j: null, k: null, l: null };
+        this.bag = Array(Math.ceil((ITEM_CATALOG.length + 1) / 4) * 4).fill(null);
+        this.equipment = Array(3).fill(null);
         this.gold = 0;
 
         // Empty until a class is chosen; see startNewGame().
@@ -52,9 +54,11 @@ export class Inventory {
      * @returns {boolean} False if the spell ID is unknown.
      */
     startNewGame(spellId) {
-        if (!this.getItem(spellId)) return false;
+        if (this.getItem(spellId)?.type !== "spell") return false;
         for (const item of ITEM_CATALOG) this.quantities[item.id] = 0;
         for (const key of this.keys) this.bindings[key] = null;
+        this.bag.fill(null);
+        this.equipment.fill(null);
         this.gold = 0;
         this.quantities[spellId] = 1;
         this.quantities.healing_potion = 1;
@@ -89,11 +93,9 @@ export class Inventory {
     setQuantity(id, quantity) {
         if (!this.getItem(id) || !Number.isFinite(quantity)) return false;
         this.quantities[id] = Math.max(0, Math.min(9, Math.round(quantity)));
-        if (this.quantities[id] === 0) {
-            for (const key of this.keys) {
-                if (this.bindings[key] === id) this.bindings[key] = null;
-            }
-        }
+        const slot = this.findSlot(id);
+        if (this.quantities[id] === 0 && slot) this.writeSlot(slot, null);
+        if (this.quantities[id] > 0 && !slot) this.putInBag(id);
         this.save();
         return true;
     }
@@ -158,30 +160,77 @@ export class Inventory {
         return id && this.getQuantity(id) > 0 ? this.getItem(id) : null;
     }
 
-    /**
-     * Binds one owned item to a hotkey; each item can occupy only one hotkey.
-     * @param {string} id - Catalog item ID.
-     * @param {string} key - One of h, j, k, or l.
-     * @returns {boolean} Whether an assignment was made.
-     */
-    assign(id, key) {
-        key = String(key).toLowerCase();
-        if (!this.keys.includes(key) || this.getQuantity(id) === 0) return false;
-        for (const otherKey of this.keys) {
-            if (this.bindings[otherKey] === id) this.bindings[otherKey] = null;
-        }
-        this.bindings[key] = id;
+    /** A stack has exactly one location; quantities still track total ownership. */
+    allSlots() {
+        return [...this.keys, ...this.bag.map((_, i) => "bag:" + i),
+            ...this.equipment.map((_, i) => "gear:" + i)];
+    }
+
+    readSlot(slot) {
+        if (this.keys.includes(slot)) return this.bindings[slot];
+        const [kind, index] = String(slot).split(":");
+        if (kind === "bag") return this.bag[Number(index)] ?? null;
+        if (kind === "gear") return this.equipment[Number(index)] ?? null;
+        return null;
+    }
+
+    writeSlot(slot, id) {
+        if (this.keys.includes(slot)) this.bindings[slot] = id;
+        else if (slot.startsWith("bag:")) this.bag[Number(slot.slice(4))] = id;
+        else if (slot.startsWith("gear:")) this.equipment[Number(slot.slice(5))] = id;
+    }
+
+    findSlot(id) {
+        return id ? this.allSlots().find(slot => this.readSlot(slot) === id) : undefined;
+    }
+
+    putInBag(id) {
+        const index = this.bag.indexOf(null);
+        if (index >= 0) this.bag[index] = id;
+    }
+
+    bagRows() {
+        // Keep empty positions stable, and reveal another row when needed.
+        const last = this.bag.findLastIndex(id => id !== null);
+        const usedRows = Math.max(1, Math.ceil((last + 1) / 4));
+        const full = this.bag.slice(0, usedRows * 4).every(Boolean);
+        return Math.min(this.bag.length / 4, usedRows + (full ? 1 : 0));
+    }
+
+    canPlace(slot, id) {
+        if (!this.allSlots().includes(slot)) return false;
+        if (id === null) return true;
+        const item = this.getItem(id);
+        if (!item || !this.has(id)) return false;
+        if (this.keys.includes(slot)) return item.type !== "gear";
+        if (slot.startsWith("gear:")) return item.type === "gear";
+        return true;
+    }
+
+    /** Swap two slots atomically, rejecting incompatible destinations. */
+    swapSlots(from, to) {
+        if (!this.allSlots().includes(from) || !this.allSlots().includes(to)) return false;
+        const first = this.readSlot(from), second = this.readSlot(to);
+        if (!this.canPlace(to, first) || !this.canPlace(from, second)) return false;
+        this.writeSlot(from, second);
+        this.writeSlot(to, first);
         this.save();
         return true;
     }
 
-    /** Removes the item assigned to a hotkey without deleting it from inventory. */
+    isEquipped(id) { return this.equipment.includes(id) && this.has(id); }
+
+    assign(id, key) {
+        key = String(key).toLowerCase();
+        const from = this.findSlot(id);
+        return Boolean(from && this.keys.includes(key) && this.swapSlots(from, key));
+    }
+
+    /** Return an assigned stack to the first available backpack slot. */
     unassign(key) {
         key = String(key).toLowerCase();
-        if (!this.keys.includes(key)) return false;
-        this.bindings[key] = null;
-        this.save();
-        return true;
+        const index = this.bag.indexOf(null);
+        return this.keys.includes(key) && index >= 0 && this.swapSlots(key, "bag:" + index);
     }
 
     /** Persists item counts and hotkeys without affecting either settings menu. */
@@ -190,6 +239,8 @@ export class Inventory {
             this.storage.setItem(this.storageKey, JSON.stringify({
                 quantities: this.quantities,
                 bindings: this.bindings,
+                bag: this.bag,
+                equipment: this.equipment,
                 gold: this.gold
             }));
         } catch (error) {
@@ -215,16 +266,24 @@ export class Inventory {
             if (Number.isInteger(data.gold)) {
                 this.gold = Math.max(0, Math.min(MAX_GOLD, data.gold));
             }
-            if (data.bindings && typeof data.bindings === "object") {
-                const alreadyAssigned = new Set();
-                for (const key of this.keys) {
-                    const id = data.bindings[key];
-                    if (typeof id === "string" && this.getQuantity(id) > 0 &&
-                        !alreadyAssigned.has(id)) {
-                        this.bindings[key] = id;
-                        alreadyAssigned.add(id);
-                    }
+            // Restore each valid stack once; migrate old saves without losing items.
+            const alreadyPlaced = new Set();
+            for (const slot of this.allSlots()) {
+                const [kind, index] = slot.split(":");
+                const id = this.keys.includes(slot) ? data.bindings?.[slot]
+                    : kind === "bag" ? data.bag?.[index] : data.equipment?.[index];
+                if (typeof id === "string" && !alreadyPlaced.has(id) && this.canPlace(slot, id)) {
+                    this.writeSlot(slot, id);
+                    alreadyPlaced.add(id);
                 }
+            }
+            for (const item of this.ownedItems()) {
+                if (alreadyPlaced.has(item.id)) continue;
+                // Older saves granted passive bonuses simply for owning gear.
+                const index = this.equipment.indexOf(null);
+                if (!Array.isArray(data.equipment) && item.type === "gear" && index >= 0) {
+                    this.equipment[index] = item.id;
+                } else this.putInBag(item.id);
             }
         } catch (error) {
             console.warn("Could not load inventory:", error);

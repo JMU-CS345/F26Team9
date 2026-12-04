@@ -44,11 +44,11 @@ export const LOOT_TABLE = [
 
 const chestPrefix = "Drops & objects.";
 const lootLabels = ["Gold", "Healing potion", "Any potion", "Fire bomb", "Equipment", "Spell"];
-gameSettings.define(chestPrefix + "chestSize", "Chest size", 20, 10, 40, 2, { priority: 1 });
-gameSettings.define(chestPrefix + "chestRange", "Chest interaction distance", OPEN_RANGE, 8, 80, 2);
-gameSettings.define(chestPrefix + "goldMin", "Chest gold minimum", GOLD_MIN, 0, 500, 5);
-gameSettings.define(chestPrefix + "goldMax", "Chest gold maximum", GOLD_MAX, 0, 500, 5);
-gameSettings.define(chestPrefix + "vaultGold", "Vault bonus gold", VAULT_BONUS_GOLD, 0, 500, 5);
+gameSettings.define(chestPrefix + "chestSize", "Chest size", 20, 10, 40, 2, { priority: 1, integer: false });
+gameSettings.define(chestPrefix + "chestRange", "Chest interaction distance", OPEN_RANGE, 8, 120, 2, { integer: false });
+gameSettings.define(chestPrefix + "goldMin", "Chest gold minimum", GOLD_MIN, 0, 5000, 5);
+gameSettings.define(chestPrefix + "goldMax", "Chest gold maximum", GOLD_MAX, 0, 5000, 5);
+gameSettings.define(chestPrefix + "vaultGold", "Vault bonus gold", VAULT_BONUS_GOLD, 0, 5000, 5);
 LOOT_TABLE.forEach((entry, i) => gameSettings.define(chestPrefix + "Loot weights." + i,
     lootLabels[i] + " weight", entry.weight, 0, 100, 5));
 const chestSetting = key => gameSettings.get(chestPrefix + key);

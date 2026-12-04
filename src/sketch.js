@@ -8,7 +8,7 @@ import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
 import { PerformanceMonitor } from "./ui/developerStats.js";
 import { Projectile } from "./combat/spellEffects.js";
-import { debugEnabled, safePlacement, removeOrdinaryEnemies } from "./config/debugSettings.js";
+import { debugEnabled, safePlacement, killAllEnemies } from "./config/debugSettings.js";
 import { ambientColor, tuneLight } from "./config/lightingSettings.js";
 import { gameSettings } from "./config/gameSettings.js";
 import { DeveloperMenu } from "./ui/developerMenu.js";
@@ -18,7 +18,7 @@ import { loadSpellImages } from "./combat/spellArt.js";
 import { createPlayerSprites } from "./entities/playerSprites.js";
 export { createPlayerSprites } from "./entities/playerSprites.js";
 import { LightOrb } from "./lighting/lightOrb.js";
-import { XpDrop } from "./world/xpDrop.js";
+import { splitXpDrops } from "./world/xpDrop.js";
 import { createRandom, generateTemplateWorld } from "./world/worldGenerator.js";
 import { roomCountForLevel } from "./world/templateGenerator.js";
 import { DungeonEntrance } from "./world/dungeonEntrance.js";
@@ -434,7 +434,7 @@ function showMessage(message, frames = 120) {
     hotkeyMessageFrames = frames;
 }
 
-/** Adds an XP drop where an enemy was defeated. */
+/** Adds XP pickups where an enemy was defeated. */
 function dropXp(dead) {
     if (dead.rewarded) return;
     dead.rewarded = true;
@@ -442,7 +442,8 @@ function dropXp(dead) {
         defeatBoss(dead);
         return;
     }
-    xpDrops.push(new XpDrop(dead.x + dead.size / 2, dead.y + dead.size / 2, Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20)));
+    const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20);
+    xpDrops.push(...splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, walls));
 }
 
 // Frames the "gates open" banner shows before the player walks through,
@@ -911,9 +912,15 @@ function addDungeonControls() {
 function addDebugControls() {
     const activeDungeon = () => !inTown && !gateTimer && !floorChoice && !gameOver;
     const living = () => enemies.filter(enemy => enemy.isAlive());
-    developerMenu.addPage("Debugging", [
-        { label: "Remove all ordinary enemies (no XP)", confirm: true, priority: 2, action: () => {
-            if (activeDungeon()) showMessage(`Removed ${removeOrdinaryEnemies(enemies)} enemies`, 120);
+    developerMenu.addPage("Enemies", [
+        { label: "Kill All Enemies (includes boss)", confirm: true, priority: 0, action: () => {
+            if (!activeDungeon()) { showMessage("Only available in an active dungeon", 120); return; }
+            enemyProjectiles = [];
+            enemyBombs = [];
+            bossCaster.effects = [];
+            const count = killAllEnemies(enemies, encounter, dropXp);
+            refreshGateLighting();
+            showMessage(`Removed ${count} enemies`, 120);
         } }
     ]);
     developerMenu.addAction("Teleport to miniboss room", () => {
@@ -934,7 +941,7 @@ function addDebugControls() {
         lightOrb.snapTo(player, walls);
         updateInteractPrompt();
     }, true);
-    developerMenu.addPage("Debugging.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
+    developerMenu.addPage("Enemies.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
         if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
         const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
         const row = Math.floor((player.y + player.size / 2) / TILE_SIZE);
@@ -1117,7 +1124,7 @@ function draw() {
         lightOrb.update(player, frameScale, walls);
         camera.followRoom(player.x+player.size/2,player.y+player.size/2,null,0,frameScale);
     } else if (!paused && !walkingThroughGates()) {
-        // Gear bonuses follow the inventory (chests and the developer menu change it).
+        // Gear bonuses follow equipped items and live developer settings.
         applyGear(player, inventory);
         // Movement and spells are limited to the world, not the screen.
         hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
@@ -1189,7 +1196,7 @@ function draw() {
                 dropXp(boss);
             }
         }
-        for (const drop of xpDrops) drop.collect(player);
+        for (const drop of xpDrops) drop.update(player, frameScale, walls);
         xpDrops = xpDrops.filter(drop => !drop.collected);
         for (const chest of chests) chest.update(frameScale);
         itemToasts.update(frameScale);

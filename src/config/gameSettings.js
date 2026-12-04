@@ -13,6 +13,9 @@ export class GameSettings {
     define(key, label, initial, min, max, step, options = {}) {
         this.definitions.set(key, { key, label, initial, min, max, step, ...options });
         const definition = this.definitions.get(key);
+        definition.integer = options.integer ?? [min, max, step, initial].every(Number.isInteger);
+        definition.toggle = definition.integer && min === 0 && max === 1;
+        definition.adjustmentStep = definition.integer ? step : Number((step / 10).toFixed(5));
         definition.defaultValue = options.sessionOnly ? initial : this.normalize(key, this.defaults[key]) ?? initial;
     }
 
@@ -20,8 +23,8 @@ export class GameSettings {
         const definition = this.definitions.get(key);
         if (!definition || typeof value !== "number" || !Number.isFinite(value)) return undefined;
         const bounded = Math.max(definition.min, Math.min(definition.max, value));
-        if ([definition.min, definition.max, definition.step, definition.initial].every(Number.isInteger)) return Math.round(bounded);
-        return Number(bounded.toFixed(4));
+        if (definition.integer) return Math.round(bounded);
+        return Number(bounded.toFixed(5));
     }
 
     defaultValue(key) {

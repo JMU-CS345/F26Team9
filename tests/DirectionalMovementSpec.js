@@ -974,9 +974,9 @@ describe("Live developer sidebar", function () {
         dev.handleInput("enter");
         dev.handleInput("arrowright");
         dev.beginRepeat("arrowright", 0);
-        dev.updateRepeat(249, () => true);
+        dev.updateRepeat(149, () => true);
         expect(player.friction).toBe(0.3);
-        dev.updateRepeat(250, () => true);
+        dev.updateRepeat(150, () => true);
         expect(player.friction).toBe(0.35);
         dev.updateRepeat(1000, () => false);
         expect(player.friction).toBe(0.35);
