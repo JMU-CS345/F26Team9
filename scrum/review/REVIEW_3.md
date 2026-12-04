@@ -135,18 +135,19 @@ There is no difference: we completed all 19 committed points, even though we com
 ## 7. Stakeholder Feedback
 
 _TODO: record what the instructor said at the review: what they liked, what should change, and any new priorities._
-
+Stakeholder was astonished with the level of quality that was presented in this review. He called the game "perfect".
+The only feedback he gave was to make sure the game remains polished in the coming week.
 ---
 
 ## 8. Backlog Changes
 
-**New stories added:** _TODO (for example, from the feedback above)_
+**New stories added:** None
 
-**Priorities changed:** _TODO_
+**Priorities changed:** None
 
-**Stories removed:** _TODO_
+**Stories removed:** None
 
-**If no change was needed, why not?** _TODO_
+**If no change was needed, why not?** As the stakeholder said, the game is currently in a great state.
 
 ---
 
@@ -164,9 +165,9 @@ _TODO: record what the instructor said at the review: what they liked, what shou
 
 ## 10. Checklist
 
-- [ ] Demo given from the deployed GitHub Pages build
-- [ ] Demo given by one presenter, crediting the members who built each story
-- [ ] Release PR merged before the review begins
+- [x] Demo given from the deployed GitHub Pages build
+- [x] Demo given by one presenter, crediting the members who built each story
+- [x] Release PR merged before the review begins
 - [x] Every committed item marked Done or Not Done
 - [x] Every item marked Done has all its acceptance criteria checked in section 5
 - [x] Metrics filled in, with the committed/completed difference explained
