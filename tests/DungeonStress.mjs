@@ -4,7 +4,9 @@ import { generateTemplateWorld, createRandom } from '../src/world/worldGenerator
 import { roomsSeparated, minimumNormalRooms } from '../src/world/templateGenerator.js';
 import { WallCollider } from '../src/world/wallCollider.js';
 import { spawnEnemies } from '../src/entities/enemy.js';
-import { chooseBossRoom, spawnMiniboss } from '../src/entities/miniboss.js';
+import { chooseBossRoom, MINIBOSS_TYPES } from '../src/entities/miniboss.js';
+import { shuffleBossOrder, bossArenaForTier, floorBossRoom } from '../src/world/floorBossRooms.js';
+import { spawnFloorBoss } from '../src/entities/floorBoss.js';
 import { createVaults } from '../src/world/vault.js';
 import { spawnChests } from '../src/world/chest.js';
 import { RoomEncounter, boxInRoom, allocateRoomXp } from '../src/world/roomEncounter.js';
@@ -49,9 +51,10 @@ function physicalConnections(world) {
     return edges;
 }
 for(let seed=0;seed<count;seed++) {
-    const roomCount=8+seed%13, bossTier=seed%4+1;
+    const roomCount=8+seed%13, bossTier=seed%8+1;
     const chestCount=2+Math.floor(seed/3)%2;
-    const world=generateTemplateWorld(seed,{roomCount,bossTier,chestCount});
+    const bossArena=bossArenaForTier(shuffleBossOrder(createRandom(seed*7919)),bossTier);
+    const world=generateTemplateWorld(seed,{roomCount,bossTier,bossArena,chestCount});
     assert.ok(world,`Generation failed: ${seed}`);
     assert.equal(world.rooms.length,roomCount);
     if(world.seed!==seed) fallback++;
@@ -91,7 +94,11 @@ for(let seed=0;seed<count;seed++) {
     }
     const walls=new WallCollider(world,25), random=createRandom(seed);
     const enemies=spawnEnemies(world,25,{},random,null,seed%3===0?2:1);
-    const boss=spawnMiniboss(world,chooseBossRoom(world),25,{},bossTier,random);
+    const bossRoom=chooseBossRoom(world);
+    const boss=spawnFloorBoss(world,bossRoom,25,{},bossTier,random);
+    assert.equal(bossRoom.templateId,floorBossRoom(bossArena).id);
+    assert.equal(boss.type,MINIBOSS_TYPES[(bossArena-1)%4]);
+    assert.equal(boss.tier,bossTier);
     enemies.push(boss);
     for(const e of enemies) {
         const box={x:e.x,y:e.y,w:e.size,h:e.size};
