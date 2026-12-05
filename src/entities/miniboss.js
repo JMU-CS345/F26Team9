@@ -89,8 +89,9 @@ for (const type of MINIBOSS_TYPES) {
  * @returns {Object} {type, health, damage, spellPower, speed, attackRate, volley,
  *   spellCooldown, spells}.
  */
-export function minibossStats(tier, type = MINIBOSS_TYPES[(Math.max(1, Math.floor(tier)) - 1) % MINIBOSS_TYPES.length]) {
+export function minibossStats(tier) {
     const t = Math.max(1, Math.floor(tier));
+    const type = MINIBOSS_TYPES[(t - 1) % MINIBOSS_TYPES.length];
     return {
         type,
         health: 14 + 6 * (t - 1),
@@ -117,8 +118,8 @@ export class Miniboss extends Enemy {
      * @param {number} tier - Difficulty tier, 1 or higher.
      * @param {function(): number} random - Random number source.
      */
-    constructor(x, y, sprites = {}, tier = 1, random = Math.random, balance = null, type) {
-        const stats = minibossStats(tier, type);
+    constructor(x, y, sprites = {}, tier = 1, random = Math.random, balance = null) {
+        const stats = minibossStats(tier);
         super(x, y, sprites, { ...stats, random, balance });
         this.isBoss = true;
         this.balancePrefix = "Minibosses." + this.type;

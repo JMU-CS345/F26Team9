@@ -1,6 +1,5 @@
 import { Entity } from "./entity.js";
 import { PotionGlow } from "../combat/itemEffects.js";
-import { findPath } from "../world/pathfinding.js";
 
 /**
  * Townsfolk who wander near a home spot, chat when the player presses Space,
@@ -142,12 +141,6 @@ export const TALK_RANGE = 34;
 
 // How long a line of speech stays up, in 60 FPS frames.
 const SPEECH_FRAMES = 160;
-// How long a villager stares at something they walked over to check, in 60 FPS frames.
-export const VISIT_LOOK_FRAMES = 300;
-// Walking speed while hurrying over to look, as a multiple of their usual speed.
-const VISIT_HURRY = 1.5;
-// Most tiles searched when planning a walk; keeps a hopeless search from stalling a frame.
-const VISIT_SEARCH = 6000;
 
 export class Villager extends Entity {
     /**
@@ -195,8 +188,6 @@ export class Villager extends Entity {
         this.dazeAngle = 0;
         this.age = this.random() * 1000;
         this.seenEffects = new WeakSet();
-        // A walk over to look at something: see investigate().
-        this.visit = null;
         this.stop();
     }
 
@@ -387,112 +378,7 @@ export class Villager extends Entity {
             this.updateAnimation(false, frameScale);
             return;
         }
-        if (this.visit) {
-            this.updateVisit(frameScale);
-            return;
-        }
         this.wander(frameScale);
-    }
-
-    /** @returns {boolean} True while walking over to look at something, looking, or walking back. */
-    get isVisiting() {
-        return this.visit !== null;
-    }
-
-    /**
-     * Plans a walk around buildings to where the feet should end up, over the
-     * town's floor grid (the one the light orb uses).
-     * @param {number} feetX - Goal for the middle of the feet, in world pixels.
-     * @param {number} feetY - Goal for the middle of the feet, in world pixels.
-     * @returns {number[][]|null} Top-left positions to walk through in order, or null if there is no way.
-     */
-    planWalk(feetX, feetY) {
-        const grid = this.walls?.world;
-        const tile = this.walls?.tileSize;
-        if (!grid || !tile) return null;
-        const [fx, fy] = this.feet;
-        const start = [Math.floor(fx / tile), Math.floor(fy / tile)];
-        const goal = [Math.floor(feetX / tile), Math.floor(feetY / tile)];
-        const tiles = findPath(grid.cols, grid.rows, (c, r) => grid.isFloor(c, r), start, goal, VISIT_SEARCH);
-        if (!tiles) return null;
-        const offsetX = this.hitbox.x + this.hitbox.w / 2;
-        const offsetY = this.hitbox.y + this.hitbox.h / 2;
-        const steps = tiles.slice(1).map(([c, r]) => [(c + 0.5) * tile - offsetX, (r + 0.5) * tile - offsetY]);
-        steps.push([feetX - offsetX, feetY - offsetY]);
-        return steps;
-    }
-
-    /**
-     * Walks over to a spot to stare at something odd, says a line on arrival,
-     * then walks back home. Spells and talking still interrupt as usual.
-     * @param {number} feetX - Where to stand: middle of the feet, in world pixels.
-     * @param {number} feetY - Where to stand: middle of the feet, in world pixels.
-     * @param {number[]} look - [x, y] to face while there.
-     * @param {string} line - What to say on arrival.
-     * @returns {boolean} True if the villager set off; false if busy or there is no way there.
-     */
-    investigate(feetX, feetY, look, line) {
-        if (this.visit || this.reaction || this.temper > 0) return false;
-        const path = this.planWalk(feetX, feetY);
-        if (!path) return false;
-        this.visit = { path, index: 0, look, line, phase: "going", frames: 0, stuck: 0 };
-        this.target = null;
-        return true;
-    }
-
-    /** Follows the current visit: there, a look, and back home. */
-    updateVisit(frameScale) {
-        const visit = this.visit;
-        if (visit.phase === "looking") {
-            this.face(visit.look[0], visit.look[1]);
-            this.updateAnimation(false, frameScale);
-            visit.frames -= frameScale;
-            if (visit.frames <= 0) {
-                const home = this.planWalk(this.home.x + this.hitbox.x + this.hitbox.w / 2,
-                    this.home.y + this.hitbox.y + this.hitbox.h / 2);
-                if (!home) {
-                    this.endVisit(frameScale);
-                    return;
-                }
-                Object.assign(visit, { path: home, index: 0, phase: "returning", stuck: 0 });
-            }
-            return;
-        }
-        const speed = this.speed * (visit.phase === "going" ? VISIT_HURRY : 1);
-        const [tx, ty] = visit.path[visit.index];
-        const dx = tx - this.x;
-        const dy = ty - this.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance <= speed * frameScale) {
-            this.x = tx;
-            this.y = ty;
-            this.nextVisitStep(frameScale);
-            return;
-        }
-        const moved = this.walk([dx / distance, dy / distance], speed, frameScale);
-        visit.stuck = moved ? 0 : visit.stuck + frameScale;
-        // Something is in the way (the player, usually): skip ahead, and give up if it lasts.
-        if (visit.stuck > 30) this.nextVisitStep(frameScale);
-        if (visit.stuck > 120) this.endVisit(frameScale);
-    }
-
-    nextVisitStep(frameScale) {
-        const visit = this.visit;
-        visit.index++;
-        if (visit.index < visit.path.length) return;
-        if (visit.phase === "going") {
-            visit.phase = "looking";
-            visit.frames = VISIT_LOOK_FRAMES;
-            this.face(visit.look[0], visit.look[1]);
-            this.say(visit.line);
-        } else {
-            this.endVisit(frameScale);
-        }
-    }
-
-    endVisit(frameScale) {
-        this.visit = null;
-        this.arrive(frameScale);
     }
 
     /** Guards chase the player until they catch up; everyone else keeps away. */

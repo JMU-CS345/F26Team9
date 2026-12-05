@@ -55,18 +55,3 @@ export function killAllEnemies(enemies, encounter, onBossDefeat) {
     }
     return count;
 }
-
-// Shared by the current-room shortcut and fresh boss test fights.
-export function teleportPlayerToBossRoom(world, walls, tileSize, encounter, room, boss, player, enemies, seal = true) {
-    if (!room || !boss?.isAlive()) return false;
-    const position = safePlacement(world, walls, tileSize, room, player.size,
-        enemies.filter(enemy => enemy.isAlive()),
-        { x: (room.x + 1) * tileSize, y: (room.y + 1) * tileSize });
-    if (!position) return false;
-    encounter?.leave();
-    boss.resetAttack();
-    Object.assign(player, position);
-    player.stop();
-    encounter?.enter(player, seal);
-    return true;
-}
