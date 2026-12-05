@@ -1,5 +1,37 @@
 import { UI } from "./pixelUI.js";
 
+/**
+ * Side length of the map panel in screen pixels, shared by the dungeon and town maps.
+ * @param {boolean} expanded - True for the large map.
+ * @param {number} viewWidth - Width of the gameplay area.
+ * @param {number} viewHeight - Height of the gameplay area.
+ * @param {number} top - Screen y of the panel's top edge.
+ * @param {number} small - Requested size of the small map.
+ * @param {number} large - Requested size of the large map.
+ * @returns {number} Panel size, shrunk to fit the screen.
+ */
+export function mapPanelSize(expanded, viewWidth, viewHeight, top, small, large) {
+    const requested = expanded ? large : small;
+    return Math.max(0, Math.min(requested, viewWidth * 0.43, viewHeight - top - 145));
+}
+
+/**
+ * Draws the map panel's frame, title, and dark background in the top-right corner.
+ * Call inside push()/pop().
+ * @returns {{mapX: number, mapY: number, mapW: number, mapH: number}} The area to draw the map in.
+ */
+export function drawMapPanel(viewWidth, top, size, expanded) {
+    const x = viewWidth-size-12, y = top;
+    const header = 23, pad = 6;
+    fill(UI.panel); stroke(UI.edge); strokeWeight(1);
+    rect(x,y,size,size);
+    noStroke(); fill(255); textAlign(LEFT,CENTER); textSize(11);
+    text(expanded ? "Full map  [M: shrink]" : "Map  [M: expand]",x+7,y+11);
+    const mapX = x+pad, mapY = y+header, mapW = size-2*pad, mapH = size-header-pad;
+    fill(12,14,20); rect(mapX,mapY,mapW,mapH);
+    return {mapX, mapY, mapW, mapH};
+}
+
 /** Player-only exploration history, discarded when a new floor is generated. */
 export class DungeonMap {
     constructor(world, tileSize) {
@@ -70,8 +102,7 @@ export class DungeonMap {
     }
 
     panelSize(viewWidth, viewHeight, top, small, large) {
-        const requested = this.expanded ? large : small;
-        return Math.max(0, Math.min(requested, viewWidth * 0.43, viewHeight - top - 145));
+        return mapPanelSize(this.expanded, viewWidth, viewHeight, top, small, large);
     }
 
     mapView(px, py, x, y, w, h) {
@@ -96,17 +127,10 @@ export class DungeonMap {
     display(player, hallwayDoors, vaults, viewWidth, top, size, highlight) {
         if (size < 60 || !this.seen.size) return;
         this.cacheMaps();
-        const x = viewWidth-size-12, y = top;
-        const header = 23, pad = 6;
-        const mapX = x+pad, mapY = y+header, mapW = size-2*pad, mapH = size-header-pad;
+        push();
+        const {mapX, mapY, mapW, mapH} = drawMapPanel(viewWidth, top, size, this.expanded);
         const [px,py] = this.playerTile(player);
         const {scale,ox,oy} = this.mapView(px,py,mapX,mapY,mapW,mapH);
-        push();
-        fill(UI.panel); stroke(UI.edge); strokeWeight(1);
-        rect(x,y,size,size);
-        noStroke(); fill(255); textAlign(LEFT,CENTER); textSize(11);
-        text(this.expanded ? "Full map  [M: shrink]" : "Map  [M: expand]",x+7,y+11);
-        fill(12,14,20); rect(mapX,mapY,mapW,mapH);
         const ctx = drawingContext;
         ctx.save(); ctx.beginPath(); ctx.rect(mapX,mapY,mapW,mapH); ctx.clip();
         ctx.imageSmoothingEnabled = false;
