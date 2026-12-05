@@ -6,12 +6,16 @@ import { drawMapPanel, mapPanelSize } from "./dungeonMap.js";
 export const TOWN_MAP_ICONS = {
     shrine: "ui/waypoint-fountain.png",
     merchant: "ui/waypoint-stall.png",
-    entrance: "ui/waypoint-stairs.png"
+    entrance: "ui/waypoint-stairs.png",
+    soda: "ui/waypoint-soda.png",
+    barrels: "ui/waypoint-barrel.png",
+    ducks: "ui/waypoint-duck.png"
 };
 
 /**
  * The places in town shown on the map: the wishing fountain, the market
- * stall, and the stairs down to the dungeon.
+ * stall, the stairs down to the dungeon, the soda machine, the barrels
+ * to hide in, and the duck pond.
  * @param {Town} town - The town layout.
  * @returns {Object[]} One {id, label, icon, x, y} per destination: the middle of
  *   the area the player stands in to use it, in world pixels.
@@ -28,6 +32,27 @@ export function townDestinations(town) {
     if (e) {
         found.push({ id: "entrance", label: "Dungeon", icon: TOWN_MAP_ICONS.entrance,
             x: e.x + e.w / 2, y: e.y + e.h / 2 });
+    }
+    const soda = town.sodaMachine;
+    if (soda) {
+        found.push({ id: "soda", label: "Soda", icon: TOWN_MAP_ICONS.soda,
+            x: soda.x + soda.w / 2, y: soda.y + soda.h / 2 });
+    }
+    const barrels = town.barrels ?? [];
+    if (barrels.length) {
+        found.push({ id: "barrels", label: "Barrels", icon: TOWN_MAP_ICONS.barrels,
+            x: barrels.reduce((sum, [x]) => sum + x, 0) / barrels.length,
+            y: barrels.reduce((sum, [, y]) => sum + y, 0) / barrels.length });
+    }
+    const ponds = town.critters?.lake ?? town.critters?.ponds ?? [];
+    if (ponds.length && town.critters.ducks) {
+        // The middle of all the pond's water.
+        const left = Math.min(...ponds.map(e => e.x - e.rx));
+        const right = Math.max(...ponds.map(e => e.x + e.rx));
+        const top = Math.min(...ponds.map(e => e.y - e.ry));
+        const bottom = Math.max(...ponds.map(e => e.y + e.ry));
+        found.push({ id: "ducks", label: "Ducks", icon: TOWN_MAP_ICONS.ducks,
+            x: (left + right) / 2, y: (top + bottom) / 2 });
     }
     return found;
 }
@@ -57,9 +82,38 @@ export function clampToBox(x, y, box) {
 }
 
 /**
+ * Moves icons that would overlap apart. An icon pinned to the map's top or
+ * bottom edge slides sideways, and one on the left or right edge slides up or
+ * down, so icons stay on the edge they point toward.
+ * @param {{x: number, y: number, inside: boolean}[]} spots - Icon centers from clampToBox; changed in place.
+ * @param {{left: number, top: number, right: number, bottom: number}} box - Allowed area for centers.
+ * @param {number} size - Width and height of one icon, including its frame.
+ * @returns {Object[]} The same spots.
+ */
+export function spreadOut(spots, box, size) {
+    const placed = [];
+    const overlaps = spot => placed.some(other =>
+        Math.abs(other.x - spot.x) < size && Math.abs(other.y - spot.y) < size);
+    // Icons inside the map are placed first, so the ones at the edge move instead.
+    const order = [...spots].sort((a, b) => Number(b.inside) - Number(a.inside));
+    for (const spot of order) {
+        const onSide = !spot.inside && (spot.x <= box.left || spot.x >= box.right);
+        const startX = spot.x, startY = spot.y;
+        // Try steps of one icon either way, nearest first.
+        for (let step = 1; overlaps(spot) && step <= 12; step++) {
+            const offset = Math.ceil(step / 2) * (step % 2 ? 1 : -1) * (size + 1);
+            spot.x = onSide ? startX : Math.min(box.right, Math.max(box.left, startX + offset));
+            spot.y = onSide ? Math.min(box.bottom, Math.max(box.top, startY + offset)) : startY;
+        }
+        placed.push(spot);
+    }
+    return spots;
+}
+
+/**
  * The town's minimap, in the same panel as the dungeon map. The small map
- * follows the player; the large map (M) shows the whole town. The fountain,
- * market, and dungeon stairs are marked with their icons, and on the small
+ * follows the player; the large map (M) shows the whole town. The places
+ * from townDestinations() are marked with their icons, and on the small
  * map a destination out of view waits at the map's edge in its direction.
  * Works anywhere a DungeonMap does (update, panelSize, display, expanded).
  */
@@ -151,8 +205,11 @@ export class TownMap {
         const icon = this.expanded ? 18 : 16;
         const half = icon / 2 + 2;
         const box = { left: mapX + half, top: mapY + half, right: mapX + mapW - half, bottom: mapY + mapH - half };
-        for (const place of this.destinations) {
-            const spot = clampToBox(ox + place.x / TownMap.CELL * scale, oy + place.y / TownMap.CELL * scale, box);
+        const spots = this.destinations.map(place =>
+            clampToBox(ox + place.x / TownMap.CELL * scale, oy + place.y / TownMap.CELL * scale, box));
+        spreadOut(spots, box, half * 2 + 1);
+        this.destinations.forEach((place, i) => {
+            const spot = spots[i];
             const alpha = spot.inside ? 255 : 170;
             const x = Math.round(spot.x), y = Math.round(spot.y);
             stroke(UI.edge);
@@ -166,7 +223,7 @@ export class TownMap {
                 textSize(10);
                 text(place.label[0], x, y);
             }
-        }
+        });
 
         // The player, as on the dungeon map.
         const dot = 5;

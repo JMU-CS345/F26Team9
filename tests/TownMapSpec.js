@@ -1,4 +1,4 @@
-import { TownMap, townDestinations, clampToBox } from "../src/ui/townMap.js";
+import { TownMap, townDestinations, clampToBox, spreadOut } from "../src/ui/townMap.js";
 
 describe("Town map", function () {
     const town = {
@@ -7,6 +7,54 @@ describe("Town map", function () {
             { id: "shrine", x: 300, y: 300, w: 100, h: 100 }],
         entrance: { x: 500, y: 0, w: 100, h: 40 }
     };
+
+    it("marks the duck pond in the middle of its water", function () {
+        const found = townDestinations({ ...town, critters: { ducks: 3,
+            ponds: [{ x: 100, y: 100, rx: 50, ry: 40 }, { x: 180, y: 110, rx: 30, ry: 30 }] } });
+        const pond = found.find(d => d.id === "ducks");
+        expect(pond.icon).toBe("ui/waypoint-duck.png");
+        expect([pond.x, pond.y]).toEqual([130, 100]);
+        expect(townDestinations({ ...town, critters: { ducks: 0, ponds: [{ x: 1, y: 1, rx: 1, ry: 1 }] } })
+            .some(d => d.id === "ducks")).toBe(false);
+    });
+
+    it("spreads out icons stuck on the same edge so none overlap", function () {
+        const box = { left: 10, top: 10, right: 200, bottom: 200 };
+        const spots = [
+            { x: 100, y: 10, inside: false },
+            { x: 104, y: 10, inside: false },
+            { x: 98, y: 10, inside: false },
+            { x: 200, y: 50, inside: false },
+            { x: 200, y: 52, inside: false }];
+        spreadOut(spots, box, 20);
+        for (let i = 0; i < spots.length; i++) {
+            for (let j = i + 1; j < spots.length; j++) {
+                const apart = Math.abs(spots[i].x - spots[j].x) >= 20 || Math.abs(spots[i].y - spots[j].y) >= 20;
+                expect(apart).toBe(true);
+            }
+        }
+        // Top-edge icons stay on the top edge; side icons stay on the side.
+        expect(spots.slice(0, 3).every(s => s.y === 10)).toBe(true);
+        expect(spots.slice(3).every(s => s.x === 200)).toBe(true);
+    });
+
+    it("leaves an icon alone when nothing is in its way", function () {
+        const spots = [{ x: 50, y: 50, inside: true }];
+        spreadOut(spots, { left: 0, top: 0, right: 100, bottom: 100 }, 20);
+        expect(spots[0]).toEqual({ x: 50, y: 50, inside: true });
+    });
+
+    it("also marks the soda machine and the barrels when the town has them", function () {
+        const found = townDestinations({ ...town,
+            sodaMachine: { x: 100, y: 200, w: 16, h: 28 },
+            barrels: [[300, 400], [300, 420]] });
+        const soda = found.find(d => d.id === "soda");
+        const barrels = found.find(d => d.id === "barrels");
+        expect(soda.icon).toBe("ui/waypoint-soda.png");
+        expect([soda.x, soda.y]).toEqual([108, 214]);
+        expect(barrels.icon).toBe("ui/waypoint-barrel.png");
+        expect([barrels.x, barrels.y]).toEqual([300, 410]);
+    });
 
     it("marks the fountain, the market stall, and the dungeon stairs", function () {
         const found = townDestinations(town);
