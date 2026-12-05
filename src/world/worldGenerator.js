@@ -411,7 +411,7 @@ function nearestTorchSpot(world, room, row, target, used) {
 export function generateTemplateWorld(seed, options = {}) {
     let random = createRandom(seed);
     const count = options.roomCount ?? 12;
-    const tier = options.bossTier ?? 1;
+    const tier = options.bossArena ?? options.bossTier ?? 1;
     let layout = generateTemplateLayout(count, random, tier, options.chestCount, options.chestScale);
     let layoutSeed=seed;
     if (!layout) {

@@ -29,6 +29,19 @@ export const BIRD_SCARE_DISTANCE = 55;
 export const BIRD_RETURN_DISTANCE = 160;
 // Height birds fly away at, in world pixels above the ground.
 const BIRD_CRUISE_HEIGHT = 70;
+// How far from the water the player can stand and still feed the ducks, in world pixels.
+export const FEED_DISTANCE = 50;
+// Bread crumbs thrown per toss, and the most that can float on the pond at once.
+export const CRUMBS_PER_TOSS = 6;
+const MAX_CRUMBS = 30;
+// Frames a crumb takes to fly from the player's hand to the water.
+const CRUMB_FLIGHT = 24;
+// How fast a duck paddles to food, in world pixels per frame.
+const DUCK_FOOD_SPEED = 0.9;
+// How long a "Quack!" floats above a duck that just ate, in frames.
+const QUACK_FRAMES = 70;
+// Frames before uneaten bread sinks.
+const CRUMB_SINK = 1800;
 
 /**
  * Draws one frame of a sheet with its bottom-center at (x, y), at half size.
@@ -65,6 +78,30 @@ export class Pond {
         return this.ellipses.some(e => ((x - e.x) / e.rx) ** 2 + ((y - e.y) / e.ry) ** 2 <= 1);
     }
 
+    /**
+     * @returns {boolean} True if (x, y) is on the water or within FEED_DISTANCE of it.
+     *   The water is solid, so for the player this means standing at its edge.
+     */
+    nearShore(x, y, distance = FEED_DISTANCE) {
+        return this.ellipses.some(e =>
+            ((x - e.x) / (e.rx + distance)) ** 2 + ((y - e.y) / (e.ry + distance)) ** 2 <= 1);
+    }
+
+    /**
+     * @returns {number[]} A point on the water a little way out from the shore
+     *   closest to (x, y): where a toss from there lands.
+     */
+    landingPoint(x, y) {
+        let best = null;
+        for (const e of this.ellipses) {
+            const k = Math.hypot((x - e.x) / e.rx, (y - e.y) / e.ry) || 1;
+            if (!best || k < best.k) best = { e, k };
+        }
+        const { e, k } = best;
+        // Most of the way out from the middle, along the line to the thrower.
+        return [e.x + (x - e.x) / k * 0.78, e.y + (y - e.y) / k * 0.78];
+    }
+
     /** @returns {number[]} A random point on the water. */
     randomPoint(random) {
         const e = this.ellipses[Math.floor(random() * this.ellipses.length) % this.ellipses.length];
@@ -86,6 +123,8 @@ export class Duck {
     reset() {
         [this.x, this.y] = this.pond.randomPoint(this.random);
         this.target = null;
+        this.food = null;
+        this.quackFrames = 0;
         this.restFrames = this.random() * 200;
         this.diveFrames = 0;
         this.facingWest = this.random() < 0.5;
@@ -94,10 +133,17 @@ export class Duck {
         this.rippleTimer = 0;
     }
 
-    update(frameScale, player) {
+    /**
+     * @param {number} frameScale - Frames passed, where 1 is one frame at 60 FPS.
+     * @param {Entity} player - Ducks paddle away when the player comes close.
+     * @param {Object[]} crumbs - Bread on the water, from Critters.feed(); ducks go for it first.
+     */
+    update(frameScale, player, crumbs = []) {
         this.age += frameScale;
+        this.quackFrames = Math.max(0, this.quackFrames - frameScale);
         for (const ripple of this.ripples) ripple.age += frameScale;
         this.ripples = this.ripples.filter(ripple => ripple.age < 50);
+        if (this.goForFood(frameScale, crumbs)) return;
 
         if (this.diveFrames > 0) {
             this.diveFrames -= frameScale;
@@ -156,6 +202,51 @@ export class Duck {
         }
     }
 
+    /**
+     * Paddles to the nearest crumb on the water and eats it. Food beats fear:
+     * a duck going for bread ignores the player.
+     * @returns {boolean} True if the duck is busy with food this frame.
+     */
+    goForFood(frameScale, crumbs) {
+        if (this.food && (this.food.eaten || !crumbs.includes(this.food))) this.food = null;
+        if (!this.food) {
+            let best = null;
+            for (const crumb of crumbs) {
+                if (crumb.eaten || crumb.flight < CRUMB_FLIGHT) continue;
+                const d = Math.hypot(crumb.x - this.x, crumb.y - this.y);
+                if (!best || d < best.d) best = { crumb, d };
+            }
+            if (!best) return false;
+            this.food = best.crumb;
+        }
+        if (this.diveFrames > 0) {
+            // Pop back up when food arrives.
+            this.diveFrames = 0;
+            this.ripples.push({ x: this.x, y: this.y, age: 0 });
+        }
+        this.target = null;
+        const dx = this.food.x - this.x;
+        const dy = this.food.y - this.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance <= DUCK_FOOD_SPEED * frameScale + 1) {
+            this.food.eaten = true;
+            this.food = null;
+            this.quackFrames = QUACK_FRAMES;
+            this.ripples.push({ x: this.x, y: this.y, age: 0 });
+            this.restFrames = 60 + this.random() * 120;
+            return true;
+        }
+        this.x += dx / distance * DUCK_FOOD_SPEED * frameScale;
+        this.y += dy / distance * DUCK_FOOD_SPEED * frameScale;
+        if (Math.abs(dx) > 0.5) this.facingWest = dx < 0;
+        this.rippleTimer -= frameScale;
+        if (this.rippleTimer <= 0) {
+            this.rippleTimer = 14;
+            this.ripples.push({ x: this.x - (this.facingWest ? -4 : 4), y: this.y, age: 0 });
+        }
+        return true;
+    }
+
     display(sheet) {
         noFill();
         strokeWeight(0.75);
@@ -168,6 +259,18 @@ export class Duck {
         const diving = this.diveFrames > 0;
         const col = diving ? DUCK.DIVE : Math.floor(this.age / 30) % 2 ? DUCK.BOB : DUCK.SWIM;
         drawFrame(sheet, "duck", col, this.variant, this.x, this.y + 3, this.facingWest);
+        if (this.quackFrames > 0) {
+            // "Quack!" drifts up and fades.
+            const t = 1 - this.quackFrames / QUACK_FRAMES;
+            push();
+            textAlign(CENTER, BOTTOM);
+            textSize(7);
+            stroke(30, 30, 40, 220 * (1 - t));
+            strokeWeight(2);
+            fill(255, 240, 150, 255 * (1 - t));
+            text("Quack!", this.x, this.y - 10 - 8 * t);
+            pop();
+        }
     }
 }
 
@@ -466,14 +569,21 @@ export class Cat {
 /** Every critter in town, from the "critters" section of town.json. */
 export class Critters {
     /**
-     * @param {Object} data - {ponds: [{x, y, rx, ry}], ducks, flocks: [{x, y, count, spread}],
-     *   cats: [{x, y, wander}]}.
+     * @param {Object} data - {ponds: [{x, y, rx, ry}], lake: [{x, y, rx, ry}], ducks,
+     *   flocks: [{x, y, count, spread}], cats: [{x, y, wander}]}. ponds is where ducks
+     *   swim; lake is the whole body of water, out to its shore (defaults to ponds).
      * @param {Object} sheets - Loaded images keyed like CRITTER_SHEET_PATHS.
      * @param {Function} random - Returns a number in [0, 1); replaceable in tests.
      */
     constructor(data = {}, sheets = {}, random = Math.random) {
         this.sheets = sheets;
         const pond = data.ponds?.length ? new Pond(data.ponds) : null;
+        this.pond = pond;
+        // The whole lake, for telling when the player is standing at its edge.
+        this.lake = data.lake?.length ? new Pond(data.lake) : pond;
+        this.random = random;
+        // Bread on the way to or floating on the pond: {fromX, fromY, x, y, flight, eaten}.
+        this.crumbs = [];
         this.ducks = [];
         if (pond) for (let i = 0; i < (data.ducks ?? 0); i++) this.ducks.push(new Duck(pond, i % 2, random));
         this.flocks = (data.flocks || []).map(spot => new BirdFlock(spot, random));
@@ -483,17 +593,95 @@ export class Critters {
     /** Puts everyone back home. Called on entering town. */
     reset() {
         for (const critter of [...this.ducks, ...this.flocks, ...this.cats]) critter.reset();
+        this.crumbs = [];
+    }
+
+    /**
+     * @param {Entity} player - The player.
+     * @returns {boolean} True if the player is standing at the water's edge, with ducks to feed.
+     */
+    canFeed(player) {
+        if (!this.lake || !this.ducks.length || !player?.getHitbox) return false;
+        const box = player.getHitbox();
+        return this.lake.nearShore(box.x + box.w / 2, box.y + box.h / 2);
+    }
+
+    /**
+     * Tosses a handful of bread crumbs from the player onto the nearest water.
+     * @param {Entity} player - The player, standing at the water's edge.
+     * @returns {number} How many crumbs were thrown (0 if the pond is already full of bread).
+     */
+    feed(player) {
+        if (!this.canFeed(player)) return 0;
+        const box = player.getHitbox();
+        const [fromX, fromY] = [box.x + box.w / 2, box.y - 10];
+        const [cx, cy] = this.pond.landingPoint(box.x + box.w / 2, box.y + box.h / 2);
+        const room = Math.max(0, MAX_CRUMBS - this.crumbs.length);
+        let thrown = 0;
+        for (let i = 0; i < CRUMBS_PER_TOSS && thrown < room; i++) {
+            let x = cx + (this.random() - 0.5) * 36;
+            let y = cy + (this.random() - 0.5) * 24;
+            if (!this.pond.contains(x, y)) [x, y] = [cx, cy];
+            // Staggered, so the crumbs fly out one after another.
+            this.crumbs.push({ fromX, fromY, x, y, flight: -i * 3, eaten: false });
+            thrown++;
+        }
+        return thrown;
     }
 
     update(frameScale, player, walls) {
-        for (const duck of this.ducks) duck.update(frameScale, player);
+        for (const crumb of this.crumbs) {
+            const landing = crumb.flight < CRUMB_FLIGHT && crumb.flight + frameScale >= CRUMB_FLIGHT;
+            crumb.flight += frameScale;
+            if (landing) crumb.splash = 0;
+            if (crumb.splash !== undefined) crumb.splash += frameScale;
+        }
+        // Bread nobody eats sinks after about half a minute.
+        this.crumbs = this.crumbs.filter(crumb => !crumb.eaten && crumb.flight < CRUMB_SINK);
+        for (const duck of this.ducks) duck.update(frameScale, player, this.crumbs);
         for (const flock of this.flocks) flock.update(frameScale, player);
         for (const cat of this.cats) cat.update(frameScale, player, walls);
     }
 
-    /** Ducks and their ripples. Call right after drawing the town's ground. */
+    /** Ducks, their ripples, and bread crumbs. Call right after drawing the town's ground. */
     displayWater(visible) {
+        this.displayCrumbs(visible, false);
         for (const duck of this.ducks) if (visible(duck.x - 20, duck.y - 20, 40, 40)) duck.display(this.sheets.duck);
+        this.displayCrumbs(visible, true);
+    }
+
+    /**
+     * Draws crumbs floating on the water, or the ones still in the air.
+     * @param {boolean} flying - True for crumbs in the air (drawn over the ducks).
+     */
+    displayCrumbs(visible, flying) {
+        push();
+        for (const crumb of this.crumbs) {
+            if (crumb.flight < 0) continue;
+            const inAir = crumb.flight < CRUMB_FLIGHT;
+            if (inAir !== flying) continue;
+            let { x, y } = crumb;
+            if (inAir) {
+                // An arc from the hand to the water.
+                const t = crumb.flight / CRUMB_FLIGHT;
+                x = crumb.fromX + (crumb.x - crumb.fromX) * t;
+                y = crumb.fromY + (crumb.y - crumb.fromY) * t - Math.sin(t * Math.PI) * 26;
+            }
+            if (!visible(x - 6, y - 6, 12, 12)) continue;
+            if (!inAir && crumb.splash < 30) {
+                const t = crumb.splash / 30;
+                noFill();
+                stroke(220, 240, 245, 160 * (1 - t));
+                strokeWeight(0.75);
+                ellipse(x, y + 0.5, 3 + 10 * t, 1.5 + 5 * t);
+            }
+            noStroke();
+            fill(120, 80, 40);
+            rect(x - 1, y - 1, 3, 2);
+            fill(222, 178, 110);
+            rect(x - 1, y - 1, 2, 1.5);
+        }
+        pop();
     }
 
     /**
