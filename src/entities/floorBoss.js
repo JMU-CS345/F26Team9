@@ -92,7 +92,7 @@ export class FloorBoss extends Miniboss {
     }
     pattern(key,fallback) {return this.setting('Patterns.'+key,fallback);}
     get glowColor() {return this.enraged?[1,.3,.2]:[[.45,.8,1],[1,.45,.15],[.35,1,.25],[.75,.4,1]][this.artRow];}
-    get enraged() {return this.phaseTwo || this.health/this.maxHealth<=this.pattern('phase',1/3)+1e-12;}
+    get enraged() {return this.phaseTwo || this.health/this.maxHealth<=this.pattern('phase',1/3)+1e-5;} // settings round to 5 decimals
     availableAttacks() {return Array.from({length:this.enraged?5:3},(_,i)=>i);}
     selectAttack() {
         const choices=this.availableAttacks().filter(i=>i!==this.lastAttack);
