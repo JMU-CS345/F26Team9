@@ -135,7 +135,7 @@ export class DeveloperMenu {
         const rows = [...(this.pages.get(key) || [])];
         const children = new Set();
         for (const definition of this.config.definitions.values()) {
-            if (!definition.key.startsWith(prefix)) continue;
+            if (definition.hidden || !definition.key.startsWith(prefix)) continue;
             const rest = definition.key.slice(prefix.length);
             if (rest.includes(".")) children.add(rest.split(".")[0]);
             else rows.push({ ...definition, value: () => this.config.get(definition.key),

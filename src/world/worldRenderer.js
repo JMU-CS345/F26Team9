@@ -1,3 +1,4 @@
+import { arenaArtIndex } from "./floorBossRooms.js";
 import { FLOOR, WALL, WALL_SHEET_COLS, WALL_ROWS_PER_MATERIAL } from "./worldGenerator.js";
 
 /**
@@ -87,7 +88,18 @@ export class WorldRenderer {
             for (let col = left; col < right; col++) {
                 const floor = world.floor.get(col, row);
                 if (floor !== FLOOR.EMPTY) {
-                    this.drawTile(this.floorSheet, WorldRenderer.FLOOR_SHEET_COLS, floor, col, row);
+                    const room=world.rooms?.[world.roomIds?.get(col,row)];
+                    const index=room?.category==='Miniboss' ? arenaArtIndex(room.templateId) : -1;
+                    const art=this.bossFloors?.[index];
+                    if(art) {
+                        this.cache.image(art,col*this.tileSize,row*this.tileSize,this.tileSize,this.tileSize);
+                        const motif=this.bossMotifs?.[index];
+                        const dx=col-room.x-room.focus[0]+1,dy=row-room.y-room.focus[1]+1;
+                        if(motif&&dx>=0&&dx<3&&dy>=0&&dy<3) {
+                            this.cache.image(motif,col*this.tileSize,row*this.tileSize,this.tileSize,this.tileSize,dx*25,dy*25,25,25);
+                        }
+                    }
+                    else this.drawTile(this.floorSheet, WorldRenderer.FLOOR_SHEET_COLS, floor, col, row);
                     this.drawWallShadows(world, col, row);
                 }
             }
