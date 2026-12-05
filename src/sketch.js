@@ -45,7 +45,7 @@ import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
-import { TownWaypoints, WAYPOINT_ICONS } from "./ui/townWaypoints.js";
+import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
 import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
 
@@ -130,8 +130,8 @@ let upgrades;
 let town;
 let townRenderer;
 let townAssets;
-// Floating markers that point to the fountain, the market stall, and the dungeon stairs.
-let townWaypoints;
+// The town minimap: the whole town with the fountain, market, and dungeon stairs marked.
+let townMap;
 // Townsfolk who wander the town, chat, and react to the player's spells.
 let villagers = [];
 let villagerSheets = {};
@@ -174,6 +174,7 @@ function preload() {
         ground: loadImage("src/assets/town/town.png"),
         canopy: loadImage("src/assets/town/town_canopy.png"),
         collision: loadImage("src/assets/town/town_collision.png"),
+        map: loadImage("src/assets/town/town_map.png"),
         data: loadJSON("src/assets/town/town.json")
     };
     for (const [type, path] of Object.entries(VILLAGER_SHEET_PATHS)) {
@@ -189,7 +190,7 @@ function preload() {
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
-        ...Object.values(WAYPOINT_ICONS), ...BOSS_ART_PATHS]) loadArt(path);
+        ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -222,7 +223,7 @@ function setup() {
     lighting = new LightingRenderer(width, height);
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
     townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
-    townWaypoints = new TownWaypoints(town);
+    townMap = new TownMap(town, townAssets.map);
     const villagerSprites = Object.fromEntries(Object.entries(villagerSheets)
         .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
     villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
@@ -349,7 +350,7 @@ function enterTown() {
     encounter = null;
     dungeonEntrance = null;
     hallwayDoors = null;
-    dungeonMap = null;
+    dungeonMap = townMap;
     walls = town.collider;
     lighting.ambient = ambientColor(TOWN_AMBIENT, true);
     // The town has no floor/wall tiles, so lights are not blocked there.
@@ -382,7 +383,6 @@ function enterTown() {
 
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
-    townWaypoints.reset();
     for (const villager of villagers) villager.reset();
     critters.reset();
 }
@@ -1255,7 +1255,6 @@ function draw() {
         const room=encounter ? roomAtPlayer(world,player,TILE_SIZE) : null;
         const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
         camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale,dungeonValue("cameraEase",0.08));
-        if (inTown) townWaypoints.update(camera, gameplayWidth(), height, Town.feet(player), frameScale);
         if (!player.stats.isAlive()) playerDied();
     } else {
         player.stop();
@@ -1396,7 +1395,6 @@ function draw() {
         hotkeyMessageFrames--;
     }
     const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null;
-    if (inTown && !menuOpen && !gameOver && !gateTimer) townWaypoints.display();
     if (interactPrompt && !menuOpen && selectedClass !== null) {
         push();
         textAlign(CENTER, CENTER);
