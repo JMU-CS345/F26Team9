@@ -1,5 +1,4 @@
 import { ROOM_TEMPLATES } from './roomTemplates.js';
-import { floorBossRoom } from './floorBossRooms.js';
 
 export const DIRECTIONS = { N: [0,-1], E: [1,0], S: [0,1], W: [-1,0] };
 export const OPPOSITE = { N: 'S', E: 'W', S: 'N', W: 'E' };
@@ -116,7 +115,7 @@ export function roomPlan(count, random, bossTier = 1, chestCount = null, chestSc
     for (let i=0; i<eliteCount; i++) result.push(choose(elite));
     if (recoveryCount) result.push(choose(ROOM_TEMPLATES.slice(35,37)));
     for (let i=0; i<treasureCount; i++) result.push(compactTreasure(choose(ROOM_TEMPLATES.slice(37,40)), chestScale));
-    result.push(floorBossRoom(bossTier));
+    result.push(ROOM_TEMPLATES[30 + ((Math.max(1,bossTier)-1)%4)]);
     return result;
 }
 

@@ -1,5 +1,3 @@
-import { sodaMachineBoxes } from "./sodaMachine.js";
-
 /**
  * Hub level where the player starts, walks around, and
  * finds the dungeon entrance.
@@ -24,43 +22,13 @@ export class Town {
         this.villagers = data.villagers || [];
         // Ducks, birds, and cats: see Critters in critters.js.
         this.critters = data.critters || {};
-        // The soda machine in the library: {x, y, w, h} of its art, or null. See sodaMachine.js.
-        this.sodaMachine = data.sodaMachine || null;
-        // Centers of the store's barrels, [x, y], that the player can hide in. See hidingBarrels.js.
-        this.barrels = data.barrels || [];
 
         const cellSize = data.cellSize;
-        if (this.sodaMachine) {
-            solidCells = Town.withSolidBox(solidCells, Math.floor(data.width / cellSize),
-                cellSize, sodaMachineBoxes(this.sodaMachine).solid);
-        }
         this.collider = new TownCollider(solidCells,
             Math.floor(data.width / cellSize), Math.floor(data.height / cellSize), cellSize);
 
         // Lantern posts and fires, out of sync so they do not flicker together and act natural.
         this.lanterns = (data.lanterns || []).map(([x, y, kind], i) => new Lantern(x, y, kind, i * 37));
-    }
-
-    /**
-     * Marks every cell a box touches as solid, for props that are drawn on top
-     * of the town art instead of being part of it.
-     * @param {Uint8Array|boolean[]} cells - Collision cells, row by row; left unchanged.
-     * @param {number} cols - Cells per row.
-     * @param {number} cellSize - Size of one cell in world pixels.
-     * @param {{x: number, y: number, w: number, h: number}} box - Solid area in world pixels.
-     * @returns {Uint8Array} A copy of the cells with the box filled in.
-     */
-    static withSolidBox(cells, cols, cellSize, box) {
-        const copy = Uint8Array.from(cells, cell => (cell ? 1 : 0));
-        const rows = Math.floor(copy.length / cols);
-        const left = Math.max(0, Math.floor(box.x / cellSize));
-        const top = Math.max(0, Math.floor(box.y / cellSize));
-        const right = Math.min(cols - 1, Math.ceil((box.x + box.w) / cellSize) - 1);
-        const bottom = Math.min(rows - 1, Math.ceil((box.y + box.h) / cellSize) - 1);
-        for (let row = top; row <= bottom; row++) {
-            for (let col = left; col <= right; col++) copy[row * cols + col] = 1;
-        }
-        return copy;
     }
 
     /**

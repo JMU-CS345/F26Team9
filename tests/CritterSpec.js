@@ -1,5 +1,4 @@
-import { Critters, Pond, Duck, BirdFlock, Cat, BIRD_SCARE_DISTANCE, BIRD_RETURN_DISTANCE,
-    FEED_DISTANCE, CRUMBS_PER_TOSS } from "../src/world/critters.js";
+import { Critters, Pond, Duck, BirdFlock, Cat, BIRD_SCARE_DISTANCE, BIRD_RETURN_DISTANCE } from "../src/world/critters.js";
 import { TownCollider } from "../src/world/town.js";
 
 describe("Town critters", function () {
@@ -47,65 +46,6 @@ describe("Town critters", function () {
             const player = playerAt(40, 100);
             for (let i = 0; i < 120; i++) duck.update(1, player);
             expect(duck.x).toBeGreaterThan(80);
-        });
-    });
-
-    describe("feeding the ducks", function () {
-        const data = { ponds: [{ x: 100, y: 100, rx: 60, ry: 40 }], ducks: 3 };
-
-        it("can only feed from dry land near the water", function () {
-            const critters = new Critters(data, {}, seeded());
-            expect(critters.canFeed(playerAt(100 - 60 - 20, 100))).toBe(true);
-            expect(critters.canFeed(playerAt(100 - 60 - FEED_DISTANCE - 10, 100))).toBe(false);
-            expect(new Critters({ ponds: data.ponds, ducks: 0 }).canFeed(playerAt(20, 100))).toBe(false);
-        });
-
-        it("can feed from anywhere along a lake bigger than where the ducks swim", function () {
-            const lake = { ponds: data.ponds, ducks: 3, lake: [{ x: 100, y: 100, rx: 120, ry: 80 }] };
-            const critters = new Critters(lake, {}, seeded());
-            // Next to the lake's far edge, well away from the ducks' water.
-            const player = playerAt(100 + 120 + 20, 100);
-            expect(critters.canFeed(player)).toBe(true);
-            expect(critters.canFeed(playerAt(100, 100 + 80 + FEED_DISTANCE + 10))).toBe(false);
-            expect(critters.feed(player)).toBe(CRUMBS_PER_TOSS);
-            const pond = new Pond(data.ponds);
-            expect(critters.crumbs.every(c => pond.contains(c.x, c.y))).toBe(true);
-        });
-
-        it("throws crumbs onto the water near the player", function () {
-            const critters = new Critters(data, {}, seeded());
-            const pond = new Pond(data.ponds);
-            expect(critters.feed(playerAt(25, 100))).toBe(CRUMBS_PER_TOSS);
-            expect(critters.crumbs.length).toBe(CRUMBS_PER_TOSS);
-            for (const crumb of critters.crumbs) {
-                expect(pond.contains(crumb.x, crumb.y)).toBe(true);
-                // On the near side of the pond.
-                expect(crumb.x).toBeLessThan(100);
-            }
-            expect(critters.feed(playerAt(100, 300))).toBe(0);
-        });
-
-        it("ducks swim over, eat every crumb, and quack", function () {
-            const critters = new Critters(data, {}, seeded(5));
-            const player = playerAt(25, 100);
-            critters.feed(player);
-            let quacked = false;
-            for (let i = 0; i < 2000 && critters.crumbs.length; i++) {
-                critters.update(1, player, null);
-                if (critters.ducks.some(d => d.quackFrames > 0)) quacked = true;
-            }
-            expect(critters.crumbs.length).toBe(0);
-            expect(quacked).toBe(true);
-        });
-
-        it("does not let the pond fill up with bread", function () {
-            const critters = new Critters(data, {}, seeded());
-            const player = playerAt(25, 100);
-            let total = 0;
-            for (let i = 0; i < 20; i++) total += critters.feed(player);
-            expect(total).toBeLessThanOrEqual(30);
-            critters.reset();
-            expect(critters.crumbs).toEqual([]);
         });
     });
 

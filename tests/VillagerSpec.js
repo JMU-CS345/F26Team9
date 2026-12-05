@@ -139,42 +139,6 @@ describe("Villagers", function () {
         expect(Math.hypot(v.x - v.home.x, v.y - v.home.y)).toBeLessThanOrEqual(61);
     });
 
-    it("walks around a wall to look at something, says a line, then goes home", function () {
-        // A wall across the map at y = 200, with a gap from x = 350 to 400.
-        const cells = new Uint8Array(100 * 100);
-        for (let col = 0; col < 100; col++) if (col < 70 || col >= 80) cells[40 * 100 + col] = 1;
-        const walls = new TownCollider(cells, 100, 100, 5);
-        const v = villager();
-        v.update(1, walls);
-        expect(v.investigate(100, 300, [80, 300], "...that barrel just moved.")).toBe(true);
-        expect(v.isVisiting).toBe(true);
-        expect(v.investigate(100, 300, [80, 300], "again")).toBe(false);
-        let looked = false;
-        for (let i = 0; i < 4000 && v.isVisiting; i++) {
-            v.update(1, walls);
-            expect(walls.overlaps(v.getHitbox())).toBe(false);
-            if (v.visit?.phase === "looking" && !looked) {
-                looked = true;
-                expect(Math.hypot(v.feet[0] - 100, v.feet[1] - 300)).toBeLessThan(2);
-                expect(v.speech.text).toBe("...that barrel just moved.");
-                expect(v.direction).toContain("west");
-            }
-        }
-        expect(looked).toBe(true);
-        expect(v.isVisiting).toBe(false);
-        expect(Math.hypot(v.x - v.home.x, v.y - v.home.y)).toBeLessThan(2);
-    });
-
-    it("does not set off to look at something it cannot reach", function () {
-        const cells = new Uint8Array(100 * 100);
-        for (let col = 0; col < 100; col++) cells[40 * 100 + col] = 1;
-        const walls = new TownCollider(cells, 100, 100, 5);
-        const v = villager();
-        v.update(1, walls);
-        expect(v.investigate(100, 300, [80, 300], "hm")).toBe(false);
-        expect(v.isVisiting).toBe(false);
-    });
-
     it("is hit by projectiles, which say which spell they are", function () {
         const v = villager();
         const bolt = new Projectile(v.x - 20, v.y + 16, [1, 0], { speed: 8, range: 200, damage: 1 });
