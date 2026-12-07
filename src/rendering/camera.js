@@ -8,6 +8,14 @@ export class Camera {
     // Fraction of the remaining distance closed each 60 FPS frame; lower lags further.
     static FOLLOW = 0.12;
 
+    // The camera the game is drawing through, so anything can call shakeScreen().
+    static active = null;
+
+    // Overall screen shake multiplier: 0 turns shaking off, 1 is normal.
+    static SHAKE_SCALE = 1;
+    // Strongest shake allowed, in world pixels, however many shakes overlap.
+    static MAX_SHAKE = 10;
+
     /**
      * @param {number} zoom - Screen pixels per world pixel. Whole numbers keep pixel art crisp.
      */
@@ -20,6 +28,48 @@ export class Camera {
         this.worldWidth = Infinity;
         this.worldHeight = Infinity;
         this.focusOffset = [0, 0];
+        // Screen shake: strength in world pixels, frames left, and this frame's offset.
+        this.shakeStrength = 0;
+        this.shakeFrames = 0;
+        this.shakeDuration = 1;
+        this.shakeOffset = [0, 0];
+        this.shakeTime = 0;
+        Camera.active = this;
+    }
+
+    /**
+     * Starts a screen shake. A stronger shake replaces a weaker one; a weaker
+     * one never cuts a stronger one short.
+     * @param {number} strength - Largest offset in world pixels.
+     * @param {number} frames - How long it lasts, in 60 FPS frames.
+     */
+    shake(strength, frames = 15) {
+        strength = Math.min(Camera.MAX_SHAKE, strength * Camera.SHAKE_SCALE);
+        if (!(strength > 0) || !(frames > 0)) return;
+        const current = this.shakeFrames > 0 ? this.shakeStrength * this.shakeFrames / this.shakeDuration : 0;
+        if (strength < current) return;
+        this.shakeStrength = strength;
+        this.shakeFrames = this.shakeDuration = frames;
+    }
+
+    /**
+     * Moves the shake on by one step. Called from follow(), so it runs once a
+     * frame while the game is playing and stops while it is paused.
+     * @param {number} frameScale - Elapsed time in 60 FPS frames.
+     */
+    updateShake(frameScale = 1) {
+        if (this.shakeFrames <= 0) { this.shakeOffset = [0, 0]; return; }
+        this.shakeFrames = Math.max(0, this.shakeFrames - frameScale);
+        this.shakeTime += frameScale;
+        // Fades out smoothly; squared so the end of the shake settles gently.
+        const fade = this.shakeFrames / this.shakeDuration;
+        const amount = this.shakeStrength * fade * fade;
+        // Two sine waves at odd speeds look like a rumble rather than a wobble.
+        const t = this.shakeTime;
+        this.shakeOffset = [
+            amount * (Math.sin(t * 2.3) * 0.7 + Math.sin(t * 5.1) * 0.3),
+            amount * (Math.cos(t * 2.9) * 0.7 + Math.sin(t * 4.3) * 0.3)
+        ];
     }
 
     /** Changes zoom without replacing the current camera or losing world bounds. */
@@ -75,6 +125,7 @@ export class Camera {
         this.x += (x - this.x) * blend;
         this.y += (y - this.y) * blend;
         this.clamp();
+        this.updateShake(frameScale);
     }
 
     /** Blend toward a stable room focus without moving the player near the view edge. */
@@ -118,7 +169,10 @@ export class Camera {
      */
     get snapped() {
         const zoom = this.zoom;
-        return [Math.round(this.x * zoom) / zoom, Math.round(this.y * zoom) / zoom];
+        // The shake is added after clamping so it can nudge past the world's edge.
+        const x = this.x + this.shakeOffset[0];
+        const y = this.y + this.shakeOffset[1];
+        return [Math.round(x * zoom) / zoom, Math.round(y * zoom) / zoom];
     }
 
     /**
@@ -165,4 +219,31 @@ export class Camera {
         scale(this.zoom);
         translate(-cx, -cy);
     }
+}
+
+/**
+ * Shakes the game camera. Safe to call from anywhere, even before the camera exists.
+ * @param {number} strength - Largest offset in world pixels.
+ * @param {number} frames - How long it lasts, in 60 FPS frames.
+ */
+export function shakeScreen(strength, frames = 15) {
+    Camera.active?.shake(strength, frames);
+}
+
+/**
+ * Shakes the camera for something that happened at a world position. The shake
+ * is weaker the further it is from the middle of the screen, and nothing
+ * happens when it is well off screen.
+ * @param {number} x - World x-coordinate of the event.
+ * @param {number} y - World y-coordinate of the event.
+ * @param {number} strength - Shake strength when it happens at the screen's center.
+ * @param {number} frames - How long it lasts, in 60 FPS frames.
+ */
+export function shakeScreenAt(x, y, strength, frames = 15) {
+    const camera = Camera.active;
+    if (!camera) return;
+    const reach = Math.max(camera.viewWidth, camera.viewHeight) / camera.zoom * 0.75;
+    const distance = Math.hypot(x - camera.x, y - camera.y);
+    if (!(reach > 0) || distance >= reach) return;
+    camera.shake(strength * (1 - distance / reach), frames);
 }

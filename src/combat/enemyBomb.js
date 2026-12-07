@@ -1,5 +1,6 @@
 import { getItemIcon } from "../ui/itemIcons.js";
 import { brightSprite, drawArt } from "../rendering/spriteArt.js";
+import { shakeScreenAt } from "../rendering/camera.js";
 
 /** A goblin bomb: two-second fuse, then a short sprite-based explosion. */
 export class EnemyBomb {
@@ -61,6 +62,8 @@ export class EnemyBomb {
         if (this.fuse > 0) return;
         this.exploding = true;
         this.explosionFrames = 24;
+        // Boss bombs set a bigger shakeStrength; goblin bombs use the default.
+        shakeScreenAt(this.x, this.y, this.shakeStrength ?? 4, 18);
         this.fireFrames = this.fireDuration;
         if (world && walls && this.fireFrames > 0) this.buildFireBoundary(world, walls, tileSize);
         this.hitPlayer(player, walls, world, tileSize);

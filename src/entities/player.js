@@ -1,6 +1,7 @@
 import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
+import { shakeScreen } from "../rendering/camera.js";
 
 // -1 means use the selected class's default starting mana; 0 means empty.
 for (const [key, label, initial, min, max, step, priority] of [
@@ -416,8 +417,13 @@ export class StatBars {
     static TRAIL_SPEED = 0.06;
 
     // 60 FPS frames the hit flash lasts, and how far the health bar shakes.
-    static HURT_TIME = 24;
+    static HURT_TIME = 30;
     static SHAKE = 4;
+    // Frames at the start of a hit when the whole screen flashes red.
+    static FLASH_TIME = 5;
+    // Screen shake when hurt: a small hit shakes MIN, losing a quarter of max health or more shakes MAX.
+    static HURT_SHAKE_MIN = 2.5;
+    static HURT_SHAKE_MAX = 7;
 
     // Each bar: what it reads from the stats, its label, and its colors.
     static BARS = [
@@ -476,7 +482,13 @@ export class StatBars {
      */
     update(frameScale) {
         this.hurtTime = Math.max(0, this.hurtTime - frameScale);
-        if (this.stats.health < this.lastHealth) this.hurtTime = StatBars.HURT_TIME;
+        if (this.stats.health < this.lastHealth) {
+            this.hurtTime = StatBars.HURT_TIME;
+            // Bigger hits shake the screen harder.
+            const lost = (this.lastHealth - this.stats.health) / Math.max(1, this.stats.maxHealth);
+            const size = Math.min(1, lost / 0.25);
+            shakeScreen(StatBars.HURT_SHAKE_MIN + (StatBars.HURT_SHAKE_MAX - StatBars.HURT_SHAKE_MIN) * size, 16 + size * 8);
+        }
         this.lastHealth = this.stats.health;
         // A level up empties the XP bar, but nothing was lost, so skip the trail.
         if (this.stats.level !== this.lastLevel) this.fills.experience = this.trails.experience = this.fraction("experience");
@@ -546,17 +558,44 @@ export class StatBars {
         pop();
     }
 
-    /** Flashes the edges of the screen red just after the player is hurt. */
+    /**
+     * Just after the player is hurt, the whole screen flashes red for a moment,
+     * then a red glow around the edges fades out. Call outside camera.apply().
+     * @param {number} viewWidth - Width of the play area in screen pixels.
+     */
     displayHurtFlash(viewWidth = width) {
         if (this.hurt <= 0) return;
-        push();
-        noFill();
-        const depth = 60;
-        for (let i = 0; i < depth; i += 4) {
-            stroke(200, 20, 30, 150 * this.hurt * (1 - i / depth));
-            strokeWeight(4);
-            rect(i, i, viewWidth - 2 * i, height - 2 * i);
+        const w = viewWidth;
+        const h = height;
+        const elapsed = StatBars.HURT_TIME - this.hurtTime;
+        // Eases out, so the edges are strongest right after the hit.
+        const edge = Math.pow(this.hurt, 1.5);
+        // A quick throb on top of the fade, like a heartbeat.
+        const throb = 0.85 + 0.15 * Math.cos(elapsed * 0.45);
+        const strength = edge * throb;
+
+        const ctx = drawingContext;
+        ctx.save();
+        // Scale the circle into an ellipse so the glow is even on all four sides.
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(1, h / w);
+        const outer = (w / 2) * Math.SQRT2;
+        const glow = ctx.createRadialGradient(0, 0, outer * 0.5, 0, 0, outer);
+        glow.addColorStop(0, "rgba(200, 0, 15, 0)");
+        glow.addColorStop(0.45, `rgba(200, 10, 25, ${0.25 * strength})`);
+        glow.addColorStop(0.75, `rgba(170, 0, 15, ${0.6 * strength})`);
+        glow.addColorStop(1, `rgba(110, 0, 0, ${0.9 * strength})`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(-w / 2, -w / 2, w, w);
+        ctx.restore();
+
+        // The first few frames tint the whole screen for the "hit" flash.
+        if (elapsed < StatBars.FLASH_TIME) {
+            const flash = 1 - elapsed / StatBars.FLASH_TIME;
+            ctx.save();
+            ctx.fillStyle = `rgba(255, 30, 30, ${0.22 * flash})`;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
         }
-        pop();
     }
 }

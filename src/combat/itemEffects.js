@@ -1,5 +1,6 @@
 import { gameSettings } from "../config/gameSettings.js";
 import { drawArt } from "../rendering/spriteArt.js";
+import { shakeScreen } from "../rendering/camera.js";
 /**
  * What happens when the player presses the hotkey of a non-spell item.
  * Spells are handled by SpellCaster; everything else (potions, tools, gear) is here.
@@ -91,6 +92,7 @@ export function useItem(id, context) {
                 if (!enemy.isAlive() && onDefeat) onDefeat(enemy);
             }
             if (effects) effects.push(new Blast(cx, cy, BOMB_RADIUS));
+            shakeScreen(5, 18);
             return consume(hits ? "Fire Bomb hit " + hits + (hits === 1 ? " enemy" : " enemies")
                                 : "Fire Bomb: nothing in range");
         }

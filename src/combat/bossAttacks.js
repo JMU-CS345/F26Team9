@@ -1,6 +1,7 @@
 import { EnemyProjectile } from './enemyProjectile.js';
 import { EnemyBomb } from './enemyBomb.js';
 import { drawArt } from '../rendering/spriteArt.js';
+import { shakeScreenAt } from '../rendering/camera.js';
 
 export const BOSS_EFFECTS = 'bosses/effects.png';
 export const BOSS_BLAST = 'bosses/blast.png';
@@ -53,6 +54,7 @@ export class BossBomb extends EnemyBomb {
         super(x,y,options.damage,options); this.owner=owner;this.roomId=owner.roomId;
         this.startX=options.startX??x;this.startY=options.startY??y;
         this.flight=options.flight??0;this.rolling=Boolean(options.rolling);
+        this.shakeStrength=6;
     }
     update(time,player,walls,world,tileSize) {
         if(!this.owner.isAlive()){this.done=true;return;}
