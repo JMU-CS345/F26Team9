@@ -29,7 +29,7 @@ export class EnemyBomb {
         const dx = player.x + player.size / 2 - this.x;
         const dy = player.y + player.size / 2 - this.y;
         const distance = Math.hypot(dx, dy);
-        if (distance > radius + (ground ? 0 : player.size * 0.35)) return;
+        if (distance > radius + (ground ? 0 : (player.combatRadius ?? player.size * 0.35))) return;
         // Sample the blast path so solid walls and empty tiles shield the player.
         const steps = Math.max(1, Math.ceil(distance / 2));
         for (let i = 1; i <= steps; i++) {
@@ -86,6 +86,17 @@ export class EnemyBomb {
     // World-space fire boundary, drawn on the ground before characters.
     displayFire() {
         if (this.done || this.fireFrames <= 0) return;
+        if (typeof drawingContext !== "undefined" && this.fireBoundary?.length) {
+            const ctx=drawingContext;ctx.save();ctx.beginPath();
+            for (let i=0;i<this.fireBoundary.length;i++) {
+                const a=i*Math.PI/16,r=this.fireBoundary[i],x=this.x+Math.cos(a)*r,y=this.y+Math.sin(a)*r;
+                if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+            }
+            ctx.closePath();ctx.clip();
+            const size=this.fireRadius*2,frame=Math.floor((this.fireDuration-this.fireFrames)/10)%2;
+            const drawn=drawArt("bosses/fire.png",frame,0,2,1,this.x-size/2,this.y-size/2,size,size);
+            ctx.restore(); if(drawn)return;
+        }
         push();
         fill(150, 45, 12, 75);
         stroke(255, 130, 42, 220);

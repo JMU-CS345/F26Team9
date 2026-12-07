@@ -118,7 +118,7 @@ describe("Split XP rewards and attraction", function () {
         expect(drops.every(drop => drop.x === 50 && drop.y === 50)).toBe(true);
     });
 
-    it("drifts only within range and uses elapsed frame time", function () {
+    it("acquires within range, uses elapsed frame time, and keeps its target", function () {
         const player = new Player(0, 0);
         const x = player.size / 2;
         const near = new XpDrop(x + 70, x, 5);
@@ -127,12 +127,12 @@ describe("Split XP rewards and attraction", function () {
             gameSettings.set(prefix + "xpAttractRadius", 100);
             gameSettings.set(prefix + "xpDriftSpeed", 2);
             expect(near.update(player, 2)).toBe(false);
-            expect(near.x).toBe(x + 66);
+            expect(near.x).toBeCloseTo(x + 65.93, 2);
             expect(far.update(player, 2)).toBe(false);
             expect(far.x).toBe(x + 200);
             gameSettings.set(prefix + "xpAttractRadius", 0);
             near.update(player, 2);
-            expect(near.x).toBe(x + 66);
+            expect(near.x).toBeLessThan(x + 62);
         } finally { gameSettings.reset("Drops & objects"); }
     });
 
@@ -145,12 +145,12 @@ describe("Split XP rewards and attraction", function () {
             gameSettings.set(prefix + "xpAttractRadius", 90);
             gameSettings.set(prefix + "xpDriftSpeed", 2);
             expect(drop.update(player)).toBe(false);
-            expect(drop.x).toBe(center + 10);
+            expect(drop.x).toBeCloseTo(center + 9.9825, 3);
             expect(drop.update(player)).toBe(false);
-            expect(drop.x).toBe(center + 8);
+            expect(drop.x).toBeCloseTo(center + 7.93, 2);
             expect(player.stats.experience).toBe(0);
             expect(drop.update(player)).toBe(true);
-            expect(drop.x).toBe(center + 6);
+            expect(drop.x).toBeCloseTo(center + 5.8425, 3);
             expect(player.stats.experience).toBe(5);
             expect(drop.update(player)).toBe(false);
         } finally { gameSettings.reset("Drops & objects"); }

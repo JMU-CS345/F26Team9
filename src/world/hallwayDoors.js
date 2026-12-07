@@ -1,3 +1,5 @@
+import { drawArt } from "../rendering/spriteArt.js";
+import { doorAnchor } from "./templateGenerator.js";
 import { Camera } from "../rendering/camera.js";
 import { WALL_SOURCE_TILE } from "./worldGenerator.js";
 
@@ -15,6 +17,16 @@ export class HallwayDoors {
             const gate = {tiles, horizontal, closed: !locked};
             const door = {room, entry, gate, locked, x, y, w: horizontal ? 2 * tileSize : tileSize,
                 h: horizontal ? tileSize : 2 * tileSize, progress: locked ? 1 : 0, opened: locked};
+            // A corridor's first/last anchor identifies this exact door, even in loops.
+            const [ax,ay] = doorAnchor(room,entry);
+            door.corridor = world.corridors?.find(route => {
+                const point = route.from === room.id ? route.points[0]
+                    : route.to === room.id ? route.points.at(-1) : null;
+                return point && point[0] === ax && point[1] === ay;
+            });
+            const otherId = door.corridor?.from === room.id ? door.corridor.to : door.corridor?.from;
+            door.requiresBoss = room.category === "Dungeon exit" || world.rooms[otherId]?.category === "Dungeon exit";
+            door.bossUnlocked = false;
             door.combatGate = room.gates?.find(g => g.tiles.some(([c,r]) => tiles.some(([x,y]) => x === c && y === r)));
             // Re-texture the actual wall geometry immediately beside the opening.
             door.trim = this.wallTrim(world, door);
@@ -37,7 +49,7 @@ export class HallwayDoors {
     update(player, frames, distance, seconds) {
         const box = player.getHitbox(), px = box.x + box.w / 2, py = box.y + box.h / 2;
         for (const door of this.doors) {
-            if (door.opened) continue;
+            if (door.opened || (door.requiresBoss && !door.bossUnlocked)) continue;
             const dx = Math.max(door.x - px, 0, px - door.x - door.w);
             const dy = Math.max(door.y - py, 0, py - door.y - door.h);
             if (door.progress === 0 && Math.hypot(dx, dy) > distance) continue;
@@ -47,6 +59,10 @@ export class HallwayDoors {
                 door.gate.closed = false;
             }
         }
+    }
+
+    unlockExit() {
+        for (const door of this.doors) if (door.requiresBoss) door.bossUnlocked = true;
     }
 
     display(view) {
@@ -66,6 +82,10 @@ export class HallwayDoors {
             }
             push(); translate(x+w/2,y+h/2);
             if (!gate.horizontal) rotate(Math.PI/2);
+            if (door.room.category === "Miniboss" && !door.requiresBoss && !door.combatGate?.closed) {
+                const art = door.opened ? "v12/boss-open.png" : "v12/boss-closed.png";
+                if (drawArt(art,0,0,1,1,-t*1.4,-t*1.6,t*2.8,t*1.8)) { pop(); continue; }
+            }
             const half = t, thickness = 4;
             fill(72, 65, 73); rect(-half,-7,thickness,14); rect(half-thickness,-7,thickness,14);
             fill(146, 132, 121); rect(-half,-7,thickness,2); rect(half-thickness,-7,thickness,2);

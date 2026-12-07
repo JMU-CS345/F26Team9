@@ -59,12 +59,12 @@ export class InventoryMenu {
         if (key === "w" || key === "s") {
             this.row = Math.max(0, Math.min(rows, this.row + (key === "w" ? -1 : 1)));
             if (this.row === 0) this.hotkeyIndex = column;
-            else this.inventoryIndex = (this.row - 1) * 4 + column;
-        } else if (key === "d" && column === 3) {
+            else this.inventoryIndex = (this.row - 1) * 4 + Math.min(3, column);
+        } else if (key === "d" && column === (this.row === 0 ? this.inventory.keys.length - 1 : 3)) {
             this.inEquipment = true;
             this.equipmentIndex = Math.min(2, this.row);
         } else if (key === "a" || key === "d") {
-            const next = Math.max(0, Math.min(3, column + (key === "d" ? 1 : -1)));
+            const next = Math.max(0, Math.min(this.row === 0 ? this.inventory.keys.length - 1 : 3, column + (key === "d" ? 1 : -1)));
             if (this.row === 0) this.hotkeyIndex = next;
             else this.inventoryIndex = (this.row - 1) * 4 + next;
         }
@@ -98,12 +98,16 @@ export class InventoryMenu {
      * @param {number} x - Left edge.
      * @param {number} y - Top edge.
      * @param {Object|null} item - Item shown in the slot.
-     * @param {string} label - H/J/K/L or numbered inventory slot.
+     * @param {string} label - G/H/J/K/L or numbered inventory slot.
      * @param {boolean} active - Whether keyboard focus is here.
      * @param {boolean} picked - Whether item is currently held for assignment.
      */
     drawSlot(x, y, item, label, active, picked) {
         pixelBox(x, y, 94, 90, active || picked);
+        if (active || picked) {
+            push(); noFill(); stroke(255, 224, 121); strokeWeight(3);
+            rect(x + 5, y + 5, 84, 80); pop();
+        }
         if (active) selectionArrow(x + 47, y - 5);
 
         noStroke();
@@ -183,7 +187,7 @@ export class InventoryMenu {
         rect(0, 0, width, height);
 
         const rows = this.inventory.bagRows();
-        const panelWidth = 680;
+        const panelWidth = 788;
         const panelHeight = Math.max(560, 350 + rows * 108);
         fitMenu(panelWidth, panelHeight);
         const left = width / 2 - panelWidth / 2;
@@ -202,7 +206,7 @@ export class InventoryMenu {
 
         const startX = left + 22, gap = 18;
         const hotbarY = top + 78, inventoryY = top + 210;
-        const gearX = left + 548;
+        const gearX = left + 656;
         const draw = (slot, x, y, label) => {
             const item = this.inventory.getItem(this.inventory.readSlot(slot));
             this.drawSlot(x, y, item, label, this.focusedSlot() === slot,
@@ -211,9 +215,9 @@ export class InventoryMenu {
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(17);
-        text("HOTBAR", startX + 215, hotbarY - 25);
+        text("HOTBAR", startX + 271, hotbarY - 25);
         text("EQUIPMENT", gearX + 47, hotbarY - 25);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < this.inventory.keys.length; i++) {
             const key = this.inventory.keys[i];
             draw(key, startX + i * (94 + gap), hotbarY, key);
         }

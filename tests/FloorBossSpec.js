@@ -152,13 +152,13 @@ describe('Boss Testing shortcuts', () => {
         const settings = new GameSettings({});
         const storage = { getItem: () => null, setItem: () => {} };
         const menu = new DeveloperMenu(new Player(0, 0), {}, storage, null, null, settings);
-        menu.addPage('Shortcuts.Boss Testing', bossTestingRows(tier => calls.push(tier)));
+        menu.addPage('Playtesting.Boss Testing', bossTestingRows(tier => calls.push(tier)));
         menu.toggle();
-        menu.categoryIndex = menu.categories.findIndex(row => row.label === 'Shortcuts');
+        menu.categoryIndex = menu.categories.findIndex(row => row.label === 'Playtesting');
         menu.handleInput('enter');
         menu.selectedSetting = menu.pageRows.findIndex(row => row.child === 'Boss Testing');
         menu.handleInput('enter');
-        expect(menu.pageKey).toBe('Shortcuts.Boss Testing');
+        expect(menu.pageKey).toBe('Playtesting.Boss Testing');
         expect(menu.pageRows.slice(0, 4).map(row => row.label)).toEqual([
             'Bone Warden', 'Goblin Siege Chief', 'Slime Hydra', 'Eclipse Bat'
         ]);

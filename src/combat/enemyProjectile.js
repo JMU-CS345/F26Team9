@@ -15,13 +15,17 @@ export class EnemyProjectile {
         this.size = options.size ?? 16;
         this.brightness = options.brightness ?? 1;
         this.maxBounces = options.bounces ?? 2;
-        this.radius = (kind === "slime" ? 4 : 3) * this.size / 16;
+        this.radius = options.radius ?? (kind === "slime" ? 4 : 3) * this.size / 16;
         this.bounces = 0;
         this.distance = 0;
         this.life = options.life ?? (kind === "slime" ? 200 : 80);
         this.frame = 0;
         this.spinRate = options.spinRate ?? 18;
         this.done = false;
+        this.knockback = options.knockback ?? 0;
+        this.disruption = options.disruption ?? 0;
+        this.control = options.control ?? 1;
+        this.sway = options.sway ?? 0;
     }
 
     /** A hit counts if any corner leaves the floor or touches a solid wall. */
@@ -43,7 +47,7 @@ export class EnemyProjectile {
         const centerX = player.x + player.size / 2;
         const centerY = player.y + player.size / 2;
         return Math.hypot(this.x - centerX, this.y - centerY)
-            <= this.radius + player.size * 0.35;
+            <= this.radius + (player.combatRadius ?? player.size * 0.35);
     }
 
     /** Small substeps prevent fast throws from passing through thin walls. */
@@ -75,6 +79,8 @@ export class EnemyProjectile {
                 this.y = nextY;
                 if (this.hitsPlayer(player)) {
                     player.takeDamage(this.damage);
+                    if (this.knockback || this.disruption) player.applyKnockback?.(this.dx, this.dy,
+                        this.knockback, this.disruption, this.control, this.sway);
                     this.done = true; // Only one hit per projectile.
                 }
             }
@@ -91,7 +97,7 @@ export class EnemyProjectile {
         push();
         translate(this.x, this.y);
         if (this.kind === "bone") rotate(this.frame * this.spinRate * Math.PI / 180);
-        else if (this.kind === "sword" || this.kind === "knife") {
+        else if (this.kind === "sword" || this.kind === "knife" || this.kind === "echo") {
             rotate(Math.atan2(this.dy, this.dx) + Math.PI / 2);
         }
         imageMode(CENTER);

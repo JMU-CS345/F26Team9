@@ -10,7 +10,7 @@ import { Player } from "../entities/player.js";
  * a potion or spell updates its description too.
  */
 
-const seconds = frames => frames / 60 + "s";
+const seconds = frames => Number((frames / 60).toFixed(2)) + "s";
 const percent = fraction => Math.round(fraction * 100) + "%";
 
 /** @returns {Object} {summary, details} for every catalog item ID. */

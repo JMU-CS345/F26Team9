@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI } from "./pixelUI.js";
 
 /**
@@ -38,12 +39,14 @@ export class DungeonMap {
         this.world = world;
         this.t = tileSize;
         this.visited = new Set();
+        this.revealedRooms = new Set();
         this.seen = new Set();
         this.expanded = false;
         this.pending = [];
         this.lastCol = null;
         this.lastRow = null;
         this.exploredCanvas = null;
+        this.revealedCorridors = new Set();
     }
 
     reveal(col, row) {
@@ -54,12 +57,37 @@ export class DungeonMap {
         this.pending.push(index);
     }
 
+    revealRoom(room) {
+        if (!room || this.revealedRooms.has(room.id)) return;
+        this.revealedRooms.add(room.id);
+        for (const [x,y] of room.floor) this.reveal(room.x+x,room.y+y);
+        for (const door of room.doors.filter(d=>d.used)) {
+            for (const [x,y] of door.tiles) this.reveal(room.x+x,room.y+y);
+        }
+    }
+
     playerTile(player) {
         const box = player.getHitbox();
         return [(box.x + box.w/2)/this.t, (box.y + box.h/2)/this.t];
     }
 
-    update(player) {
+    update(player, hallwayDoors, vaults = []) {
+        const doors = hallwayDoors?.doors ?? [];
+        for (const door of doors) {
+            const route = door.corridor;
+            if (!route || !door.opened || door.gate.closed || door.combatGate?.closed) continue;
+            if (door.locked && vaults.some(v => v.data.templateRoomId === door.room.id && v.gate.closed)) continue;
+            // Don't reveal remote doors initialized as open before the player sees them.
+            if (!this.visited.has(door.room.id) && !door.gate.tiles.some(([x,y]) => this.seen.has(y*this.world.cols+x))) continue;
+            // An open doorway reveals its own room even if the hallway is already known.
+            this.revealRoom(door.room);
+            if (this.revealedCorridors.has(route)) continue;
+            this.revealedCorridors.add(route);
+            for (const [x,y] of route.cells) this.reveal(x,y);
+            for (const end of doors) if (end.corridor === route) {
+                for (const [x,y] of end.gate.tiles) this.reveal(x,y);
+            }
+        }
         const [px,py] = this.playerTile(player);
         const col = Math.floor(px), row = Math.floor(py);
         if (col === this.lastCol && row === this.lastRow) return;
@@ -68,14 +96,16 @@ export class DungeonMap {
         const room = this.world.rooms[id];
         if (room && !this.visited.has(id)) {
             this.visited.add(id);
-            for (const [x,y] of room.floor) this.reveal(room.x+x,room.y+y);
-            for (const door of room.doors.filter(d=>d.used)) {
-                for (const [x,y] of door.tiles) this.reveal(room.x+x,room.y+y);
-            }
+            this.revealRoom(room);
         }
         // Reveal the corridor immediately around the feet, not the next room.
-        if (!room) for (let y=row-1;y<=row+1;y++) for (let x=col-1;x<=col+1;x++) {
-            if (this.world.roomIds.get(x,y) < 0) this.reveal(x,y);
+        if (!room) {
+            for (const corridor of this.world.corridors ?? []) {
+                if (corridor.cells.some(([x,y])=>x===col&&y===row)) {
+                    for (const [x,y] of corridor.cells) this.reveal(x,y);
+                }
+            }
+            this.reveal(col,row);
         }
     }
 
@@ -124,7 +154,7 @@ export class DungeonMap {
         ctx.drawImage(canvas,left,top,sw,sh,ox+left*scale,oy+top*scale,sw*scale,sh*scale);
     }
 
-    display(player, hallwayDoors, vaults, viewWidth, top, size, highlight) {
+    display(player, hallwayDoors, vaults, viewWidth, top, size, highlight, chests = [], specialRooms = null) {
         if (size < 60 || !this.seen.size) return;
         this.cacheMaps();
         push();
@@ -135,18 +165,38 @@ export class DungeonMap {
         ctx.save(); ctx.beginPath(); ctx.rect(mapX,mapY,mapW,mapH); ctx.clip();
         ctx.imageSmoothingEnabled = false;
         this.drawMap(this.exploredCanvas,ctx,ox,oy,scale,mapX,mapY,mapW,mapH);
-        if (highlight) {
+        {
             fill(255,188,65);
             for (const door of hallwayDoors?.doors ?? []) {
                 const dx = ox+(door.x+door.w/2)/this.t*scale;
                 const dy = oy+(door.y+door.h/2)/this.t*scale;
                 if (dx < mapX || dx > mapX+mapW || dy < mapY || dy > mapY+mapH) continue;
-                if (!door.gate.tiles.some(([c,r])=>this.seen.has(r*this.world.cols+c))) continue;
+                const linked = vaults.some(v=>v.data.templateRoomId===door.room.id && this.visited.has(v.data.roomIndex) && v.gate.closed);
+                if (!linked && !door.gate.tiles.some(([c,r])=>this.seen.has(r*this.world.cols+c))) continue;
                 const vault = door.locked ? vaults.find(v=>v.data.templateRoomId===door.room.id) : null;
-                if (door.opened && !vault?.gate.closed) continue;
+                if (door.opened && !vault?.gate.closed && !door.combatGate?.closed) continue;
+                if (linked) fill(185,130,255);
+                else if (door.requiresBoss && door.bossUnlocked) fill(95,220,150);
+                else if (door.room.category === "Miniboss") fill(238,80,91);
+                else fill(255,188,65);
                 const dw = Math.max(3,door.w/this.t*scale), dh = Math.max(3,door.h/this.t*scale);
                 rect(dx-dw/2,dy-dh/2,dw,dh);
             }
+        }
+        const iconSize = this.expanded ? 18 : 13;
+        const icon = (path, x, y, cols = 1) => {
+            const sx = ox+x/this.t*scale, sy = oy+y/this.t*scale;
+            drawArt(path,0,0,cols,1,sx-iconSize/2,sy-iconSize/2,iconSize,iconSize);
+        };
+        const seenAt = (x,y) => this.seen.has(Math.floor(y/this.t)*this.world.cols+Math.floor(x/this.t));
+        for (const chest of chests) if (!chest.opened && seenAt(chest.x,chest.y)) icon("dungeon/chest.png",chest.x,chest.y,2);
+        if (specialRooms?.camp && !specialRooms.used && this.revealedRooms.has(specialRooms.camp.id)) {
+            icon("v12/pot-full.png",...specialRooms.center(specialRooms.camp));
+        }
+        const boss = this.world.rooms.find(room => room.category === "Miniboss");
+        if (boss && this.revealedRooms.has(boss.id)) icon("v12/skull.png",(boss.x+boss.focus[0]+.5)*this.t,(boss.y+boss.focus[1]+.5)*this.t);
+        if (specialRooms?.exit && specialRooms.unlocked && (this.revealedRooms.has(specialRooms.exit.id) || this.revealedRooms.has(boss?.id))) {
+            icon("v12/stairs-up.png",...specialRooms.center(specialRooms.exit));
         }
         const dot = Math.max(3,Math.min(6,scale*2));
         fill(90,220,255); rect(ox+px*scale-dot/2,oy+py*scale-dot/2,dot,dot);

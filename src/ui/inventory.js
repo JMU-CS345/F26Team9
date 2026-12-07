@@ -1,5 +1,5 @@
 /**
- * Items that can be placed on H/J/K/L.
+ * Items that can be placed on G/H/J/K/L.
  * - potion: used up when pressed (see itemEffects.js).
  * - spell: cast with mana; never used up (see spellCaster.js).
  * - tool: used up when pressed, like the Fire Bomb.
@@ -34,9 +34,9 @@ export class Inventory {
         this.storage = storage;
         // v3: the starting kit now depends on the chosen class, so older saves are ignored.
         this.storageKey = "mageQuestInventory_v3";
-        this.keys = ["h", "j", "k", "l"];
+        this.keys = ["g", "h", "j", "k", "l"];
         this.quantities = {};
-        this.bindings = { h: null, j: null, k: null, l: null };
+        this.bindings = { g: null, h: null, j: null, k: null, l: null };
         this.bag = Array(Math.ceil((ITEM_CATALOG.length + 1) / 4) * 4).fill(null);
         this.equipment = Array(3).fill(null);
         this.gold = 0;
@@ -48,7 +48,7 @@ export class Inventory {
 
     /**
      * Clears everything and gives the starting kit for a new game: the chosen
-     * class's spell on H and one healing potion on J. Everything else comes
+     * class's spell on H, Cure on G and three healing potions on J. Everything else comes
      * from chests.
      * @param {string} spellId - The class's starting spell.
      * @returns {boolean} False if the spell ID is unknown.
@@ -61,11 +61,19 @@ export class Inventory {
         this.equipment.fill(null);
         this.gold = 0;
         this.quantities[spellId] = 1;
-        this.quantities.healing_potion = 1;
+        this.quantities.heal_spell = 1;
+        if (spellId !== "heal_spell") this.bindings.g = "heal_spell";
+        this.quantities.healing_potion = 3;
         this.bindings.h = spellId;
         this.bindings.j = "healing_potion";
         this.save();
         return true;
+    }
+
+    /** Restore exactly three potions on a first-floor retry, without replacing gear. */
+    restoreFirstFloorPotions() {
+        this.setQuantity("healing_potion", 3);
+        if (!this.keys.includes(this.findSlot("healing_potion")) && !this.bindings.j) this.assign("healing_potion", "j");
     }
 
     /** @returns {Object|undefined} Catalog entry for a known item ID. */
@@ -85,7 +93,7 @@ export class Inventory {
 
     /**
      * Adds or removes copies through the developer menu.
-     * Removing the last copy also removes its H/J/K/L assignment.
+     * Removing the last copy also removes its G/H/J/K/L assignment.
      * @param {string} id - Catalog item ID.
      * @param {number} quantity - New whole-number quantity (0 through 9).
      * @returns {boolean} True when the item ID is recognized.

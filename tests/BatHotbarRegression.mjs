@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { Inventory } from '../src/ui/inventory.js';
+import { InventoryMenu } from '../src/ui/inventoryMenu.js';
+import { SpellCaster } from '../src/combat/spellCaster.js';
+import { Player, PlayerStats } from '../src/entities/player.js';
+import { Enemy } from '../src/entities/enemy.js';
+import { EnemyProjectile } from '../src/combat/enemyProjectile.js';
+import { World, FLOOR } from '../src/world/worldGenerator.js';
+import { WallCollider } from '../src/world/wallCollider.js';
+import { gameSettings } from '../src/config/gameSettings.js';
+const data = {};
+const storage = { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = value; } };
+for (const {spell} of Object.values(PlayerStats.CLASSES)) {
+    const inventory = new Inventory(storage);
+    assert.ok(inventory.startNewGame(spell));
+    assert.deepEqual(inventory.keys, ['g','h','j','k','l']);
+    assert.equal(inventory.getAssigned('g').id,'heal_spell');
+    assert.equal(inventory.getAssigned('h').id,spell);
+    assert.equal(inventory.getAssigned('j').id,'healing_potion');
+    assert.equal(inventory.getQuantity('healing_potion'),3);
+    const menu = new InventoryMenu(inventory, {}); menu.toggle(); menu.handleInput('w');
+    for (let i=0;i<4;i++) menu.handleInput('d');
+    assert.equal(menu.focusedSlot(),'l');
+    menu.handleInput('s'); assert.equal(menu.focusedSlot(),'bag:3');
+    menu.handleInput('w'); menu.handleInput('d'); menu.handleInput('d'); assert.equal(menu.inEquipment,true);
+    assert.equal(new Inventory(storage).getAssigned('g').id,'heal_spell');
+}
+const p = new Player(200,150); p.stats.health=20;
+const caster = new SpellCaster({}, gameSettings);
+assert.equal(caster.cast('heal_spell',p),true);
+assert.equal(caster.cooldownRemaining('heal_spell'),1800);
+p.stats.mana=50; assert.equal(caster.cast('heal_spell',p),false);
+assert.equal(gameSettings.definitions.get('Spells.heal_spell.cooldown').max,7200);
+assert.equal(caster.tuning('heal_spell',{isBoss:true,type:'slime'}).cooldown,120);
+console.log('PASS: five slots, all three starting kits, inventory navigation/persistence, 30-second Cure cooldown.');
+const tileSize=25;
+const world = new World(20,16);
+for(let y=1;y<15;y++) for(let x=1;x<19;x++) world.floor.set(x,y,FLOOR.BRICK);
+const walls=new WallCollider(world,tileSize);
+const player=new Player(225,180);
+const bat=new Enemy(125,125,{}, {type:'bat',speed:1.25,damage:1,random:()=>0.99,balance:gameSettings});
+bat.enhancedCombat=true;bat.detectedPlayer=true;bat.swoopCooldown=30;
+const threat=new Enemy(130,180,{}, {type:'goblin'});
+const others=[bat,threat]; const projectiles=[];
+assert.ok(bat.flankDirection(player,others)[0]>.9);
+assert.ok(bat.planBatFlank(player,world,tileSize,walls,others)?.length);
+let launched=false;
+for(let i=0;i<400;i++) {
+    const active=bat.updateBatSwoop(player,world,tileSize,walls,others,1,projectiles);
+    if(active && bat.swoopFrames>0 && !launched) {
+        assert.ok(bat.x>player.x,`bat started swoop from ${bat.x}, player ${player.x}`);
+        assert.ok(bat.swoopDx<0); launched=true;
+    }
+    if(!active) bat.updateCombatMovement(player,world,tileSize,walls,others,1);
+    if(bat.swoopHit) break;
+}
+assert.ok(launched); assert.ok(bat.swoopHit); assert.ok(player.knockbackX<0);
+const start=player.x; for(let i=0;i<45;i++) player.updateKnockback(500,400,1,walls);
+assert.ok(player.x<start-30); assert.equal(walls.overlaps(player.getHitbox()),false);
+console.log('PASS: bat A* flanking, opposite-side swoop, directional knockback.');
+const sonicPlayer=new Player(225,180);
+const sonicBat=new Enemy(190,180,{}, {type:'bat',damage:1,random:()=>0,balance:gameSettings});
+sonicBat.enhancedCombat=true;sonicBat.detectedPlayer=true;sonicBat.didFirstSwoop=true;sonicBat.swoopCooldown=0;
+const sonicShots=[];
+assert.equal(sonicBat.updateBatSwoop(sonicPlayer,world,tileSize,walls,[sonicBat],1,sonicShots),false);
+assert.equal(sonicShots.length,2);assert.ok(sonicShots.every(shot=>shot.kind==='echo'&&shot.disruption===60));
+const echoOptions=sonicBat.projectileOptions('echo');
+const projectile=new EnemyProjectile(205,196,1,0,'echo',1,echoOptions);
+for(let i=0;i<30&&!projectile.done;i++) projectile.update(1,walls,world,tileSize,sonicPlayer);
+assert.ok(projectile.done); assert.equal(sonicPlayer.stats.health,99);
+assert.equal(sonicPlayer.disruptionFrames,60);assert.equal(sonicPlayer.speedMultiplier(),.25);
+const sonicX=sonicPlayer.x, sonicY=sonicPlayer.y;
+for(let i=0;i<15;i++) sonicPlayer.updateKnockback(500,400,1,walls);
+assert.ok(sonicPlayer.x>sonicX);assert.notEqual(sonicPlayer.y,sonicY);
+for(let i=15;i<60;i++) sonicPlayer.updateKnockback(500,400,1,walls);
+assert.equal(sonicPlayer.speedMultiplier(),1);assert.equal(sonicPlayer.disruptionFrames,0);
+const blocked=new Player(225,180); const gate={tiles:[[10,8],[10,9],[10,7]],closed:true};walls.addGate(gate);
+blocked.applyKnockback(1,0,15,60,.25,1.4);
+for(let i=0;i<60;i++) {blocked.updateKnockback(500,400,1,walls);assert.equal(walls.overlaps(blocked.getHitbox()),false);}
+assert.ok(blocked.getHitbox().x+blocked.getHitbox().w<=250);
+console.log('PASS: sonic projectile pushes and disrupts for 60 frames; sealed gate blocks impulse.');
