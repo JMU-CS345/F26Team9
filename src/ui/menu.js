@@ -1,4 +1,5 @@
 import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu } from "./pixelUI.js";
+import { PremiumStore } from "./premiumStore.js";
 
 /**
  * Represents the settings menu in MageQuest.
@@ -12,7 +13,10 @@ export class Menu {
         this.isOpen = false;
 
         // Settings displayed from top to bottom.
-        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls"];
+        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls", "Premium Store"];
+
+        // Joke real-money store opened from the last row.
+        this.store = new PremiumStore();
 
         // First setting is highlighted when the menu opens.
         this.selectedSetting = 0;
@@ -44,6 +48,7 @@ export class Menu {
             this.selectedSetting = 0;
         } else {
             // Save settings when closing the menu.
+            this.store.isOpen = false;
             this.saveSettings();
         }
     }
@@ -252,19 +257,19 @@ export class Menu {
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
 
-        fitMenu(580, 430);
-        pixelPanel(width / 2 - 290, height / 2 - 215, 580, 430, false);
+        fitMenu(580, 504);
+        pixelPanel(width / 2 - 290, height / 2 - 252, 580, 504, false);
 
         // Draw the title.
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(fontSize + 8);
-        text("Settings", width / 2, height / 2 - 174);
+        text("Game Paused", width / 2, height / 2 - 211);
 
         // Draw each setting.
         for (let i = 0; i < this.settings.length; i++) {
-            const rowY = height / 2 - 105 + i * 74;
+            const rowY = height / 2 - 142 + i * 74;
 
             // Every row has an outline; the focused row uses gold.
             fill(i === this.selectedSetting ? UI.selected : UI.inner);
@@ -277,7 +282,7 @@ export class Menu {
             fill(255);
             textAlign(LEFT, CENTER);
             textSize(fontSize);
-            text(i === 3 ? this.settings[i] : this.settings[i] + ":",
+            text(i >= 3 ? this.settings[i] : this.settings[i] + ":",
                  width / 2 - 240, rowY);
 
             // Draw the Sound slider.
@@ -298,6 +303,12 @@ export class Menu {
                 pixelBox(width/2+45,rowY-20,185,40,i===this.selectedSetting,4);
                 noStroke(); fill(255); textAlign(CENTER,CENTER); textSize(17);
                 text("SPACE: Open",width/2+137,rowY);
+            }
+
+            if (i === 4) {
+                pixelBox(width/2+45,rowY-20,185,40,i===this.selectedSetting,4);
+                noStroke(); fill(235, 200, 110); textAlign(CENTER,CENTER); textSize(17);
+                text("SPACE: Shop $$$",width/2+137,rowY);
             }
 
             // Draw the Text Size buttons.
@@ -329,9 +340,12 @@ export class Menu {
         textSize(Math.min(fontSize, 15));
         text(
             "W/S: Navigate    A/D: Adjust    SPACE: Select    TAB: Close",
-            width / 2, height / 2 + 188
+            width / 2, height / 2 + 225
         );
 
         pop();
+
+        // The store sits on top of the settings panel.
+        this.store.display(fontSize);
     }
 }

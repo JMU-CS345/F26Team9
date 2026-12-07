@@ -1195,7 +1195,7 @@ function syncViewport() {
 function updateHeldSlider() {
     if (developerVisible()) developerMenu.updateRepeat(millis(), code => keyIsDown(code));
     else developerMenu.heldKey = null;
-    const active = menu.isOpen && !gameplayControls.isOpen ? menu : null;
+    const active = menu.isOpen && !gameplayControls.isOpen && !menu.store.isOpen ? menu : null;
     const adjustable = Boolean(active);
     const left = keyIsDown(65);
     const right = keyIsDown(68);
@@ -1681,6 +1681,11 @@ function keyPressed(event) {
         if (!event || !event.repeat) developerMenu.toggle();
         return false;
     }
+    // The Premium Store (from Settings) takes every key until TAB/ESC backs out.
+    if (menu.isOpen && menu.store.isOpen) {
+        if (!event || !event.repeat) menu.store.handleKey(controlKey);
+        return false;
+    }
     if (["escape", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
@@ -1692,6 +1697,10 @@ function keyPressed(event) {
     if (activeMenu) {
         if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Gameplay Controls" && controlKey === " ") {
             if (!event?.repeat) gameplayControls.show(true);
+            return false;
+        }
+        if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Premium Store" && controlKey === " ") {
+            if (!event?.repeat) menu.store.open();
             return false;
         }
         if (inventoryMenu.isOpen && (pressedKey === " " || (event && event.code === "Space"))) {
