@@ -4,6 +4,7 @@ import { Enemy } from './enemy.js';
 import { gameSettings } from '../config/gameSettings.js';
 import { safePlacement } from '../config/debugSettings.js';
 import { drawArt } from '../rendering/spriteArt.js';
+import { shakeScreenAt } from '../rendering/camera.js';
 import { BossShot, BossBomb, bossEffect, BOSS_EFFECTS, BOSS_BLAST, BOSS_FIRE } from '../combat/bossAttacks.js';
 
 const names=['Bone Warden','Goblin Siege Chief','Slime Hydra','Eclipse Bat'];
@@ -221,7 +222,11 @@ export class FloorBoss extends Miniboss {
         const travel=Math.min(dash.remaining,this.pattern('dashSpeed',9)*time),steps=Math.max(1,Math.ceil(travel/2));
         for(let i=0;i<steps;i++){
             const x=this.x+Math.cos(dash.angle)*travel/steps,y=this.y+Math.sin(dash.angle)*travel/steps;
-            if(!this.canMoveTo(x,y,world,tileSize,walls,enemies)){dash.remaining=0;break;}
+            if(!this.canMoveTo(x,y,world,tileSize,walls,enemies)){
+                // The boss slams into a wall at the end of a dash.
+                const [cx,cy]=center(this);shakeScreenAt(cx,cy,7,20);
+                dash.remaining=0;break;
+            }
             this.x=x;this.y=y;dash.remaining-=travel/steps;
             if(!dash.hit&&player.stats.isAlive()&&overlap(this,player)){player.takeDamage(this.damage);dash.hit=true;}
         }
@@ -250,6 +255,8 @@ export class FloorBoss extends Miniboss {
             }else this.timer=12;
         }else if(this.state==='WINDUP'){
             this.release(projectiles,bombs);this.state='ATTACK';this.timer=this.plan.dash?0:12;
+            // A small rumble each time the boss unleashes an attack.
+            {const [cx,cy]=center(this);shakeScreenAt(cx,cy,2.5,12);}
         }else if(this.state==='ATTACK'){
             if(++this.wave<this.plan.waves){this.state='BETWEEN';this.timer=(this.plan.dash?this.pattern('dashPause',24):this.pattern('wavePause',30))*this.pattern('attackRate',1);}
             else {this.state='RECOVER';this.timer=this.pattern('recovery',45);}
