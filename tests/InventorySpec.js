@@ -28,13 +28,14 @@ describe("Inventory item counts and hotkeys", function () {
         expect(inv.gold).toBe(0);
     });
 
-    it("starts a new game with the class spell on H and one healing potion on J", function () {
+    it("starts a new game with Cure on G, the class spell on H and three healing potions on J", function () {
         const inv = stocked();
         inv.addGold(50);
         expect(inv.startNewGame("stone_shot")).toBe(true);
-        expect(inv.ownedItems().map(item => item.id).sort()).toEqual(["healing_potion", "stone_shot"]);
-        expect(inv.getQuantity("healing_potion")).toBe(1);
+        expect(inv.ownedItems().map(item => item.id).sort()).toEqual(["heal_spell", "healing_potion", "stone_shot"]);
+        expect(inv.getQuantity("healing_potion")).toBe(3);
         expect(inv.getAssigned("h").id).toBe("stone_shot");
+        expect(inv.getAssigned("g").id).toBe("heal_spell");
         expect(inv.getAssigned("j").id).toBe("healing_potion");
         expect(inv.getAssigned("k")).toBe(null);
         expect(inv.gold).toBe(0);
@@ -62,7 +63,7 @@ describe("Inventory item counts and hotkeys", function () {
         expect(inv.getAssigned("l").name).toBe("Fire Bolt");
     });
 
-    it("rejects hotkeys outside H/J/K/L", function () {
+    it("rejects hotkeys outside G/H/J/K/L", function () {
         const inv = stocked();
         expect(inv.assign("fire_bolt", "x")).toBe(false);
         expect(inv.getAssigned("x")).toBe(null);
@@ -187,6 +188,7 @@ describe("TAB menu WASD and Space assignment flow", function () {
         menu.handleSpace();
         menu.handleInput("w");
         menu.handleInput("d");
+        menu.handleInput("d");
         menu.handleSpace();
         expect(inventory.getAssigned("j").id).toBe("healing_potion");
         expect(menu.selectedItemId).toBe(null);
@@ -194,25 +196,25 @@ describe("TAB menu WASD and Space assignment flow", function () {
 
     it("picks up a hotkey item without removing it until placed", function () {
         const { menu, inventory } = fixture();
-        inventory.assign("healing_potion", "h");
+        inventory.assign("healing_potion", "g");
         menu.handleInput("w");
         menu.handleSpace();
-        expect(inventory.getAssigned("h").id).toBe("healing_potion");
+        expect(inventory.getAssigned("g").id).toBe("healing_potion");
         expect(menu.selectedItemId).toBe("healing_potion");
         menu.handleInput("s");
         menu.handleSpace();
-        expect(inventory.getAssigned("h")).toBe(null);
+        expect(inventory.getAssigned("g")).toBe(null);
         expect(inventory.readSlot("bag:0")).toBe("healing_potion");
         expect(inventory.getQuantity("healing_potion")).toBe(2);
     });
 
     it("pressing Space twice on the same hotkey cancels without clearing it", function () {
         const { menu, inventory } = fixture();
-        inventory.assign("healing_potion", "h");
+        inventory.assign("healing_potion", "g");
         menu.handleInput("w");
         menu.handleSpace();
         menu.handleSpace();
-        expect(inventory.getAssigned("h").id).toBe("healing_potion");
+        expect(inventory.getAssigned("g").id).toBe("healing_potion");
         expect(menu.selectedItemId).toBe(null);
     });
 

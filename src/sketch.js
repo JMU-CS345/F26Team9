@@ -42,7 +42,7 @@ import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
 import { ClassChoice } from "./ui/classChoice.js";
 import { DungeonMap } from "./ui/dungeonMap.js";
 import { GameplayControls } from "./ui/gameplayControls.js";
-import { pixelBox } from "./ui/pixelUI.js";
+import { pixelBox, UI } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
 import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
@@ -50,6 +50,8 @@ import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager }
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
 import { SodaMachine, BubbleStorm, SODA_MACHINE_ART } from "./world/sodaMachine.js";
 import { SodaAd } from "./ui/sodaAd.js";
+import { ParodyAd } from "./ui/parodyAd.js";
+import { SpecialRooms, V12_ART } from "./world/specialRooms.js";
 import { HidingBarrels } from "./world/hidingBarrels.js";
 
 // Objects used throughout the game.
@@ -143,6 +145,18 @@ let critters;
 // The soda machine in the library, the commercial it plays, and the bubbles afterward.
 let sodaMachine = null;
 let sodaAd = null;
+let parodyAd = null;
+let adIndex = 0;
+let specialRooms = null;
+let lastSafePosition = null;
+function showParodyAd(continuation = null) {
+    if (!parodyAd) { player.stop(); parodyAd = new ParodyAd(adIndex++, continuation); }
+}
+function finishParodyAd() {
+    const continuation=parodyAd?.continuation;
+    parodyAd=null;
+    if (continuation) continuation();
+}
 const sodaBubbles = new BubbleStorm();
 // The general store's barrels, which the player can hide in.
 let hidingBarrels = new HidingBarrels();
@@ -151,6 +165,8 @@ let critterSheets = {};
 // The game starts in the dungeon; the town is reached after clearing a floor.
 let inTown = false;
 const itemToasts = new ItemToasts();
+gameSettings.define("Playtesting.wallCollisions", "Wall Collisions", 1, 0, 1, 1, {sessionOnly:true, hidden:true});
+gameSettings.define("Dungeon.damageGrowth", "Enemy damage per floor (fraction)", 0.15, 0, 2, 0.05);
 
 
 
@@ -199,7 +215,7 @@ function preload() {
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
-        ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS, SODA_MACHINE_ART]) loadArt(path);
+        ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -261,7 +277,15 @@ function setup() {
     bossTarget = playerAsTarget(player);
     statBars = new StatBars(player.stats);
     player.stats.balance = gameSettings;
-    developerMenu.onApply = () => { player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); applyLightingSettings(); };
+    developerMenu.onApply = () => {
+        player.stats.syncBalance(); applyGear(player, inventory); syncEnemies(); applyLightingSettings();
+        player.visualScale = gameSettings.get("Player.visualScale");
+        player.combatRadius = gameSettings.get("Player.combatRadius");
+        const w=gameSettings.get("Player.hitboxWidth"), h=gameSettings.get("Player.hitboxHeight");
+        const old=player.hitbox;
+        player.hitbox={x:(32-w)/2,y:30-h,w,h};
+        if (walls?.overlaps(player.getHitbox())) player.hitbox=old;
+    };
     developerMenu.applySettings();
     addPlayerControls();
     addDebugControls();
@@ -277,6 +301,7 @@ function setup() {
  */
 function createWorld(skipEntrance = false, testArena = null) {
     inTown = false;
+    lastSafePosition = null;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
     // A new seed every time, so each run gets a different layout.
     const seed = Date.now() >>> 0;
@@ -287,7 +312,7 @@ function createWorld(skipEntrance = false, testArena = null) {
     const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
     const bossTier = bossesDefeated + 1;
     const bossArena = testArena ?? bossArenaForTier(bossOrder, bossTier);
-    world = generateTemplateWorld(seed, { bossTier, bossArena, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75) });
+    world = generateTemplateWorld(seed, { bossTier, bossArena, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75), extended: true });
     if (!world) throw new Error("Could not generate a dungeon with the required boss route");
     generationMs=performance.now()-started;
     worldRenderer.build(world, 0, 0);
@@ -306,6 +331,7 @@ function createWorld(skipEntrance = false, testArena = null) {
         boss = spawnFloorBoss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
         enemies.push(boss);
     }
+    specialRooms = new SpecialRooms(world, TILE_SIZE, boss?.type ?? "goblin");
     // Spells still flying on the old level must not carry over.
     if (spellCaster) spellCaster.effects = [];
     if (bossCaster) {
@@ -332,6 +358,7 @@ function createWorld(skipEntrance = false, testArena = null) {
         player.x = (col + 0.5) * TILE_SIZE - player.size / 2;
         player.y = (row + 0.5) * TILE_SIZE - player.size / 2;
         player.stop();
+        player.clearKnockback();
     }
     dungeonEntrance = new DungeonEntrance(world.rooms[0], TILE_SIZE, walls, player, !skipEntrance && dungeonValue("entranceEnabled", 1));
     hallwayDoors = new HallwayDoors(world, TILE_SIZE, walls);
@@ -348,7 +375,11 @@ function createWorld(skipEntrance = false, testArena = null) {
 }
 
 function syncEnemies() {
-    for (const enemy of enemies) enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
+    for (const enemy of enemies) {
+        enemy.enhancedCombat = !enemy.isBoss;
+        enemy.floorDamageScale = 1 + (dungeonLevel - 1) * gameSettings.get("Dungeon.damageGrowth");
+        enemy.syncBalance(world, TILE_SIZE, walls, enemies, player);
+    }
 }
 
 /**
@@ -357,6 +388,8 @@ function syncEnemies() {
  */
 function enterTown() {
     inTown = true;
+    lastSafePosition = null;
+    specialRooms = null;
     world = town;
     encounter = null;
     dungeonEntrance = null;
@@ -390,6 +423,7 @@ function enterTown() {
     player.x = x - (player.hitbox.x + player.hitbox.w / 2);
     player.y = y - (player.hitbox.y + player.hitbox.h / 2);
     player.stop();
+    player.clearKnockback();
     if (lightOrb) lightOrb.snapTo(player, walls);
 
     camera.setBounds(worldWidth(), worldHeight());
@@ -468,7 +502,9 @@ function dropXp(dead) {
         return;
     }
     const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20);
-    xpDrops.push(...splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, walls));
+    const drops = splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, walls);
+    for (const drop of drops) drop.roomId = dead.roomId;
+    xpDrops.push(...drops);
 }
 
 // Frames the "gates open" banner shows before the player walks through,
@@ -496,7 +532,9 @@ function defeatBoss(dead) {
     inventory.addGold(reward.gold);
     bossesDefeated++;
     gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
-    floorChoice = new FloorChoice(dungeonLevel, gateMessage);
+    specialRooms.unlocked = true;
+    hallwayDoors.unlockExit();
+    showMessage(gateMessage + " — Exit unlocked!", 240);
 }
 
 /**
@@ -520,8 +558,8 @@ function updateGates(frameScale) {
     if (gateTimer <= 0) return;
     gateTimer = Math.max(0, gateTimer - frameScale);
     if (gateTimer === 0) {
-        if (gateDestination === FloorChoice.TOWN) returnToTown();
-        else goToNextLevel();
+        if (gateDestination === FloorChoice.TOWN) showParodyAd(returnToTown);
+        else showParodyAd(goToNextLevel);
     }
 }
 
@@ -565,6 +603,7 @@ function playerDied() {
     player.stop();
     player.speedBoostFrames = 0;
     player.shieldFrames = 0;
+    player.clearKnockback();
     const diedOn = inTown ? 0 : dungeonLevel;
     const penalty = applyDeathPenalty(player.stats, inventory, dungeonLevel);
     gameOver = new GameOver(diedOn, penalty);
@@ -581,6 +620,7 @@ function respawnAfterDeath() {
     bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
     gameOver = null;
     if (restart) {
+        inventory.restoreFirstFloorPotions();
         bossOrder = shuffleBossOrder();
         spellCaster.cooldowns = {};
         enterDungeon();
@@ -636,9 +676,10 @@ function interact() {
             return true;
         }
         if (!town.atEntrance(player)) return false;
-        enterDungeon();
+        showParodyAd(enterDungeon);
         return true;
     }
+    if (specialRooms?.heal(player)) { showMessage("Restored to full health!",180); return true; }
     const chest = nearbyChest();
     if (chest) {
         const reward = chest.open(inventory);
@@ -702,10 +743,10 @@ function updateInteractPrompt() {
             : hidingBarrels.nearest(player) >= 0 ? "SPACE: Hide in the barrel"
             : critters.canFeed(player) ? "SPACE: Feed the ducks"
             : villager ? "SPACE: Talk to " + villager.name
-            : town.atEntrance(player) ? "SPACE: Enter dungeon level " + dungeonLevel : null;
+            : town.atEntrance(player) ? "Entering dungeon level " + dungeonLevel : null;
         return;
     }
-    interactPrompt = nearbyChest() ? "SPACE: Open chest" : null;
+    interactPrompt = specialRooms?.warningAt(player) ?? (specialRooms?.canHeal(player) ? "SPACE: Eat from cooking pot" : nearbyChest() ? "SPACE: Open chest" : null);
     for (const vault of vaults) {
         if (interactPrompt) break;
         interactPrompt = vault.prompt(player);
@@ -809,14 +850,15 @@ function drawGateOverlay() {
     pop();
 }
 
-/** Draws the four assigned hotkeys during gameplay. */
+/** Draws the assigned hotkeys during gameplay. */
 function drawHotbar() {
     push();
     const slotWidth = 70;
     const gap = 7;
-    const startX = gameplayWidth() / 2 - (4 * slotWidth + 3 * gap) / 2;
+    const count = inventory.keys.length;
+    const startX = gameplayWidth() / 2 - (count * slotWidth + (count - 1) * gap) / 2;
     const y = height - 66;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < count; i++) {
         const key = inventory.keys[i];
         const item = inventory.getAssigned(key);
         const x = startX + i * (slotWidth + gap);
@@ -972,6 +1014,18 @@ function addDungeonControls() {
 }
 
 function addDebugControls() {
+    const toggle = (key, label) => ({label, value: () => gameSettings.get(key) ? "On" : "Off", noRepeat: true,
+        change: () => {
+            const next=1-gameSettings.get(key);
+            if(key==="Playtesting.wallCollisions" && next && walls.overlaps(player.getHitbox())) {
+                if(lastSafePosition) {player.x=lastSafePosition.x; player.y=lastSafePosition.y; player.stop();}
+                if(walls.overlaps(player.getHitbox())) {showMessage("Move onto clear floor first",120); return;}
+            }
+            gameSettings.set(key,next); developerMenu.saveSettings();
+        }});
+    developerMenu.addPage("Playtesting", [...(developerMenu.pages.get("Playtesting") || []),
+        toggle("Player.invincible", "Infinite Health"), toggle("Player.infiniteMana", "Infinite Mana"),
+        toggle("Dungeon.sealDoors", "Lock Room Gates"), toggle("Playtesting.wallCollisions", "Wall Collisions")]);
     const activeDungeon = () => !inTown && !gateTimer && !floorChoice && !gameOver;
     const living = () => enemies.filter(enemy => enemy.isAlive());
     developerMenu.addPage("Enemies", [
@@ -988,7 +1042,7 @@ function addDebugControls() {
     developerMenu.addAction("Teleport to miniboss room", () => {
         if (activeDungeon()) teleportToBossRoom();
     }, true);
-    developerMenu.addPage("Shortcuts.Boss Testing", bossTestingRows(startBossTest));
+    developerMenu.addPage("Playtesting.Boss Testing", bossTestingRows(startBossTest));
     developerMenu.addPage("Enemies.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
         if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
         const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
@@ -1092,16 +1146,18 @@ function chooseClass(name) {
     const startingMana = gameSettings.get("Player.startingMana");
     if (startingMana >= 0) player.stats.mana = Math.min(startingMana, player.stats.maxMana);
     statBars = new StatBars(player.stats);
+    showParodyAd();
 }
 
 /** Clicks work for the intro, Game Over and floor choice, not class selection. */
 function mousePressed() {
+    if (parodyAd) return false;
     if (!intro.done) {
         intro.handleKey();
         return;
     }
     if (gameOver) {
-        if (gameOver.handleClick()) respawnAfterDeath();
+        if (gameOver.handleClick()) showParodyAd(respawnAfterDeath);
         return;
     }
     if (shop) {
@@ -1139,7 +1195,7 @@ function syncViewport() {
 function updateHeldSlider() {
     if (developerVisible()) developerMenu.updateRepeat(millis(), code => keyIsDown(code));
     else developerMenu.heldKey = null;
-    const active = menu.isOpen ? menu : null;
+    const active = menu.isOpen && !gameplayControls.isOpen ? menu : null;
     const adjustable = Boolean(active);
     const left = keyIsDown(65);
     const right = keyIsDown(68);
@@ -1202,15 +1258,19 @@ function draw() {
 
     updateTabTitle();
     if (performanceMonitor.isOpen) performanceMonitor.record(deltaTime, performance.now());
+    if (parodyAd) { parodyAd.update(deltaTime > 0 ? Math.min(deltaTime/(1000/60),3) : 1); parodyAd.display(); return; }
     const paused = selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null || gameOver !== null || shop !== null || sodaAd !== null;
     syncViewport();
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
+    if (parodyAd) { parodyAd.display(); return; }
     const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
     if (!paused && dungeonEntrance?.active && !walkingThroughGates()) {
         dungeonEntrance.update(player, frameScale, dungeonValue("entranceSpeed", 1.8), dungeonValue("entranceGateTime", 0.6));
-        lightOrb.update(player, frameScale, walls);
+        refreshGateLighting();
+        if (dungeonEntrance.gate.closed) lightOrb.snapTo(player, walls);
+        else lightOrb.update(player, frameScale, walls);
         camera.followRoom(player.x+player.size/2,player.y+player.size/2,null,0,frameScale);
     } else if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow equipped items and live developer settings.
@@ -1219,7 +1279,11 @@ function draw() {
         hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
         // In a barrel, movement keys only wiggle the lid.
         if (inTown && hidingBarrels.isHidden) player.stop();
-        else player.handleInput(worldWidth(), worldHeight(), walls);
+        else player.handleInput(worldWidth(), worldHeight(), gameSettings.get("Playtesting.wallCollisions") ? walls : null);
+        if (inTown && town.atEntrance(player) && !hidingBarrels.isHidden) { showParodyAd(enterDungeon); return; }
+        if(!walls.overlaps(player.getHitbox())) lastSafePosition={x:player.x,y:player.y};
+        const destination = specialRooms?.exitAt(player);
+        if (destination && !gateTimer) { chooseAfterFloor(destination); return; }
 
         // Same 60 FPS frame units the player uses, so spells keep pace with movement.
         const previousRoom = encounter?.activeRoom;
@@ -1261,7 +1325,8 @@ function draw() {
                 if(encounter && enemy.state==='MOVE') recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
                 continue;
             }
-            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
+            enemy.enhancedCombat = true;
+            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale, enemyProjectiles);
             const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
                 walls, activeEnemies, enemyBombs, frameScale);
             const landed = swooping || rushing ? false : enemy.updateCombatMovement(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
@@ -1298,7 +1363,7 @@ function draw() {
                 dropXp(boss);
             }
         }
-        for (const drop of xpDrops) drop.update(player, frameScale, walls);
+        for (const drop of xpDrops) drop.update(player, frameScale, walls, world.rooms);
         xpDrops = xpDrops.filter(drop => !drop.collected);
         for (const chest of chests) chest.update(frameScale);
         itemToasts.update(frameScale);
@@ -1320,7 +1385,7 @@ function draw() {
         player.stop();
     }
 
-    if (!paused) dungeonMap?.update(player);
+    if (!paused) dungeonMap?.update(player, hallwayDoors, vaults);
     if (gameOver) gameOver.update(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     updateHeldSlider();
 
@@ -1341,7 +1406,7 @@ function draw() {
         townRenderer.display(camera);
         sodaMachine?.display();
         critters.displayWater(visible);
-    } else worldRenderer.display(view);
+    } else { worldRenderer.display(view); specialRooms?.display(visible); }
     refreshGateLighting();
     for (const vault of vaults) vault.display();
     if (dungeonEntrance && visible(dungeonEntrance.center - 3*TILE_SIZE, dungeonEntrance.top, 6*TILE_SIZE, 4*TILE_SIZE)) dungeonEntrance.display();
@@ -1445,33 +1510,30 @@ function draw() {
     const mapTop = performanceMonitor.isOpen ? 75 + performanceMonitor.panelHeight(height) + 8 : 75;
     const mapSize = dungeonMap && dungeonValue("minimapVisible", 1)
         ? dungeonMap.panelSize(gameplayWidth(), height, mapTop, dungeonValue("minimapSmall",180), dungeonValue("minimapLarge",340)) : 0;
-    if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1));
+    if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1),chests,specialRooms);
     itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth());
-    if (hotkeyMessageFrames > 0) {
-        push();
-        fill(235);
-        noStroke();
-        textAlign(CENTER, CENTER);
-        textSize(14);
-        text(hotkeyMessage, gameplayWidth() / 2, height - 88);
-        pop();
-        hotkeyMessageFrames--;
-    }
     const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null || sodaAd !== null;
-    if (interactPrompt && !menuOpen && selectedClass !== null) {
+    const hudMessage = interactPrompt || (hotkeyMessageFrames > 0 ? hotkeyMessage : null);
+    if (hudMessage && !menuOpen && !gameOver && !floorChoice) {
         push();
-        textAlign(CENTER, CENTER);
-        textSize(14);
-        const w = textWidth(interactPrompt) + 20;
-        noStroke();
-        fill(20, 18, 26, 200);
-        rect(gameplayWidth() / 2 - w / 2, height - 128, w, 24, 5);
-        fill(255, 230, 150);
-        text(interactPrompt, gameplayWidth() / 2, height - 116);
+        const fontSize = Math.max(18, menu.getTextSize()+2);
+        textSize(fontSize);
+        const w = Math.min(gameplayWidth()-24, Math.max(220,textWidth(hudMessage)+32));
+        const lines = [];
+        let line = "";
+        for (const word of hudMessage.split(" ")) {
+            if (line && textWidth(line+" "+word)>w-32) { lines.push(line); line=word; }
+            else line += (line ? " " : "")+word;
+        }
+        if (line) lines.push(line);
+        const h = Math.max(44,lines.length*(fontSize+4)+20);
+        const x = (gameplayWidth()-w)/2, y = height-92-h;
+        pixelBox(x,y,w,h,false,4,UI.inner);
+        noStroke(); fill(235); textAlign(CENTER,CENTER);
+        lines.forEach((value,i)=>text(value,x+w/2,y+h/2+(i-(lines.length-1)/2)*(fontSize+4)));
         pop();
     }
-
-
+    if (hotkeyMessageFrames > 0) hotkeyMessageFrames = Math.max(0, hotkeyMessageFrames-frameScale);
 
     drawGateOverlay();
     if (floorChoice) floorChoice.display();
@@ -1556,7 +1618,7 @@ function toggleGameMenu(which) {
 }
 
 /**
- * Handles global menu keys, Space to open chests and use vault locks, and H/J/K/L
+ * Handles global menu keys, Space to open chests and use vault locks, and G/H/J/K/L
  * to cast spells or use potions, bombs, and gear during gameplay.
  * @param {KeyboardEvent} event - p5 keyboard event.
  */
@@ -1569,9 +1631,10 @@ function keyPressed(event) {
     }
 
     const pressedKey = key.toLowerCase();
+    if (parodyAd) { if ((pressedKey === " " || event?.code === "Space") && !event?.repeat && parodyAd.click()) finishParodyAd(); return false; }
     // The Game Over screen takes every key until the player heads back to town.
     if (gameOver) {
-        if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) respawnAfterDeath();
+        if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) showParodyAd(respawnAfterDeath);
         return false;
     }
     const controlKey = event && event.code === "Space" ? " " : pressedKey;
@@ -1627,6 +1690,10 @@ function keyPressed(event) {
         : menu.isOpen ? menu : null;
 
     if (activeMenu) {
+        if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Gameplay Controls" && controlKey === " ") {
+            if (!event?.repeat) gameplayControls.show(true);
+            return false;
+        }
         if (inventoryMenu.isOpen && (pressedKey === " " || (event && event.code === "Space"))) {
             if (!event || !event.repeat) inventoryMenu.handleSpace();
             return false;

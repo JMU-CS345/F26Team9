@@ -61,6 +61,8 @@ for (const type of MINIBOSS_TYPES) {
     define("health", "Health (x tier)", 1, 0.1, 20, 0.25, 0);
     define("damage", "Attack damage (x tier)", 1, 0, 20, 0.25, 1);
     define("size", "Physical size (x)", 1, 0.5, 1.5, 0.1, 2);
+    define("visualScale", "Sprite scale (x)", 1, 0.25, 3, 0.05);
+    define("fireResistance", "Fire resistance", 0.2, 0, 0.9, 0.05);
     define("brightness", "Sprite brightness (x)", 1, 0, 3, 0.05, 3);
     define("spellDamage", "Spell damage (x tier)", 1, 0, 20, 0.25, 4);
     define("speed", "Movement speed (x tier)", 1, 0.25, 3, 0.25, 5);

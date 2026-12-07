@@ -1,5 +1,6 @@
 import { gameSettings } from "../config/gameSettings.js";
 import { brightSprite } from "../rendering/spriteArt.js";
+import { findPath } from "../world/pathfinding.js";
 import { boxInRoom } from "../world/roomEncounter.js";
 import { Entity } from "./entity.js";
 import { EnemyProjectile } from "../combat/enemyProjectile.js";
@@ -38,6 +39,37 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
         });
     define("health", "Max health", 2, 0.1, 1000, 1, 0);
     define("damage", "Base damage", 1, 0, 500, 1, 1);
+    define("fireResistance", "Fire resistance", 0.2, 0, 0.9, 0.05);
+    const interval = {goblin:[78,126],skeleton:[144,216],bat:[132,216],slime:[96,168]}[type];
+    if (interval) {
+        define("attackMin", "Minimum attack interval (frames)", interval[0], 1, 1800, 1);
+        define("attackMax", "Maximum attack interval (frames)", interval[1], 1, 1800, 1);
+        define("secondaryChance", "Secondary attack chance", 0.35, 0, 1, 0.05);
+        define("visualScale", "Sprite scale (x)", 1, 0.25, 3, 0.05);
+    }
+    if (type === "bat") {
+        define("firstWaitMin", "First swoop min wait (frames)", 36, 0, 600, 1);
+        define("firstWaitMax", "First swoop max wait (frames)", 108, 0, 600, 1);
+        define("echo.count", "Sonic projectile count", 2, 1, 12, 1);
+        define("echo.speed", "Sonic speed", 5, 0.5, 15, 0.5);
+        define("echo.damage", "Sonic damage (x base)", 1, 0, 20, 0.25);
+        define("echo.size", "Sonic sprite size", 16, 8, 40, 1);
+        define("echo.radius", "Sonic collision radius", 3, 1, 25, 1);
+        define("echo.spread", "Sonic spread (rad)", 0.35, 0, 2, 0.05);
+        define("echo.knockback", "Sonic knockback speed", 5, 0, 20, 0.5);
+        define("echo.disruption", "Sonic movement disruption (frames)", 60, 0, 300, 5);
+        define("echo.control", "Movement control during disruption", 0.25, 0, 1, 0.05);
+        define("echo.sway", "Sonic sideways sway", 1.4, 0, 5, 0.1);
+        define("swoop.knockback", "Swoop knockback speed", 7, 0, 20, 0.5);
+        define("swoop.flankWait", "Max flank preparation (frames)", 180, 0, 300, 5);
+    }
+    if (type === "goblin" || type === "skeleton") {
+        define("burstCount", "Consecutive shots", type === "goblin" ? 3 : 5, 1, 12, 1);
+        define("burstSpacing", "Burst spacing (frames)", type === "goblin" ? 9 : 11, 1, 120, 1);
+        if(type === "skeleton") define("primaryCount", "Spread volley count", 3, 1, 12, 1);
+        else define("rushBombCount", "Bombs per rush", 2, 1, 5, 1);
+    }
+    if (type === "slime") define("radialCount", "Radial shot count", 6, 2, 12, 1);
     define("size", "Physical size", 25, 12, 40, 1, 2);
     define("brightness", "Sprite brightness (x)", 1, 0, 3, 0.05, 3);
     define("speed", "Movement speed (x)", 1, 0.25, 3, 0.25, 4);
@@ -52,6 +84,7 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
             define(attack + ".damage", "Damage (x base)", 1, 0, 20, 0.25, 0);
             define(attack + ".speed", "Projectile speed", slime ? 2.6 : 4, 0.5, 12, 0.5, 1);
             define(attack + ".size", "Projectile size", 16, 8, 40, 2, 2);
+            define(attack + ".radius", "Projectile collision radius", slime ? 4 : 3, 1, 25, 1);
             define(attack + ".brightness", "Projectile brightness (x)", 1, 0, 3, 0.05, 3);
             define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 600, 5);
             define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 1800, 5);
@@ -247,9 +280,10 @@ export class Enemy extends Entity {
             this.health = this.health * max / this.maxHealth;
             this.maxHealth = max;
         }
-        this.damage = this.isBoss ? this.baseDamage * this.setting("damage", 1) : this.setting("damage", this.baseDamage);
+        this.damage = this.isBoss ? this.baseDamage * this.setting("damage", 1) : this.setting("damage", this.baseDamage) * (this.floorDamageScale ?? 1);
         this.speed = this.baseSpeed * this.setting("speed", 1);
         this.brightness = this.setting("brightness", 1);
+        this.visualScale = this.setting("visualScale", 1);
         const size = this.isBoss ? this.baseSize * this.setting("size", 1) : this.setting("size", this.baseSize);
         this.tryResize(size, world, tileSize, walls, others, player);
     }
@@ -284,7 +318,12 @@ export class Enemy extends Entity {
         return { spinRate: this.setting(kind + ".spinRate", 18), speed: this.setting(kind + ".speed", kind === "slime" ? 2.6 : 4),
             size: this.setting(kind + ".size", 16), brightness: this.setting(kind + ".brightness", 1),
             life: this.setting(kind + ".life", kind === "slime" ? 200 : 80),
-            bounces: this.setting(kind + ".bounces", 2) };
+            bounces: this.setting(kind + ".bounces", 2),
+            radius: this.enhancedCombat ? this.setting(kind + ".radius", kind === "slime" ? 4 : 3) : undefined,
+            ...(this.enhancedCombat && this.type === "bat" && kind === "echo" ? {
+                knockback: this.setting("echo.knockback", 5), disruption: this.setting("echo.disruption", 60),
+                control: this.setting("echo.control", 0.25), sway: this.setting("echo.sway", 1.4)
+            } : {}) };
     }
 
     /**
@@ -299,6 +338,25 @@ export class Enemy extends Entity {
             shot.roomId = this.roomId;
             projectiles.push(shot);
         }
+    }
+
+    randomInterval(minKey, maxKey, fallbackMin, fallbackMax) {
+        const a=this.setting(minKey,fallbackMin), b=this.setting(maxKey,fallbackMax);
+        return (Math.min(a,b)+this.random()*Math.abs(a-b))*this.attackRate;
+    }
+    nextAttack() { return this.randomInterval("attackMin","attackMax",90,150); }
+    secondaryAttack() { return this.random() < this.setting("secondaryChance",0.35); }
+    startBurst(kind, count) { this.burst = {kind, remaining:count, timer:0}; }
+    updateBurst(player, projectiles, time) {
+        if(!this.burst) return false;
+        this.burst.timer-=time;
+        if(this.burst.timer<=0) {
+            const x=this.x+this.size/2,y=this.y+this.size/2;
+            this.throwVolley(projectiles,x,y,player.x+player.size/2-x,player.y+player.size/2-y,this.burst.kind,1,0);
+            if(--this.burst.remaining<=0) this.burst=null;
+            else this.burst.timer=this.setting("burstSpacing",10);
+        }
+        return true;
     }
 
     withinHome(world,tileSize,x,y) {
@@ -352,11 +410,108 @@ export class Enemy extends Entity {
         return best;
     }
 
+    /** Direction away from the other living enemies, measured from the player. */
+    flankDirection(player, others) {
+        const px = player.x + player.size / 2, py = player.y + player.size / 2;
+        let dx = 0, dy = 0;
+        for (const other of others) {
+            if (other === this || !other.isAlive()) continue;
+            const x = other.x + other.size / 2 - px, y = other.y + other.size / 2 - py;
+            const distance = Math.hypot(x, y);
+            if (distance < 1) continue;
+            // Nearby threats matter more than enemies far across the room.
+            const weight = 1 / Math.max(40, distance);
+            dx -= x / distance * weight;
+            dy -= y / distance * weight;
+        }
+        const length = Math.hypot(dx, dy);
+        return length > 0.0001 ? [dx / length, dy / length] : null;
+    }
+
+    isFlanking(player, others) {
+        const direction = this.flankDirection(player, others);
+        if (!direction) return true;
+        const dx = this.x + this.size / 2 - player.x - player.size / 2;
+        const dy = this.y + this.size / 2 - player.y - player.size / 2;
+        return (dx * direction[0] + dy * direction[1]) / Math.max(1, Math.hypot(dx, dy)) >= 0.7;
+    }
+
+    /** Find a reachable opposite-side tile, routing around the player. */
+    planBatFlank(player, world, tileSize, walls, others) {
+        const direction = this.flankDirection(player, others);
+        if (!direction) return null;
+        const px = player.x + player.size / 2, py = player.y + player.size / 2;
+        const half = this.size / 2;
+        const start = [Math.floor((this.x + half) / tileSize), Math.floor((this.y + half) / tileSize)];
+        const open = (col, row) => {
+            if (col === start[0] && row === start[1]) return true;
+            const x = (col + 0.5) * tileSize, y = (row + 0.5) * tileSize;
+            return Math.hypot(x - px, y - py) >= (player.size + this.size) / 2 + 6 &&
+                this.canMoveTo(x - half, y - half, world, tileSize, walls, others);
+        };
+        const angle = Math.atan2(direction[1], direction[0]);
+        const radius = Math.min(this.setting("movement.spacing", 100), this.setting("swoop.range", 140) * 0.75);
+        for (const offset of [0, Math.PI / 6, -Math.PI / 6]) {
+            for (const distance of [radius, radius * 0.7]) {
+                const goal = [Math.floor((px + Math.cos(angle + offset) * distance) / tileSize),
+                    Math.floor((py + Math.sin(angle + offset) * distance) / tileSize)];
+                if (!open(...goal)) continue;
+                const path = findPath(world.cols, world.rows, open, start, goal, 240);
+                if (path?.length > 1) return path.slice(1);
+            }
+        }
+        return null;
+    }
+
+    /** Replan periodically, not every frame, and stop at walls or moving enemies. */
+    moveBatFlank(player, world, tileSize, walls, others, time) {
+        if (!this.detectedPlayer || !this.flankDirection(player, others)) return false;
+        if (this.isFlanking(player, others)) {
+            const distance = Math.hypot(this.x + this.size / 2 - player.x - player.size / 2,
+                this.y + this.size / 2 - player.y - player.size / 2);
+            if (distance >= this.setting("movement.spacing", 100) * 0.55 &&
+                distance <= this.setting("swoop.range", 140) * 0.9) {
+                this.updateAnimation(false, time);
+                return true;
+            }
+        }
+        this.flankPlanTime = (this.flankPlanTime ?? 0) - time;
+        if (this.flankPlanTime <= 0) {
+            this.flankPath = this.planBatFlank(player, world, tileSize, walls, others);
+            this.flankPlanTime = 30;
+        }
+        if (!this.flankPath?.length) return false;
+        const [col, row] = this.flankPath[0];
+        const dx = (col + 0.5) * tileSize - this.size / 2 - this.x;
+        const dy = (row + 0.5) * tileSize - this.size / 2 - this.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 1) { this.flankPath.shift(); return true; }
+        const travel = Math.min(distance, this.speed * time * 1.4);
+        const steps = Math.max(1, Math.ceil(travel / 2));
+        let moved = false;
+        for (let i = 0; i < steps; i++) {
+            const x = this.x + dx / distance * travel / steps;
+            const y = this.y + dy / distance * travel / steps;
+            const px = player.x + player.size / 2, py = player.y + player.size / 2;
+            const nextDistance = Math.hypot(x + this.size / 2 - px, y + this.size / 2 - py);
+            const oldDistance = Math.hypot(this.x + this.size / 2 - px, this.y + this.size / 2 - py);
+            const crossesPlayer = nextDistance < (player.size + this.size) / 2 && nextDistance < oldDistance;
+            if (crossesPlayer || !this.canMoveTo(x, y, world, tileSize, walls, others)) {
+                this.flankPath = null; break;
+            }
+            this.x = x; this.y = y; moved = true;
+        }
+        if (moved) this.updateDirection(dx, dy);
+        this.updateAnimation(moved, time);
+        return moved;
+    }
+
     /** Smooth, collision-checked steering during an active encounter. */
     updateCombatMovement(player, world, tileSize, walls, others = [], frameScale = 1) {
         if (!this.isAlive()) return false;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
         if (!time) return false;
+        if (this.type === "bat" && this.enhancedCombat && this.moveBatFlank(player, world, tileSize, walls, others, time)) return false;
         if (this.type === "slime" && this.hopPause > 0) {
             this.hopPause = Math.max(0, this.hopPause - time);
             this.updateAnimation(false, time);
@@ -468,6 +623,7 @@ export class Enemy extends Entity {
         if (this.type !== "skeleton" || !this.isAlive()) return;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
         if (!time) return;
+        if(this.enhancedCombat && this.updateBurst(player,projectiles,time)) return;
         this.throwCooldown -= time;
         if (this.throwCooldown > 0) return;
 
@@ -478,8 +634,14 @@ export class Enemy extends Entity {
         const distance = Math.hypot(dx, dy);
         if (distance < 1 || distance > this.setting("sword.range", 220)) return;
 
-        this.throwVolley(projectiles, x, y, dx, dy, "bone", this.volley, 0.3);
-        this.throwCooldown = this.setting("sword.cooldown", 120) * this.attackRate; // Two seconds at 60 FPS.
+        if (this.enhancedCombat) {
+            if(this.secondaryAttack()) {this.startBurst("bone",this.setting("burstCount",5)); this.updateBurst(player,projectiles,time);}
+            else this.throwVolley(projectiles,x,y,dx,dy,"bone",this.setting("primaryCount",3),0.3);
+            this.throwCooldown=this.nextAttack();
+        } else {
+            this.throwVolley(projectiles,x,y,dx,dy,"bone",this.volley,0.3);
+            this.throwCooldown=this.setting("sword.cooldown",120)*this.attackRate;
+        } // Two seconds at 60 FPS.
         this.updateDirection(dx, dy);
     }
 
@@ -488,6 +650,7 @@ export class Enemy extends Entity {
         if (this.type !== "goblin" || !this.isAlive()) return;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
         if (!time || this.rushFrames > 0 || (player.stats && !player.stats.isAlive())) return;
+        if(this.enhancedCombat && this.updateBurst(player,projectiles,time)) return;
         this.knifeCooldown -= time;
         if (this.knifeCooldown > 0) return;
 
@@ -498,8 +661,16 @@ export class Enemy extends Entity {
         const distance = Math.hypot(dx, dy);
         if (distance < 1 || distance > this.setting("knife.range", 220)) return;
 
-        this.throwVolley(projectiles, x, y, dx, dy, "knife", this.volley, 0.3);
-        this.knifeCooldown = this.setting("knife.cooldown", 150) * this.attackRate; // Two and a half seconds at 60 FPS.
+        if(this.enhancedCombat && this.secondaryAttack() && distance<=this.setting("rush.range",180)) {
+            this.wantRush=true; this.rushCooldown=0; this.knifeCooldown=this.nextAttack(); return;
+        }
+        if(this.enhancedCombat) {
+            this.startBurst("knife",this.setting("burstCount",3)); this.updateBurst(player,projectiles,time);
+            this.knifeCooldown=this.nextAttack();
+        } else {
+            this.throwVolley(projectiles,x,y,dx,dy,"knife",this.volley,0.3);
+            this.knifeCooldown=this.setting("knife.cooldown",150)*this.attackRate;
+        } // Two and a half seconds at 60 FPS.
         this.updateDirection(dx, dy);
     }
 
@@ -509,17 +680,20 @@ export class Enemy extends Entity {
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
         if (!time) return this.rushFrames > 0;
         if (player.stats && !player.stats.isAlive()) return false;
+        if (this.enhancedCombat && this.burst) return false;
         if (this.rushFrames <= 0) {
+            if(this.enhancedCombat && !this.wantRush) return false;
             this.rushCooldown -= time;
             if (this.rushCooldown > 0) return false;
             const dx = player.x + player.size / 2 - this.x - this.size / 2;
             const dy = player.y + player.size / 2 - this.y - this.size / 2;
             const distance = Math.hypot(dx, dy);
             if (distance < 1 || distance > this.setting("rush.range", 180)) return false;
+            this.wantRush=false;
             this.rushDx = dx / distance;
             this.rushDy = dy / distance;
             this.rushFrames = this.setting("rush.duration", 60);
-            this.rushCooldown = this.setting("rush.cooldown", 300) * this.attackRate;
+            this.rushCooldown = this.enhancedCombat ? this.nextAttack()*2 : this.setting("rush.cooldown",300)*this.attackRate;
             this.wanderTarget = null;
             this.combatTargetHeading = null;
             this.combatDirectionTime = 0;
@@ -556,10 +730,10 @@ export class Enemy extends Entity {
         this.rushFrames = Math.max(0, this.rushFrames - time);
         this.updateDirection(this.rushDx, this.rushDy);
         this.updateAnimation(true, time);
-        if (!this.rushFrames) bombs.push(new EnemyBomb(
+        if (!this.rushFrames) for(let i=0;i<(this.enhancedCombat?this.setting("rushBombCount",2):1);i++) bombs.push(new EnemyBomb(
             this.x + this.size / 2, this.y + this.size / 2, this.damage * this.setting("bomb.damage", 1), {
                 size: this.setting("bomb.size", 20), radius: this.setting("bomb.radius", 50),
-                brightness: this.setting("bomb.brightness", 1), fuse: this.setting("bomb.fuse", 120),
+                brightness: this.setting("bomb.brightness", 1), fuse: this.setting("bomb.fuse", 120) + i*this.setting("burstSpacing",9),
                 fireRadius: this.setting("bomb.fireRadius", 45),
                 fireDamage: this.damage * this.setting("bomb.fireDamage", 0.5),
                 fireInterval: this.setting("bomb.fireInterval", 0.5) * 60,
@@ -571,22 +745,33 @@ export class Enemy extends Entity {
     /** Two bouncing slime balls spread toward the player on each landing. */
     updateSlimeAttack(player, projectiles, landed) {
         if (this.type !== "slime" || !this.isAlive() || !landed) return;
-        this.hopPause = this.setting("slime.cooldown", 45) * this.attackRate;
+        this.hopPause = this.enhancedCombat ? this.nextAttack() : this.setting("slime.cooldown",45)*this.attackRate;
         const x = this.x + this.size / 2;
         const y = this.y + this.size / 2;
         const range = this.setting("slime.range", 0);
         if (range > 0 && Math.hypot(player.x + player.size / 2 - x, player.y + player.size / 2 - y) > range) return;
+        if(this.enhancedCombat && this.secondaryAttack()) {
+            const n=this.setting("radialCount",6);
+            this.throwVolley(projectiles,x,y,1,0,"slime",n,Math.PI*2/n);
+            return;
+        }
         // Two balls 0.9 radians apart; a miniboss's volley adds more to the fan.
         this.throwVolley(projectiles, x, y, player.x + player.size / 2 - x,
             player.y + player.size / 2 - y, "slime", (this.setting("slime.count", 1 + this.volley) || 1 + this.volley), this.setting("slime.spread", 0.9));
     }
 
     /** Rush along a fixed direction, checking walls and other enemies each step. */
-    updateBatSwoop(player, world, tileSize, walls, others = [], frameScale = 1) {
+    updateBatSwoop(player, world, tileSize, walls, others = [], frameScale = 1, projectiles = null) {
         if (this.type !== "bat" || !this.isAlive()) return false;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 0;
         if (!time) return this.swoopFrames > 0;
         if (this.swoopFrames <= 0) {
+            if(this.enhancedCombat && !this.detectedPlayer) {
+                const dx=player.x+player.size/2-this.x-this.size/2, dy=player.y+player.size/2-this.y-this.size/2;
+                if(Math.hypot(dx,dy)>this.setting("swoop.range",200)) return false;
+                this.detectedPlayer=true;
+                this.swoopCooldown=this.randomInterval("firstWaitMin","firstWaitMax",36,108);
+            }
             this.swoopCooldown -= time;
             if (this.swoopCooldown > 0) return false;
             if (player.stats && !player.stats.isAlive()) return false;
@@ -594,13 +779,31 @@ export class Enemy extends Entity {
             const dy = player.y + player.size / 2 - this.y - this.size / 2;
             const distance = Math.hypot(dx, dy);
             if (distance < 1 || distance > this.setting("swoop.range", 200)) return false;
+            if (this.enhancedCombat && this.pendingBatAttack === undefined) {
+                this.pendingBatAttack = projectiles && this.didFirstSwoop && this.secondaryAttack() ? "echo" : "swoop";
+                this.flankWait = 0;
+            }
+            if(this.enhancedCombat && projectiles && this.pendingBatAttack === "echo") {
+                this.throwVolley(projectiles,this.x+this.size/2,this.y+this.size/2,dx,dy,"echo",
+                    this.setting("echo.count",2),this.setting("echo.spread",0.35));
+                this.swoopCooldown=this.nextAttack(); this.pendingBatAttack = undefined; return false;
+            }
+            if (this.enhancedCombat && !this.isFlanking(player, others) &&
+                this.flankWait < this.setting("swoop.flankWait", 180)) {
+                this.flankWait += time;
+                return false;
+            }
+            this.pendingBatAttack = undefined;
+            this.flankPath = null;
+            this.flankPlanTime = 0;
+            this.didFirstSwoop=true;
             this.swoopDx = dx / distance;
             this.swoopDy = dy / distance;
             const speed = this.setting("swoop.speed", 8);
             const travel = Math.min(this.setting("swoop.distance", 240), Math.max(
                 speed * this.setting("swoop.duration", 25), distance + this.setting("swoop.overshoot", 45)));
             this.swoopFrames = travel / speed;
-            this.swoopCooldown = this.setting("swoop.cooldown", 180) * this.attackRate;
+            this.swoopCooldown = this.enhancedCombat ? this.nextAttack() : this.setting("swoop.cooldown",180)*this.attackRate;
             this.swoopHit = false;
             this.wanderTarget = null;
             this.combatTargetHeading = null;
@@ -628,6 +831,8 @@ export class Enemy extends Entity {
                 Math.hypot(this.x + this.size / 2 - player.x - player.size / 2,
                     this.y + this.size / 2 - player.y - player.size / 2) < this.size / 2 + player.size * 0.35) {
                 player.takeDamage(this.damage);
+                if (this.enhancedCombat) player.applyKnockback?.(this.swoopDx, this.swoopDy,
+                    this.setting("swoop.knockback", 7));
                 this.swoopHit = true; // Only once during this rush.
             }
         }
@@ -669,7 +874,8 @@ export class Enemy extends Entity {
     }
 
     /** Lowers health without allowing it to go below zero. */
-    takeDamage(amount) {
+    takeDamage(amount, source = {}) {
+        if (source.spell === "fire_bolt" && this.balance) amount *= 1 - this.setting("fireResistance", 0.2);
         if (amount > 0 && this.isAlive()) {
             this.health = Math.max(0, this.health - amount);
             this.hitFlash = 12;

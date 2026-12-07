@@ -6,6 +6,7 @@ gameSettings.define("Drops & objects.xpMinCount", "XP orbs minimum", 2, 1, 12, 1
 gameSettings.define("Drops & objects.xpMaxCount", "XP orbs maximum", 4, 1, 12, 1, { integer: true });
 gameSettings.define("Drops & objects.xpAttractRadius", "XP attraction radius (px)", 90, 0, 240, 5, { integer: false });
 gameSettings.define("Drops & objects.xpDriftSpeed", "XP drift (px/frame)", 1.6, 0, 8, 0.1);
+gameSettings.define("Drops & objects.xpAcceleration", "XP attraction acceleration", 0.035, 0, 0.2, 0.005);
 
 /** Divide an enemy's existing integer reward among a random number of pickups. */
 export function splitXpDrops(x, y, amount, walls = null, random = Math.random) {
@@ -40,26 +41,41 @@ export class XpDrop {
         this.y = y;
         this.amount = amount;
         this.collected = false;
+        this.following = false;
+        this.roomId = null;
+        this.followFrames = 0;
     }
 
     get size() { return gameSettings.get("Drops & objects.xpSize"); }
 
-    /** Drift toward the player only when nearby and not separated by a wall. */
-    update(player, frameScale = 1, walls = null) {
+    /** Acquire nearby players in sight or automatically when the source room clears. */
+    update(player, frameScale = 1, walls = null, rooms = null) {
         if (this.collected) return false;
+        if (rooms?.[this.roomId]?.state === "cleared") this.following = true;
         const dx = player.x + player.size / 2 - this.x;
         const dy = player.y + player.size / 2 - this.y;
         const distance = Math.hypot(dx, dy);
         const pickupRadius = gameSettings.get("Drops & objects.xpRadius");
         const attractionRadius = gameSettings.get("Drops & objects.xpAttractRadius");
-        if (distance > Math.max(pickupRadius, attractionRadius)) return false;
-        if (distance > 0 && walls && (
-            walls.castRay(this.x, this.y, [dx / distance, dy / distance], distance) < distance ||
-            walls.blocksPoint?.(player.x + player.size / 2, player.y + player.size / 2)
-        )) return false;
+        if (!this.following) {
+            if (distance > Math.max(pickupRadius, attractionRadius)) return false;
+            if (distance > 0 && walls && (
+                walls.castRay(this.x, this.y, [dx / distance, dy / distance], distance) < distance ||
+                walls.blocksPoint?.(player.x + player.size / 2, player.y + player.size / 2)
+            )) return false;
+            if (this.collect(player)) return true;
+            if (distance > attractionRadius || distance === 0) return false;
+            this.following = true;
+        }
         if (this.collect(player)) return true;
-        if (distance > attractionRadius || distance === 0) return false;
-        const step = Math.min(distance, gameSettings.get("Drops & objects.xpDriftSpeed") * Math.max(0, frameScale));
+        if (distance === 0) return false;
+        // Once attracted, crystals are non-solid and can follow around/through walls.
+        // Acceleration is based on elapsed simulation time, not the render rate.
+        const frames = Math.max(0, frameScale);
+        const speed = gameSettings.get("Drops & objects.xpDriftSpeed") +
+            gameSettings.get("Drops & objects.xpAcceleration") * (this.followFrames + frames / 2);
+        this.followFrames += frames;
+        const step = Math.min(distance, speed * frames);
         this.x += dx / distance * step;
         this.y += dy / distance * step;
         return this.collect(player);

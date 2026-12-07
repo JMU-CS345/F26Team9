@@ -44,6 +44,7 @@ for(let i=0;i<4;i++) {
     define('attackRate','Attack interval multiplier',1,.5,2,.1);
     define('projectileSpeed','Projectile speed',stats[i].shotSpeed,.5,8,.1);
     define('projectileSize','Projectile size',16,8,32,1);
+    define('projectileRadius','Projectile hit radius',3,1,25,1);
     define('projectileDamage','Projectile damage multiplier',i===1||i===3?.5:1,0,3,.1);
     define('brightness','Projectile brightness',1,0,1.5,.05);
     define('cap','Active projectile cap',stats[i].cap,5,40,1);
@@ -193,7 +194,7 @@ export class FloorBoss extends Miniboss {
         bombs=placed;
         this.plan={shots,bombs,dash,waves};this.warning=[];
         // Only show the directions that can actually be emitted at this wave.
-        for(const shot of shots)this.warning.push({kind:'lane',x:shot.x,y:shot.y,angle:shot.angle,length:Math.min(90,walls.castRay(shot.x,shot.y,[Math.cos(shot.angle),Math.sin(shot.angle)],90)),width:9});
+        // Projectile aim previews are intentionally omitted; dash and hazard warnings remain.
         for(const bomb of bombs){
             this.warning.push({kind:'ring',x:bomb.x,y:bomb.y,width:this.pattern('radius',50)*2});
             if(bomb.rolling)this.warning.push({kind:'lane',x,y,angle:Math.atan2(bomb.y-y,bomb.x-x),length:Math.hypot(bomb.x-x,bomb.y-y),width:20});
@@ -207,7 +208,7 @@ export class FloorBoss extends Miniboss {
         let count=projectiles.filter(q=>q.owner===this&&!q.done).length;
         for(const shot of this.plan.shots) {
             if(count>=cap)break;
-            projectiles.push(new BossShot(this,shot.x,shot.y,shot.angle,{damage:this.damage*this.pattern('projectileDamage',this.artRow===1||this.artRow===3?.5:1),speed:this.pattern('projectileSpeed',s.shotSpeed)*(shot.homing?.65:1),size:this.pattern('projectileSize',16),brightness:this.pattern('brightness',1),life:this.artRow===2?this.pattern('life',180):180,bounces:shot.bounces??0,homing:shot.homing?this.pattern('homing',1)*Math.PI/180:0}));count++;
+            projectiles.push(new BossShot(this,shot.x,shot.y,shot.angle,{damage:this.damage*this.pattern('projectileDamage',this.artRow===1||this.artRow===3?.5:1),speed:this.pattern('projectileSpeed',s.shotSpeed)*(shot.homing?.65:1),size:this.pattern('projectileSize',16),radius:this.pattern('projectileRadius',3),brightness:this.pattern('brightness',1),life:this.artRow===2?this.pattern('life',180):180,bounces:shot.bounces??0,homing:shot.homing?this.pattern('homing',1)*Math.PI/180:0}));count++;
         }
         let active=bombs.filter(b=>b.owner===this&&!b.done).length;
         for(const b of this.plan.bombs){if(active>=this.pattern('bombCap',4))break;
@@ -269,7 +270,7 @@ export class FloorBoss extends Miniboss {
         }
     }
     display() {
-        const [x,y]=center(this),s=this.size*1.2, prefix='bosses/'+this.type;
+        const [x,y]=center(this),s=this.size*1.2*(this.visualScale??1), prefix='bosses/'+this.type;
         const hitColor=this.hitFlash>0?[255,105,105]:null;
         if(this.phaseTwo)bossEffect(this.artRow,7,x,y,s*1.15,s*1.15,125);
         if(this.phaseFlash>0){

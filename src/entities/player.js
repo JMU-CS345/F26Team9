@@ -9,8 +9,12 @@ for (const [key, label, initial, min, max, step, priority] of [
     ["startingMana", "Starting mana (-1 = full)", -1, -1, 5000, 1, 4],
     ["regen", "Mana regen / second", 3, 0, 300, 0.5, 5]
 ]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority, integer: key === "startingMana" });
-gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20 });
-gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21 });
+gameSettings.define("Player.visualScale", "Sprite scale (x)", 1, 0.25, 3, 0.05);
+gameSettings.define("Player.hitboxWidth", "Wall hitbox width", 14, 2, 32, 1);
+gameSettings.define("Player.hitboxHeight", "Wall hitbox height", 8, 2, 25, 1);
+gameSettings.define("Player.combatRadius", "Combat hit radius", 11.2, 2, 30, 0.5);
+gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20, hidden: true });
+gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21, hidden: true });
 
 /**
  * The player's health, mana, and experience. Model only: no drawing.
@@ -226,6 +230,7 @@ export class Player extends Entity {
         // Potion effects, counted down in 60 FPS frames.
         this.speedBoostFrames = 0;
         this.shieldFrames = 0;
+        this.clearKnockback();
 
         // Passive gear bonuses, kept in sync with the inventory by the game.
         this.spellPower = 0;      // Extra damage for every damaging spell.
@@ -248,7 +253,65 @@ export class Player extends Entity {
 
     /** @returns {number} Multiplier applied to the base speed by potions and gear. */
     speedMultiplier() {
-        return (this.speedBoostFrames > 0 ? Player.SPEED_BOOST : 1) * (1 + this.gearSpeedBonus);
+        return (this.speedBoostFrames > 0 ? Player.SPEED_BOOST : 1) * (1 + this.gearSpeedBonus)
+            * (this.disruptionFrames > 0 ? this.disruptionControl : 1);
+    }
+
+    clearKnockback() {
+        this.knockbackX = 0;
+        this.knockbackY = 0;
+        this.disruptionFrames = 0;
+        this.disruptionControl = 1;
+        this.disruptionDirection = [0, 0];
+        this.disruptionSway = 0;
+        this.disruptionAge = 0;
+    }
+
+    /** Apply an external impulse without letting ordinary movement cancel it. */
+    applyKnockback(dx, dy, strength, disruption = 0, control = 1, sway = 0) {
+        const length = Math.hypot(dx, dy);
+        if (!length || !this.stats.isAlive()) return;
+        this.knockbackX = dx / length * strength;
+        this.knockbackY = dy / length * strength;
+        if (disruption > 0) {
+            this.disruptionFrames = Math.max(this.disruptionFrames, disruption);
+            this.disruptionControl = control;
+            this.disruptionDirection = [-dy / length, dx / length];
+            this.disruptionSway = sway;
+            this.disruptionAge = 0;
+        }
+    }
+
+    /** Move the impulse in small steps so walls and sealed gates still stop it. */
+    updateKnockback(canvasWidth, canvasHeight, frameScale, walls) {
+        const time = Math.max(0, Math.min(3, frameScale));
+        if (!time) return;
+        let sway = 0;
+        if (this.disruptionFrames > 0) {
+            sway = this.disruptionSway * Math.sin(this.disruptionAge * 0.35);
+            this.disruptionAge += time;
+            this.disruptionFrames = Math.max(0, this.disruptionFrames - time);
+        }
+        const dx = (this.knockbackX + this.disruptionDirection[0] * sway) * time;
+        const dy = (this.knockbackY + this.disruptionDirection[1] * sway) * time;
+        if (Math.hypot(dx, dy) < 0.01) return;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 2));
+        for (let i = 0; i < steps; i++) {
+            for (const [axis, delta, limit] of [["x", dx, canvasWidth], ["y", dy, canvasHeight]]) {
+                const old = this[axis];
+                this[axis] = Math.max(0, Math.min(limit - this.size, old + delta / steps));
+                if (walls?.overlaps(this.getHitbox())) {
+                    this[axis] = old;
+                    if (axis === "x") this.knockbackX = 0;
+                    else this.knockbackY = 0;
+                }
+            }
+        }
+        this.knockbackX *= Math.pow(0.88, time);
+        this.knockbackY *= Math.pow(0.88, time);
+        if (Math.hypot(this.knockbackX, this.knockbackY) < 0.05) {
+            this.knockbackX = 0; this.knockbackY = 0;
+        }
     }
 
     /**
@@ -328,6 +391,7 @@ export class Player extends Entity {
             this.moveSmooth(dx, dy, canvasWidth, canvasHeight, frameScale, walls);
         }
         this.speed = baseSpeed;
+        this.updateKnockback(canvasWidth, canvasHeight, frameScale, walls);
     }
 }
 

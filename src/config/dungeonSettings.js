@@ -30,7 +30,7 @@ export function registerDungeonSettings(settings = gameSettings) {
     );
     definitions.forEach(([key, label, initial, min, max, step, format], priority) => {
         settings.define("Dungeon." + key, label, initial, min, max, step, {
-            priority, integer: key === "doorDistance" ? false : undefined, format: format ?? (min === 0 && max === 1 && step === 1 ? value => value ? "On" : "Off" : undefined)
+            priority, hidden: key === "sealDoors", integer: key === "doorDistance" ? false : undefined, format: format ?? (min === 0 && max === 1 && step === 1 ? value => value ? "On" : "Off" : undefined)
         });
     });
 }

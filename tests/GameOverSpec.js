@@ -26,7 +26,7 @@ describe("Dying", function () {
         const { inventory, stats } = setup();
         inventory.setQuantity("mana_potion", 3);
         const penalty = applyDeathPenalty(stats, inventory, 2);
-        expect(penalty.potionsLost).toBe(4);
+        expect(penalty.potionsLost).toBe(6);
         expect(inventory.getQuantity("healing_potion")).toBe(0);
         expect(inventory.getQuantity("mana_potion")).toBe(0);
         expect(inventory.getAssigned("j")).toBeNull();

@@ -21,7 +21,8 @@ describe("Dungeon settings integration", () => {
         expect(menu.categoryIndex).toBeGreaterThanOrEqual(0);
         menu.handleInput("enter");
         expect(menu.pageKey).toBe("Dungeon");
-        expect(menu.pageRows.length).toBe([...settings.definitions.keys()].filter(key => key.startsWith("Dungeon.")).length + 1);
+        expect(menu.pageRows.length).toBe([...settings.definitions.values()].filter(definition =>
+            definition.key.startsWith("Dungeon.") && !definition.hidden).length + 1);
         menu.handleInput("arrowright");
         expect(settings.get("Dungeon.roomCount")).toBe(13);
         expect(JSON.parse(data[settings.storageKey])["Dungeon.roomCount"]).toBe(13);
