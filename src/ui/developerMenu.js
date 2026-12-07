@@ -106,7 +106,7 @@ export class DeveloperMenu {
         if (!this.config) return base;
         const names = new Set([...this.config.definitions.keys(), ...this.pages.keys()].map(key => key.split(".")[0]));
         const order = ["Player", "HUD", "Movement & camera", "Dungeon", "Enemies", "Minibosses", "Spells", "Lighting",
-            "Drops & objects", "Inventory", "Debugging", "Shortcuts", "Developer controls", "Save Settings"];
+            "Drops & objects", "Inventory", "Debugging", "Playtesting", "Developer controls", "Save Settings"];
         return [...order.filter(name => names.has(name)), ...[...names].filter(name => !order.includes(name))]
             .map(label => ({ label, page: label }));
     }
@@ -122,7 +122,7 @@ export class DeveloperMenu {
 
     /** Register a discrete developer shortcut, activated with Enter. */
     addAction(label, run, confirm = false) {
-        this.addPage("Shortcuts", [...(this.pages.get("Shortcuts") || []),
+        this.addPage("Playtesting", [...(this.pages.get("Playtesting") || []),
             { label, action: run, confirm }]);
     }
 

@@ -8,10 +8,10 @@ import { World, FLOOR, WALL } from "../src/world/worldGenerator.js";
 describe("Optimization regression contracts", function () {
     it("preserves each projectile's speed, range, cooldown, cost and damage", function () {
         const expected = {
-            fire_bolt: [7, 520, 30, 8, 1],
+            fire_bolt: [7, 520, 30, 8, 1.5],
             ice_shard: [8, 460, 30, 8, 1],
             mind_spike: [9, 520, 36, 12, 2],
-            stone_shot: [5, 340, 40, 8, 2]
+            stone_shot: [5, 340, 40, 8, 3]
         };
         for (const [id, values] of Object.entries(expected)) {
             const spell = SPELLS[id];

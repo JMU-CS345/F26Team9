@@ -12,12 +12,12 @@ const LIGHTNING_RANGE = 140;
 
 // Numeric spell defaults; the same entries generate the developer controls.
 export const SPELL_PARAMETERS = {
-    fire_bolt: { damage: 1, speed: 7, range: 520, lightRadius: 85, manaCost: 8, cooldown: 30 },
+    fire_bolt: { damage: 1.5, speed: 7, range: 520, lightRadius: 85, manaCost: 8, cooldown: 30 },
     ice_shard: { damage: 1, speed: 8, range: 460, lightRadius: 80, manaCost: 8, cooldown: 30 },
     mind_spike: { damage: 2, speed: 9, range: 520, lightRadius: 80, manaCost: 12, cooldown: 36 },
-    stone_shot: { damage: 2, speed: 5, range: 340, lightRadius: 60, manaCost: 8, cooldown: 40 },
+    stone_shot: { damage: 3, speed: 5, range: 340, lightRadius: 60, manaCost: 8, cooldown: 40 },
     lightning: { damage: 2, range: LIGHTNING_RANGE, lightRadius: 100, manaCost: 15, cooldown: 60 },
-    heal_spell: { heal: HEAL_AMOUNT, lightRadius: 60, manaCost: 20, cooldown: 120 }
+    heal_spell: { heal: HEAL_AMOUNT, lightRadius: 60, manaCost: 20, cooldown: 1800 }
 };
 
 export function defineSpellSettings(prefix, id, boss = false) {
@@ -26,7 +26,7 @@ export function defineSpellSettings(prefix, id, boss = false) {
         gameSettings.define(prefix + "." + id + "." + key, label, initial, min, max, step, {
             priority, integer: key === "cooldown"
         });
-    if (base.damage !== undefined) define("damage", "Base damage", base.damage, 0, 500, 1, 0);
+    if (base.damage !== undefined) define("damage", "Base damage", base.damage, 0, 500, 0.5, 0);
     if (base.speed !== undefined) {
         define("speed", "Projectile speed", base.speed, 0.5, 20, 0.5, 1);
         define("size", "Projectile size (x)", 1, 0.25, 2, 0.1, 2);
@@ -40,7 +40,7 @@ export function defineSpellSettings(prefix, id, boss = false) {
             define("aimRange", "Aim detection range (px)", Math.min(240, base.range), 0, 600, 5, 14);
         }
         define("manaCost", "Mana cost", base.manaCost, 0, 1000, 1, 3);
-        define("cooldown", "Cooldown (frames)", base.cooldown, 0, 1800, 5, 6);
+        define("cooldown", "Cooldown (frames)", base.cooldown, 0, id === "heal_spell" ? 7200 : 1800, 5, 6);
     }
     if (base.range !== undefined) define("range", "Maximum range", base.range, 5, 2000, 5, 7);
     define("effectBrightness", "Effect brightness (x)", 1, 0, 3, 0.05, 5);
@@ -170,6 +170,8 @@ export class SpellCaster {
         const base = SPELL_PARAMETERS[id];
         const prefix = caster.isBoss ? "Minibosses." + caster.type + ".Spells." + id : "Spells." + id;
         const result = { ...base };
+        // Player Cure has a long recovery; keep the legacy boss healing cooldown.
+        if (caster.isBoss && id === "heal_spell") result.cooldown = 120;
         for (const key of [...Object.keys(base), "size", "spriteBrightness", "effectBrightness", "lightScale", "collisionRadius"]) {
             const value = this.balance?.get(prefix + "." + key);
             if (value !== undefined) result[key] = value;
@@ -199,20 +201,28 @@ export class SpellCaster {
 
         let dir = aim || DIRECTION_VECTORS[caster.direction] || DIRECTION_VECTORS.south;
         const [originX, originY] = this.castOrigin(caster);
-        const target = !aim && tuning.aimStrength > 0
-            ? findAimTarget(originX, originY, dir, enemies, this.walls, tuning) : null;
-        if (target) dir = steerToward(originX, originY, dir, target, tuning.aimStrength);
+        const closeTarget = !aim && tuning.speed ? findAimTarget(originX, originY, dir,
+            enemies.filter(enemy => Math.hypot(enemy.x + enemy.size / 2 - originX,
+                enemy.y + enemy.size / 2 - originY) <= 35 + (enemy.size + caster.size) / 2),
+            this.walls, { ...tuning, aimStrength: 1, aimAngle: 30, aimRange: 100 }) : null;
+        const target = closeTarget || (!aim && tuning.aimStrength > 0
+            ? findAimTarget(originX, originY, dir, enemies, this.walls, tuning) : null);
+        if (target) dir = steerToward(originX, originY, dir, target, closeTarget ? 1 : tuning.aimStrength);
 
         // Never start a spell on the far side of a wall the caster is facing.
+        const offsetLimit = closeTarget ? Math.min(CAST_OFFSET, Math.hypot(closeTarget.x + closeTarget.size / 2 - originX, closeTarget.y + closeTarget.size / 2 - originY) / 2) : CAST_OFFSET;
         const offset = this.walls
-            ? this.walls.castRay(originX, originY, dir, CAST_OFFSET) : CAST_OFFSET;
+            ? this.walls.castRay(originX, originY, dir, offsetLimit) : offsetLimit;
         const x = originX + dir[0] * offset;
         const y = originY + dir[1] * offset;
 
         const effect = SPELLS[id].create(this.art, x, y, dir, caster, this.walls, tuning);
         // Lets whatever the effect hits tell which spell it was (villagers react per spell).
         effect.spell = id;
-        if (effect instanceof Projectile) effect.aimTarget = target;
+        if (effect instanceof Projectile) {
+            effect.aimTarget = target;
+            if (closeTarget) effect.wobble = {amplitude:0,wavelength:1};
+        }
         this.effects.push(effect);
         this.cooldowns[id] = tuning.cooldown;
         this.cooldownTotals[id] = tuning.cooldown;

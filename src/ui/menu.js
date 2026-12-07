@@ -12,7 +12,7 @@ export class Menu {
         this.isOpen = false;
 
         // Settings displayed from top to bottom.
-        this.settings = ["Sound", "Brightness", "Text Size"];
+        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls"];
 
         // First setting is highlighted when the menu opens.
         this.selectedSetting = 0;
@@ -101,7 +101,7 @@ export class Menu {
         // Brightness: Adjust by 5%.
         if (this.selectedSetting === 1) {
             this.brightness = Math.max(
-                0, Math.min(100, this.brightness + direction * 5)
+                50, Math.min(150, this.brightness + direction * 5)
             );
         }
 
@@ -147,17 +147,10 @@ export class Menu {
      * Darkens the game screen based on the brightness setting.
      */
     displayBrightness() {
-        // Calculate the darkness of the overlay.
-        const darkness = 255 * (1 - this.brightness / 100);
-
-        push();
-
-        // Draw a black overlay across the entire canvas.
-        noStroke();
-        fill(0, 0, 0, darkness);
-        rect(0, 0, width, height);
-
-        pop();
+        // CSS brightness affects the composed canvas, not the world light settings.
+        const canvas = document.querySelector("canvas.p5Canvas");
+        const filter = `brightness(${this.brightness}%)`;
+        if (canvas && canvas.style.filter !== filter) canvas.style.filter = filter;
     }
 
     /**
@@ -211,7 +204,7 @@ export class Menu {
             if (typeof data.brightness === "number" &&
                 Number.isFinite(data.brightness)) {
                 this.brightness = Math.max(
-                    0, Math.min(100, data.brightness)
+                    50, Math.min(150, data.brightness)
                 );
             }
         } catch (error) {
@@ -227,9 +220,9 @@ export class Menu {
      * @param {number} y - Vertical center of the slider.
      * @param {number} value - Current percentage from 0 to 100.
      */
-    drawSlider(x, y, value) {
+    drawSlider(x, y, value, min = 0, max = 100) {
         const sliderWidth = 220;
-        pixelSlider(x, y, sliderWidth, value / 100);
+        pixelSlider(x, y, sliderWidth, (value-min)/(max-min));
 
         // Display the current percentage.
         fill(255);
@@ -259,19 +252,19 @@ export class Menu {
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
 
-        fitMenu(580, 360);
-        pixelPanel(width / 2 - 290, height / 2 - 180, 580, 360, false);
+        fitMenu(580, 430);
+        pixelPanel(width / 2 - 290, height / 2 - 215, 580, 430, false);
 
         // Draw the title.
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(fontSize + 8);
-        text("Settings", width / 2, height / 2 - 135);
+        text("Settings", width / 2, height / 2 - 174);
 
         // Draw each setting.
         for (let i = 0; i < this.settings.length; i++) {
-            const rowY = height / 2 - 65 + i * 80;
+            const rowY = height / 2 - 105 + i * 74;
 
             // Every row has an outline; the focused row uses gold.
             fill(i === this.selectedSetting ? UI.selected : UI.inner);
@@ -284,7 +277,7 @@ export class Menu {
             fill(255);
             textAlign(LEFT, CENTER);
             textSize(fontSize);
-            text(this.settings[i] + ":",
+            text(i === 3 ? this.settings[i] : this.settings[i] + ":",
                  width / 2 - 240, rowY);
 
             // Draw the Sound slider.
@@ -297,8 +290,14 @@ export class Menu {
             // Draw the Brightness slider.
             if (i === 1) {
                 this.drawSlider(
-                    width / 2 - 65, rowY, this.brightness
+                    width / 2 - 65, rowY, this.brightness, 50, 150
                 );
+            }
+
+            if (i === 3) {
+                pixelBox(width/2+45,rowY-20,185,40,i===this.selectedSetting,4);
+                noStroke(); fill(255); textAlign(CENTER,CENTER); textSize(17);
+                text("SPACE: Open",width/2+137,rowY);
             }
 
             // Draw the Text Size buttons.
@@ -329,8 +328,8 @@ export class Menu {
         fill(UI.muted);
         textSize(Math.min(fontSize, 15));
         text(
-            "W/S: Navigate    A/D: Adjust    TAB: Close",
-            width / 2, height / 2 + 155
+            "W/S: Navigate    A/D: Adjust    SPACE: Select    TAB: Close",
+            width / 2, height / 2 + 188
         );
 
         pop();

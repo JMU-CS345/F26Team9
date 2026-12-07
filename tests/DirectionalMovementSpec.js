@@ -985,7 +985,7 @@ describe("Live developer sidebar", function () {
 });
 
 
-describe("Developer menu shortcuts", function () {
+describe("Developer menu playtesting shortcuts", function () {
     it("runs a registered shortcut only with Enter, not movement or slider keys", function () {
         const storage = { getItem: () => null, setItem: () => {} };
         const dev = new DeveloperMenu({ stats: null }, { getTextSize: () => 18 }, storage,
@@ -993,7 +993,7 @@ describe("Developer menu shortcuts", function () {
         let calls = 0;
         dev.addAction("Teleport to town", () => calls++);
         dev.toggle();
-        dev.categoryIndex = dev.categories.findIndex(category => category.label === "Shortcuts");
+        dev.categoryIndex = dev.categories.findIndex(category => category.label === "Playtesting");
         dev.handleInput("enter");
         dev.handleInput("d");
         dev.handleInput("arrowright");

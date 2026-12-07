@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { PlayerStats } from "../entities/player.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu } from "./pixelUI.js";
@@ -5,7 +6,7 @@ import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu } from "./pix
 /** Keyboard-only starting class selection. */
 export class ClassChoice {
     constructor() {
-        this.classes = Object.keys(PlayerStats.CLASSES);
+        this.classes = ["Earth", "Mind", "Fire"];
         this.selected = 0;
     }
 
@@ -22,9 +23,9 @@ export class ClassChoice {
         noStroke();
         fill(0, 0, 0, 175);
         rect(0, 0, width, height);
-        fitMenu(420, 258);
-        const top = height / 2 - 129;
-        pixelPanel(width / 2 - 210, top, 420, 258);
+        fitMenu(420, 335);
+        const top = height / 2 - 167;
+        pixelPanel(width / 2 - 210, top, 420, 335);
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
@@ -46,12 +47,22 @@ export class ClassChoice {
             noStroke();
             fill(255);
             textSize(19);
-            text(name, x + 57, y + 56);
+            text(name === "Earth" ? "Rock" : name, x + 57, y + 56);
             fill(UI.muted);
             textSize(13);
             text(spell.name, x + 57, y + 80);
         }
-        const y = top + 221;
+        const descriptions = ["Any mage can learn to pick up rocks; however, rocks are particularly effective.",
+            "Mind mages rely on a balance of power and precision to defeat their enemies.",
+            "Only the bravest and most accurate mages become fire mages, as their spells are more precise and the mobs are fire-resistant."];
+        pixelBox(width / 2 - 180, top + 202, 360, 80, false, 4, UI.inner);
+        const count = this.selected + 1;
+        for (let i = 0; i < count; i++) drawArt("v12/skull.png", 0, 0, 1, 1,
+            width / 2 + (i - (count - 1) / 2) * 19 - 8, top + 209, 16, 16);
+        fill(255); noStroke(); textSize(12); textAlign(CENTER, TOP);
+        text(descriptions[this.selected], width / 2 - 168, top + 231, 336, 44);
+        textAlign(CENTER, CENTER);
+        const y = top + 307;
         keycap("A", width / 2 - 135, y);
         keycap("D", width / 2 - 98, y);
         fill(255);
