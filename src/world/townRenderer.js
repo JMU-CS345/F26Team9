@@ -1,6 +1,7 @@
 /**
- * Draws the town: the ground art under everything, and the tree tops over the
- * player so they can walk beneath trees.
+ * Draws the town: the ground art under everything, lantern posts in depth order
+ * with the player, and the light strands and tree tops over the player so they
+ * can walk beneath them.
  */
 export class TownRenderer {
     // Opacity of the tree tops while the player is underneath them, so they stay visible.
@@ -9,10 +10,14 @@ export class TownRenderer {
     /**
      * @param {p5.Image} ground - town.png: streets, buildings, and props.
      * @param {p5.Image} canopy - town_canopy.png: tree tops on a transparent background.
+     * @param {p5.Image} [posts] - town_lanterns.png: lantern posts cut out of the ground art.
+     * @param {p5.Image} [strands] - town_strands.png: hanging light strands cut out of the ground art.
      */
-    constructor(ground, canopy) {
+    constructor(ground, canopy, posts = null, strands = null) {
         this.ground = ground;
         this.canopy = canopy;
+        this.posts = posts;
+        this.strands = strands;
         // Read the canopy's pixels once, to tell whether the player is under a tree.
         this.canopy.loadPixels();
     }
@@ -47,6 +52,30 @@ export class TownRenderer {
      */
     display(camera) {
         TownRenderer.drawRegion(this.ground, this.visibleArea(camera));
+    }
+
+    /**
+     * Redraws one lantern post on top of whatever is already drawn, so a player
+     * or villager standing behind it is hidden by it.
+     * @param {Lantern} lantern - Lantern post to draw.
+     */
+    displayLanternPost(lantern) {
+        if (!this.posts) return;
+        // A little wider and taller than the post, since its art can sit a few pixels off the flame point.
+        const x = Math.max(0, lantern.x - 10);
+        const y = Math.max(0, lantern.y - 11);
+        TownRenderer.drawRegion(this.posts, [x, y,
+            Math.min(this.posts.width, lantern.x + 11) - x,
+            Math.min(this.posts.height, lantern.footY + 2) - y]);
+    }
+
+    /**
+     * Draws the strands of lights hung over the streets. Call inside camera.apply(),
+     * after the player, so the player walks under them.
+     * @param {Camera} camera - Camera in use.
+     */
+    displayStrands(camera) {
+        if (this.strands) TownRenderer.drawRegion(this.strands, this.visibleArea(camera));
     }
 
     /**

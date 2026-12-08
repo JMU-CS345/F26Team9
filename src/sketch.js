@@ -198,6 +198,8 @@ function preload() {
     townAssets = {
         ground: loadImage("src/assets/town/town.png"),
         canopy: loadImage("src/assets/town/town_canopy.png"),
+        posts: loadImage("src/assets/town/town_lanterns.png"),
+        strands: loadImage("src/assets/town/town_strands.png"),
         collision: loadImage("src/assets/town/town_collision.png"),
         map: loadImage("src/assets/town/town_map.png"),
         data: loadJSON("src/assets/town/town.json")
@@ -247,7 +249,7 @@ function setup() {
     // Lighting is set up before the first area, because each area picks its own darkness.
     lighting = new LightingRenderer(width, height);
     town = new Town(townAssets.data, Town.cellsFromImage(townAssets.collision), TILE_SIZE);
-    townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy);
+    townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy, townAssets.posts, townAssets.strands);
     townMap = new TownMap(town, townAssets.map);
     sodaMachine = town.sodaMachine ? new SodaMachine(town.sodaMachine) : null;
     hidingBarrels = new HidingBarrels(town.barrels);
@@ -1426,12 +1428,14 @@ function draw() {
         const r = Math.max(bomb.radius, bomb.size / 2);
         if (visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.display(enemyItemSprites);
     }
-    // Villagers and critters further up the screen than the player are drawn behind them.
+    // Villagers, critters, and lantern posts further up the screen than the player are drawn behind them.
     const playerFeet = player.getHitbox().y + player.hitbox.h / 2;
     const townFolk = inTown ? [
         ...villagers.filter(v => visible(v.x - 12, v.y - 12, v.size + 24, v.size + 24))
             .map(v => ({ sortY: v.feet[1], display: () => v.display() })),
-        ...critters.groundDrawables(visible)
+        ...critters.groundDrawables(visible),
+        ...town.lanterns.filter(l => l.isPost && visible(l.x - 10, l.y - 11, 21, 37))
+            .map(l => ({ sortY: l.footY, display: () => townRenderer.displayLanternPost(l) }))
     ].sort((a, b) => a.sortY - b.sortY) : [];
     for (const folk of townFolk) if (folk.sortY <= playerFeet) folk.display();
     if (!(inTown && hidingBarrels.isHidden)) player.display();
@@ -1443,8 +1447,9 @@ function draw() {
     for (const drop of xpDrops) if (visible(drop.x - drop.size / 2, drop.y - drop.size / 2, drop.size, drop.size)) drop.display();
     for (const vault of vaults) vault.displayOverlay();
     for (const chest of chests) if (!chest.rich && visible(chest.x - chest.size / 2 - 8, chest.y - chest.size / 2 - 24, chest.size + 16, chest.size + 24)) chest.displayOverlay();
-    // Tree tops cover the player, so they can walk under trees.
+    // Light strands and tree tops cover the player, so they can walk under them.
     if (inTown) {
+        townRenderer.displayStrands(camera);
         townRenderer.displayCanopy(camera, player);
         critters.displaySky(visible);
     }
