@@ -6,6 +6,7 @@ import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
 import { InventoryMenu } from "./ui/inventoryMenu.js";
 import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
+import { EmoteWheel } from "./ui/emoteWheel.js";
 import { PerformanceMonitor } from "./ui/developerStats.js";
 import { Projectile } from "./combat/spellEffects.js";
 import { debugEnabled, safePlacement, killAllEnemies, teleportPlayerToBossRoom } from "./config/debugSettings.js";
@@ -170,6 +171,7 @@ let critterSheets = {};
 // The game starts in the dungeon; the town is reached after clearing a floor.
 let inTown = false;
 const itemToasts = new ItemToasts();
+const emoteWheel = new EmoteWheel();
 gameSettings.define("Playtesting.wallCollisions", "Wall Collisions", 1, 0, 1, 1, {sessionOnly:true, hidden:true});
 gameSettings.define("Dungeon.damageGrowth", "Enemy damage per floor (fraction)", 0.15, 0, 2, 0.05);
 
@@ -1358,7 +1360,11 @@ function draw() {
         hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
         // In a barrel, movement keys only wiggle the lid.
         if (inTown && hidingBarrels.isHidden) player.stop();
-        else {
+        else if (emoteWheel.isOpen) {
+            // While Q is held, WASD picks an emote instead of walking.
+            emoteWheel.steer({ w: keyIsDown(87), a: keyIsDown(65), s: keyIsDown(83), d: keyIsDown(68) });
+            player.stop();
+        } else {
             const previous = {x: player.x, y: player.y};
             player.handleInput(worldWidth(), worldHeight(), tutorial || gameSettings.get("Playtesting.wallCollisions") ? walls : null);
             tutorial?.constrainMovement(previous);
@@ -1450,6 +1456,7 @@ function draw() {
         xpDrops = xpDrops.filter(drop => !drop.collected);
         for (const chest of chests) chest.update(frameScale);
         itemToasts.update(frameScale);
+        emoteWheel.update(frameScale);
         for (const vault of vaults) {
             const message = vault.update(player, frameScale);
             if (message) showMessage(message, 180);
@@ -1473,7 +1480,11 @@ function draw() {
         }
     } else {
         player.stop();
+        // Menus and cutscenes close the wheel rather than leave it hanging.
+        emoteWheel.cancel();
     }
+    // Catch a Q release that keyReleased missed, e.g. when the window lost focus.
+    if (emoteWheel.isOpen && !keyIsDown(81)) emoteWheel.release();
 
     if (tutorial && tutorial.update(inventoryMenu.isOpen, paused ? 0 : frameScale)) {
         finishTutorial(); return;
@@ -1563,6 +1574,10 @@ function draw() {
     drawDebugGeometry();
     pop();
     if (inTown) for (const villager of villagers) villager.displaySpeech(camera);
+    if (!(inTown && hidingBarrels.isHidden)) {
+        const [headX, headY] = camera.toScreen(player.x + player.size / 2, player.y + 1);
+        emoteWheel.displayBubble(headX, headY);
+    }
     if (debugEnabled("lightRadii")) {
         push(); noFill(); stroke(255, 220, 120, 140);
         for (const light of lights) circle(light.x, light.y, light.radius * 2);
@@ -1594,7 +1609,7 @@ function draw() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("ESC: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use", 20, 55);
+    text("ESC: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use    Q: Emote", 20, 55);
     pop();
 
     drawDungeonLevel();
@@ -1616,6 +1631,8 @@ function draw() {
             Math.max(18, menu.getTextSize()+2));
     }
     if (hotkeyMessageFrames > 0) hotkeyMessageFrames = Math.max(0, hotkeyMessageFrames-frameScale);
+
+    if (!menuOpen && !gameOver && !floorChoice) emoteWheel.displayWheel(gameplayWidth() / 2, height / 2);
 
     drawGateOverlay();
     if (floorChoice) floorChoice.display();
@@ -1819,6 +1836,14 @@ function keyPressed(event) {
         return false;
     }
 
+    // Hold Q to open the emote wheel; releasing Q plays the chosen emote.
+    if (pressedKey === "q") {
+        if (!event?.repeat && !emoteWheel.isOpen) emoteWheel.open();
+        return false;
+    }
+    // While the wheel is up, the other keys wait so WASD only picks an emote.
+    if (emoteWheel.isOpen) return false;
+
     // Space opens chests and works vault gates and levers.
     if (pressedKey === " " || (event && event.code === "Space")) {
         if (selectedClass !== null && (!event || !event.repeat)) interact();
@@ -1867,4 +1892,10 @@ function windowResized() {
 
 // p5.js global mode finds these callbacks on window. Functions in a module are
 // not global, so expose them explicitly.
-Object.assign(window, { preload, setup, draw, keyPressed, mousePressed, windowResized });
+Object.assign(window, { preload, setup, draw, keyPressed, keyReleased, mousePressed, windowResized });
+
+/** Letting go of Q closes the emote wheel and plays the highlighted emote. */
+function keyReleased() {
+    if (key.toLowerCase() === "q" && emoteWheel.isOpen) emoteWheel.release();
+    return false;
+}
