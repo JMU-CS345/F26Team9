@@ -1,5 +1,6 @@
 import { gameSettings } from "../src/config/gameSettings.js";
 import "../src/entities/miniboss.js";
+import { tickBuffs } from "../src/combat/expandedEffects.js";
 import { SpellCaster } from "../src/combat/spellCaster.js";
 import { Projectile, assistedDirection } from "../src/combat/spellEffects.js";
 import { Enemy } from "../src/entities/enemy.js";
@@ -141,7 +142,13 @@ describe("Spell balance profiles", () => {
         const player = new Player(100, 100);
         player.stats.health = 40;
         const caster = new SpellCaster({}, { get: key => key === "Spells.heal_spell.heal" ? 12 : undefined });
-        caster.cast("heal_spell", player);
-        expect(player.stats.health).toBe(52);
+        expect(caster.cast("heal_spell", player)).toBeTrue();
+        expect(player.stats.health).toBe(40);
+        tickBuffs(player, 240);
+        expect(player.stats.health).toBeCloseTo(46, 5);
+        tickBuffs(player, 240);
+        expect(player.stats.health).toBeCloseTo(52, 5);
+        tickBuffs(player, 60);
+        expect(player.stats.health).toBeCloseTo(52, 5);
     });
 });

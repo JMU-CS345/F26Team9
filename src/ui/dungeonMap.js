@@ -49,6 +49,13 @@ export class DungeonMap {
         this.revealedCorridors = new Set();
     }
 
+    revealAll() {
+        this.knowledge=true;
+        this.knowledgeCanvas=this.makeCanvas();
+        const ctx=this.knowledgeCanvas.getContext("2d");ctx.fillStyle="#666a75";
+        for(let y=0;y<this.world.rows;y++)for(let x=0;x<this.world.cols;x++)if(this.world.isFloor(x,y))ctx.fillRect(x,y,1,1);
+        this.expanded=true;
+    }
     reveal(col, row) {
         if (!this.world.isFloor(col,row)) return;
         const index = row * this.world.cols + col;
@@ -164,6 +171,7 @@ export class DungeonMap {
         const ctx = drawingContext;
         ctx.save(); ctx.beginPath(); ctx.rect(mapX,mapY,mapW,mapH); ctx.clip();
         ctx.imageSmoothingEnabled = false;
+        if(this.knowledgeCanvas)this.drawMap(this.knowledgeCanvas,ctx,ox,oy,scale,mapX,mapY,mapW,mapH);
         this.drawMap(this.exploredCanvas,ctx,ox,oy,scale,mapX,mapY,mapW,mapH);
         {
             fill(255,188,65);

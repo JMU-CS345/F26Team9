@@ -33,11 +33,13 @@ export function createTutorialWorld() {
         world.corridors.push({ from, to, cells, points: [[x, y], [x + w - 1, y]] });
     };
     const start = room(2, 4, 18, 17, 2, "Start");
-    const hall = room(21, 11, 24, 3, 1, "Tutorial hallway");
+    const hall = room(21, 11, 24, 3, 2, "Tutorial hallway");
     // A three-tile-wide staircase of floor tiles gives a clear 45-degree shot.
     for (let i = 0; i < 5; i++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const x = 26 + i + dx, y = 12 - i + dy;
-        if (world.roomIds.get(x, y) !== hall.id) paint(x, y, hall);
+        for (const sign of [-1, 1]) {
+            const x = 26 + i + dx, y = 12 + sign * i + dy;
+            if (world.roomIds.get(x, y) !== hall.id) paint(x, y, hall);
+        }
     }
     // The two divider walls create sheltered pockets with wide approaches.
     const divider = (x, y) => {
@@ -61,7 +63,7 @@ export function createTutorialWorld() {
     world.start = [6, 10];
     buildWalls(world);
     world.torches = [[6,3],[11,3],[17,3],[5,16],[11,16],[30,6],
-        [35,10],[41,10],[50,4],[57,4],[63,17],[68,10],[74,10],
+        [30,18],[35,10],[41,10],[50,4],[57,4],[63,17],[68,10],[74,10],
         [79,9],[85,10],[89,10],[93,9]]
         .filter(([x,y]) => world.walls.get(x,y) !== WALL.NONE).map(([col,row]) => ({col,row}));
     return world;
@@ -79,6 +81,7 @@ export class Tutorial {
         this.branchOpening = [];
         for (let col = 21; col < 45; col++) {
             if (world.isFloor(col, 10) && world.isFloor(col, 11)) this.branchOpening.push([col, 10]);
+            if (world.isFloor(col, 14) && world.isFloor(col, 13)) this.branchOpening.push([col, 13]);
         }
         this.exit = this.center(93, 12);
         this.attackId = inventory.getAssigned("h").id;
@@ -97,7 +100,7 @@ export class Tutorial {
             return enemy;
         };
         this.enemies = [spawn("skeleton", 5, 18, 0, true), spawn("skeleton", 17, 6, 0, true),
-            spawn("skeleton", 30, 8, 1, true), spawn("goblin", 57, 7, 2, false),
+            spawn("skeleton", 30, 8, 1, true), spawn("skeleton", 30, 16, 1, true), spawn("goblin", 57, 7, 2, false),
             spawn("skeleton", 60, 17, 2, false)];
     }
 
@@ -133,7 +136,7 @@ export class Tutorial {
     // Keep the branch visible and shootable, but never let the player walk into it.
     constrainMovement(previous) {
         const box = this.player.getHitbox();
-        if (box.x + box.w/2 >= 21*this.t && box.x + box.w/2 < 45*this.t && box.y < 11*this.t) {
+        if (box.x + box.w/2 >= 21*this.t && box.x + box.w/2 < 45*this.t && (box.y < 11*this.t || box.y + box.h > 14*this.t)) {
             this.player.x = previous.x;
             this.player.y = previous.y;
             this.player.stop();
@@ -144,7 +147,7 @@ export class Tutorial {
         if (this.stage === "attack") return id === this.attackId;
         if (this.stage === "heal") return id === "healing_potion";
         if (this.stage === "aim") return id === this.attackId && spaceHeld &&
-            this.player.direction === "northeast" && this.near(this.aim, 12);
+            this.player.direction === (this.enemies[2].isAlive() ? "northeast" : "southeast") && this.near(this.aim, 12);
         return this.stage === "combat" || this.stage === "rewards" || this.stage === "stairs";
     }
     potionUsed() {
@@ -169,8 +172,8 @@ export class Tutorial {
         if (this.stage === "close" && !inventoryOpen) this.stage = "heal";
         if (this.stage === "heal" && !this.equipped) this.stage = "inventory";
         if (this.stage === "hall" && this.near(this.aim, 32)) this.stage = "aim";
-        if (this.stage === "aim" && !this.enemies[2].isAlive()) this.stage = "map";
-        if (this.stage === "combat" && this.enemies.slice(3).every(enemy => !enemy.isAlive())) {
+        if (this.stage === "aim" && !this.enemies[2].isAlive() && !this.enemies[3].isAlive()) this.stage = "map";
+        if (this.stage === "combat" && this.enemies.slice(4).every(enemy => !enemy.isAlive())) {
             this.stage = "rewards";
             this.rewardFrames = 0;
             this.gates[2].closed = false;
@@ -192,7 +195,7 @@ export class Tutorial {
         };
         if (this.inventory.readSlot("gear:0") !== "mana_charm") return {
             source: this.inventory.findSlot("mana_charm"), destination: "gear:0",
-            item: "Mana Charm", label: "E1 in EQUIPMENT", step: 2
+            item: "Mana Crystal", label: "E1 in EQUIPMENT", step: 2
         };
         return { complete: this.equipped };
     }
@@ -204,7 +207,7 @@ export class Tutorial {
             case "close": return "TAB to close inventory.";
             case "heal": return `${(this.hotkey("healing_potion") || "").toUpperCase()} to heal with your potion.`;
             case "hall": return "Walk down the hallway to the marked tile.";
-            case "aim": return !this.hotkey(this.attackId) ? "TAB: put your attack spell back in the hotbar." : `Stand on the marked tile. Hold SPACE + W + D to stand still and aim diagonally, then press ${(this.hotkey(this.attackId) || "H").toUpperCase()} to attack.`;
+            case "aim": return !this.hotkey(this.attackId) ? "TAB: put your attack spell back in the hotbar." : `Stand on the marked tile. Hold SPACE + ${this.enemies[2].isAlive() ? "W" : "S"} + D to stand still and aim diagonally, then press ${(this.hotkey(this.attackId) || "H").toUpperCase()} to attack.`;
             case "map": return "M to open the map.";
             case "combat": return "Enemies will fire projectiles at you. Dodge them! Kill all enemies in a room to open the doors.";
             case "rewards": return this.rewardFrames < 240 ? "Enemies here drop XP and coins. Spend XP and coins in town between dungeon levels." : "If you die, you return to the previous floor via town (or retry level 1). Unspent XP and potions are lost.";

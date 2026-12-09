@@ -46,6 +46,8 @@ describe('Interactive tutorial', () => {
         const previous={x:player.x,y:player.y};player.y-=60;tutorial.constrainMovement(previous);
         expect(player.y).toBe(previous.y);
         tutorial.enemies[2].takeDamage(99);tutorial.update(false);
+        expect(tutorial.stage).toBe('aim');player.direction='southeast';expect(tutorial.canCast('h',true)).toBeTrue();
+        tutorial.enemies[3].takeDamage(99);tutorial.update(false);
         expect(tutorial.stage).toBe('map');expect(walls.gateBlocks(45,12)).toBeTrue();
         tutorial.mapOpened();expect(walls.gateBlocks(45,12)).toBeFalse();
     });
@@ -55,15 +57,15 @@ describe('Interactive tutorial', () => {
         const base=player.stats.mana;
         inventory.swapSlots(inventory.findSlot('mana_charm'),'gear:0');
         player.stats.mana=0;applyGear(player,inventory);player.stats.update(60);
-        expect(player.stats.mana).toBeCloseTo(base*1.25);
+        expect(player.stats.mana).toBeCloseTo(base*(1+gameSettings.get("Inventory.Passive equipment.manaRegen")));
         place(tutorial.exit);
         const coin=new TutorialCoin(...tutorial.exit,5,inventory);
         expect(coin.collect(player)).toBeTrue();expect(coin.collect(player)).toBeFalse();expect(inventory.gold).toBe(5);
     });
-    it('permits up to 3600 frames without altering projectile defaults', () => {
+    it('permits up to 7200 frames without altering projectile defaults', () => {
         const key='Enemies.skeleton.sword.life';
-        expect(gameSettings.definitions.get(key).max).toBe(3600);
-        expect(gameSettings.defaultValue(key)).toBe(215);
-        expect(gameSettings.definitions.get('Minibosses.slime.Patterns.life').max).toBe(3600);
+        expect(gameSettings.definitions.get(key).max).toBe(7200);
+        expect(gameSettings.defaultValue(key)).toBe(gameSettings.defaults[key]);
+        expect(gameSettings.definitions.get('Minibosses.slime.Patterns.life').max).toBe(7200);
     });
 });

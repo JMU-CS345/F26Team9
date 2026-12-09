@@ -3,6 +3,7 @@ import { Entity } from "../src/entities/entity.js";
 import { Player, PlayerStats, StatBars } from "../src/entities/player.js";
 import { DeveloperMenu } from "../src/ui/developerMenu.js";
 import { createPlayerSprites } from "../src/sketch.js";
+import { tickBuffs } from "../src/combat/expandedEffects.js";
 import { SpellCaster } from "../src/combat/spellCaster.js";
 import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
 
@@ -917,8 +918,14 @@ describe("Player stats", function () {
         it("restores health with the heal spell", function () {
             const player = new Player(0, 0);
             player.takeDamage(50);
-            new SpellCaster(art).cast("heal_spell", player);
-            expect(player.stats.health).toBeGreaterThan(player.stats.maxHealth - 50);
+            const spells = new SpellCaster(art);
+            expect(spells.cast("heal_spell", player)).toBeTrue();
+            expect(player.stats.health).toBe(player.stats.maxHealth - 50);
+            for (let i = 0; i < 480; i++) {
+                spells.update(1, 1000, 1000);
+                tickBuffs(player, 1);
+            }
+            expect(player.stats.health).toBeCloseTo(player.stats.maxHealth - 20, 5);
         });
 
         it("does not expose the old health, mana and level test controls", function () {

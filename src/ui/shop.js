@@ -8,14 +8,17 @@ import { describeItem } from "./itemInfo.js";
  */
 export const MERCHANT_STOCK = [
     { id: "healing_potion", price: 25 },
-    { id: "mana_potion", price: 20 },
-    { id: "speed_potion", price: 30 },
-    { id: "shield_potion", price: 40 },
-    { id: "fire_bomb", price: 35 }
+    { id: "mana_potion", price: 30 },
+    { id: "speed_potion", price: 40 },
+    { id: "shield_potion", price: 60 },
+    { id: "fire_bomb", price: 35 },
+    { id: "focus_potion", price: 35 },
+    { id: "xp_potion", price: 45 },
+    { id: "fortune_potion", price: 45 }
 ];
 
 /** Most copies of one item the inventory holds. */
-const ITEM_LIMIT = 9;
+const ITEM_LIMIT = 99;
 
 /**
  * Buys one copy of an item with gold.

@@ -44,7 +44,7 @@ for (const [name, {spell}] of Object.entries(PlayerStats.CLASSES)) {
     const p = new Player(0,0); p.stats.applyClass(name); p.stats.mana=p.stats.maxMana;
     const w = createTutorialWorld(), walls = new WallCollider(w,t), encounter = new RoomEncounter(w,t,walls);
     const tutorial = new Tutorial(w,t,walls,{},inv,p);
-    assert.deepEqual(tutorial.forcefieldTiles(), [[26,10],[27,10],[28,10],[29,10],[30,10]]);
+    assert.deepEqual(tutorial.forcefieldTiles(), [[26,10],[26,13],[27,10],[27,13],[28,10],[28,13],[29,10],[29,13],[30,10],[30,13]]);
     const place = (point) => { p.x=point[0]-p.size/2; p.y=point[1]-p.size/2; p.stop(); };
     const caster = new SpellCaster({},gameSettings); caster.walls=walls;
     const castAt = (enemy,direction,point) => {
@@ -89,15 +89,15 @@ for (const [name, {spell}] of Object.entries(PlayerStats.CLASSES)) {
     assert.match(tutorial.message,/J to heal/);assert.ok(!tutorial.canCast('g',false));
     assert.ok(useItem('healing_potion',{player:p,inventory:inv}).used); tutorial.potionUsed();assert.equal(p.stats.health,p.stats.maxHealth);
     assert.ok(!walls.gateBlocks(20,12));assert.ok(walls.gateBlocks(45,12));
-    p.stats.mana=0;applyGear(p,inv);p.stats.update(60);assert.ok(Math.abs(p.stats.mana-PlayerStats.MANA_REGEN*60*1.25)<1e-8);
+    p.stats.mana=0;applyGear(p,inv);p.stats.update(60);assert.ok(Math.abs(p.stats.mana-PlayerStats.MANA_REGEN*60*(1+gameSettings.get("Inventory.Passive equipment.manaRegen")))<1e-8);
     p.stats.mana=p.stats.maxMana;place(tutorial.aim);tutorial.update(false);assert.equal(tutorial.stage,'aim');
     p.direction='northeast';assert.ok(!tutorial.canCast('h',false));assert.ok(tutorial.canCast('h',true));
     const previous={x:p.x,y:p.y};p.y-=60;tutorial.constrainMovement(previous);assert.equal(p.y,previous.y);
-    const third=tutorial.enemies[2];castAt(third,'northeast',tutorial.aim);tutorial.update(false);assert.equal(tutorial.stage,'map');
+    const third=tutorial.enemies[2];castAt(third,'northeast',tutorial.aim);tutorial.update(false);assert.equal(tutorial.stage,'aim');p.stats.mana=p.stats.maxMana;castAt(tutorial.enemies[3],'southeast',tutorial.aim);tutorial.update(false);assert.equal(tutorial.stage,'map');
     tutorial.mapOpened();assert.equal(tutorial.stage,'combat');assert.ok(!walls.gateBlocks(45,12));
     place(tutorial.center(50,12));encounter.enter(p);assert.equal(encounter.activeRoom.id,2);assert.ok(walls.gateBlocks(45,12));
-    assert.ok(walls.gateBlocks(63,12));tutorial.enemies[3].takeDamage(99);tutorial.update(false);assert.equal(tutorial.stage,'combat');
-    tutorial.enemies[4].takeDamage(99);encounter.clearIfEmpty(tutorial.enemies);tutorial.update(false,0);
+    assert.ok(walls.gateBlocks(63,12));tutorial.enemies[4].takeDamage(99);tutorial.update(false);assert.equal(tutorial.stage,'combat');
+    tutorial.enemies[5].takeDamage(99);encounter.clearIfEmpty(tutorial.enemies);tutorial.update(false,0);
     assert.equal(tutorial.stage,'rewards');assert.ok(!walls.gateBlocks(63,12));assert.ok(walls.gateBlocks(82,12));
     tutorial.update(false,480);assert.equal(tutorial.stage,'stairs');assert.ok(!walls.gateBlocks(82,12));
     place(tutorial.exit);assert.ok(tutorial.update(false));
@@ -105,6 +105,6 @@ for (const [name, {spell}] of Object.entries(PlayerStats.CLASSES)) {
     console.log('PASS tutorial progression, real spells, gates, inventory, regen and pickups: '+name);
 }
 for(const key of ['Enemies.skeleton.sword.life','Enemies.goblin.knife.life','Enemies.slime.slime.life','Minibosses.skeleton.sword.life','Minibosses.goblin.knife.life','Minibosses.slime.slime.life','Minibosses.slime.Patterns.life']) {
-    assert.equal(gameSettings.definitions.get(key)?.max,3600,key);
+    assert.equal(gameSettings.definitions.get(key)?.max,7200,key);
 }
 console.log('PASS increased normal and miniboss projectile lifetime caps');

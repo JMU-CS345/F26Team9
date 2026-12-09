@@ -76,7 +76,7 @@ describe("Fireball enemy combat", function () {
         for (let i = 0; i < 25; i++) spells.update(1, 600, 400, [target]);
         expect(target.health).toBe(0.5);
     });
-    it("lightning damages every enemy along the bolt once and reports kills", function () {
+    it("lightning zap hits only the first enemy and reports its kill once", function () {
         const near = new Enemy(45, 25, {}, { health: 2 });
         const far = new Enemy(110, 25, {}, { health: 5 });
         const behind = new Enemy(10, 200, {}, { health: 2 });
@@ -85,8 +85,19 @@ describe("Fireball enemy combat", function () {
         spells.cast("lightning", { x: 10, y: 30, size: 20, direction: "east" });
         for (let i = 0; i < 30; i++) spells.update(1, 600, 400, [near, far, behind], e => defeated.push(e));
         expect(near.isAlive()).toBe(false);
-        expect(far.health).toBe(3);
+        expect(far.health).toBe(5);
         expect(behind.health).toBe(2);
+        expect(defeated).toEqual([near]);
+    });
+    it("keeps miniboss lightning as a piercing attack", function () {
+        const near = new Enemy(45, 25, {}, { health: 2 });
+        const far = new Enemy(110, 25, {}, { health: 5 });
+        const spells = new SpellCaster({ sparkle: {} });
+        const defeated = [];
+        spells.cast("lightning", { x: 10, y: 30, size: 20, direction: "east", isBoss: true, type: "skeleton" });
+        for (let i = 0; i < 30; i++) spells.update(1, 600, 400, [near, far], e => defeated.push(e));
+        expect(near.isAlive()).toBeFalse();
+        expect(far.health).toBe(3);
         expect(defeated).toEqual([near]);
     });
 });

@@ -38,7 +38,7 @@ describe("Town shop", function () {
 
     it("does not charge for an item the player can't carry", function () {
         const inventory = newInventory(100);
-        inventory.setQuantity("healing_potion", 9);
+        inventory.setQuantity("healing_potion", 99);
         expect(buyItem(inventory, "healing_potion", 25).ok).toBe(false);
         expect(inventory.gold).toBe(100);
     });
@@ -64,8 +64,11 @@ describe("Town shop", function () {
     it("finds the clicked offer at any screen size", function () {
         const shop = new Shop("Market Stall", { name: "Gold", balance: () => 0 }, merchantOffers(newInventory()));
         for (const [w, h] of [[800, 600], [1920, 1080]]) {
+            const fit = shop.fitScale(w, h);
             shop.layout(w, h).rows.forEach((row, i) => {
-                expect(shop.offerAt(row.x + 5, row.y + row.h / 2, w, h)).toBe(i);
+                const x = w / 2 + (row.x + 5 - w / 2) * fit;
+                const y = h / 2 + (row.y + row.h / 2 - h / 2) * fit;
+                expect(shop.offerAt(x, y, w, h)).toBe(i);
             });
             expect(shop.offerAt(0, 0, w, h)).toBe(-1);
         }
