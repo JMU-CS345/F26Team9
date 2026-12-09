@@ -153,7 +153,7 @@ export class PlayerStats {
 
     /**
      * Adds experience, levelling up as many times as it covers. Each level up
-     * raises max health and mana and refills both.
+     * raises max health and mana, grants the extra health, and refills mana.
      * @param {number} amount - Experience gained; zero or negative does nothing.
      * @returns {number} How many levels were gained.
      */
@@ -167,7 +167,7 @@ export class PlayerStats {
             levels++;
             this.maxHealth += PlayerStats.HEALTH_PER_LEVEL;
             this.maxMana += PlayerStats.MANA_PER_LEVEL;
-            this.health = this.maxHealth;
+            this.heal(PlayerStats.HEALTH_PER_LEVEL);
             this.mana = this.maxMana;
         }
         return levels;
@@ -175,8 +175,8 @@ export class PlayerStats {
 
     /**
      * Raises or lowers the level directly, never below 1, growing or shrinking max
-     * health and mana the same way levelling up does. Gaining levels refills health
-     * and mana; losing them only caps both at the new maximums. For testing.
+     * health and mana the same way levelling up does. Gaining levels grants the
+     * extra health and refills mana; losing them only caps both at the new maximums. For testing.
      * @param {number} amount - Levels to add; negative removes levels.
      * @returns {number} How many levels actually changed (negative if lowered).
      */
@@ -186,7 +186,7 @@ export class PlayerStats {
         this.maxHealth += change * PlayerStats.HEALTH_PER_LEVEL;
         this.maxMana += change * PlayerStats.MANA_PER_LEVEL;
         if (change > 0) {
-            this.health = this.maxHealth;
+            this.heal(change * PlayerStats.HEALTH_PER_LEVEL);
             this.mana = this.maxMana;
         } else {
             this.health = Math.min(this.health, this.maxHealth);
@@ -202,7 +202,7 @@ export class PlayerStats {
      */
     update(frameScale) {
         const rate = this.balance ? this.balance.get("Player.regen") / 60 : PlayerStats.MANA_REGEN;
-        if (this.isAlive()) this.restoreMana(rate * frameScale);
+        if (this.isAlive()) this.restoreMana(rate * frameScale * (1 + (this.gearManaRegen ?? 0)));
     }
 }
 

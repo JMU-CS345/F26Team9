@@ -766,21 +766,33 @@ describe("Player stats", function () {
 
         it("levels up when experience fills the bar, carrying the rest over", function () {
             const stats = new PlayerStats({ maxHealth: 100, maxMana: 50 });
-            stats.takeDamage(40);
+            stats.takeDamage(55);
+            stats.spendMana(20);
             expect(stats.gainExperience(130)).toBe(1);
             expect(stats.level).toBe(2);
             expect(stats.experience).toBe(30);
             expect(stats.maxHealth).toBe(110);
-            expect(stats.health).toBe(110);
+            expect(stats.health).toBe(55);
             expect(stats.maxMana).toBe(60);
+            expect(stats.mana).toBe(60);
         });
 
         it("can gain several levels at once", function () {
             const stats = new PlayerStats();
+            stats.takeDamage(55);
             // 100 for level 2, then 200 for level 3.
             expect(stats.gainExperience(310)).toBe(2);
             expect(stats.level).toBe(3);
             expect(stats.experience).toBe(10);
+            expect(stats.maxHealth).toBe(120);
+            expect(stats.health).toBe(65);
+        });
+
+        it("stays at full health when levelling up without damage", function () {
+            const stats = new PlayerStats();
+            stats.gainExperience(100);
+            expect(stats.health).toBe(110);
+            expect(stats.maxHealth).toBe(110);
         });
 
         it("changes level directly, never going below 1", function () {
@@ -789,7 +801,7 @@ describe("Player stats", function () {
             expect(stats.changeLevel(5)).toBe(5);
             expect(stats.level).toBe(6);
             expect(stats.maxHealth).toBe(150);
-            expect(stats.health).toBe(150);
+            expect(stats.health).toBe(110);
             expect(stats.maxMana).toBe(100);
             expect(stats.changeLevel(-10)).toBe(-5);
             expect(stats.level).toBe(1);

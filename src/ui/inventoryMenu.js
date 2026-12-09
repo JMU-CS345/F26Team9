@@ -1,4 +1,4 @@
-import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu } from "./pixelUI.js";
+import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu, instructionBox } from "./pixelUI.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
 
@@ -42,8 +42,8 @@ export class InventoryMenu {
         return "bag:" + this.inventoryIndex;
     }
 
-    handleInput(key) {
-        if (!this.isOpen) return;
+    handleInput(key, guide = null) {
+        if (!this.isOpen || guide?.complete) return;
         if (this.inEquipment) {
             if (key === "w") this.equipmentIndex = Math.max(0, this.equipmentIndex - 1);
             if (key === "s") this.equipmentIndex = Math.min(2, this.equipmentIndex + 1);
@@ -70,10 +70,26 @@ export class InventoryMenu {
         }
     }
 
+    /** Only the required source or destination is highlighted and actionable. */
+    guidedSlot(guide) {
+        if (!guide || guide.complete) return null;
+        return this.selectedSlot ? guide.destination : guide.source;
+    }
+
+    guideMessage(guide) {
+        if (guide.complete) return "Done! Press TAB to close inventory.";
+        const action = this.selectedSlot
+            ? `WASD to green ${guide.label}. SPACE to place.`
+            : `WASD to green ${guide.item}. SPACE to pick up.`;
+        return `Step ${guide.step}/2: ${action} TAB locked.`;
+    }
+
     /** Pick up a stack, then swap or move it with a second Space press. */
-    handleSpace() {
-        if (!this.isOpen) return;
+    handleSpace(guide = null) {
+        if (!this.isOpen || guide?.complete) return;
         const slot = this.focusedSlot();
+        // Navigation is allowed, but only the green slot accepts Space.
+        if (guide && slot !== this.guidedSlot(guide)) return;
         const id = this.inventory.readSlot(slot);
         if (!this.selectedSlot) {
             if (id) {
@@ -102,33 +118,33 @@ export class InventoryMenu {
      * @param {boolean} active - Whether keyboard focus is here.
      * @param {boolean} picked - Whether item is currently held for assignment.
      */
-    drawSlot(x, y, item, label, active, picked) {
-        pixelBox(x, y, 94, 90, active || picked);
+    drawSlot(x, y, item, label, active, picked, guided = false) {
+        pixelBox(x, y, 94, 90, !guided && (active || picked), 6, guided ? "#bce5b5" : UI.button);
         if (active || picked) {
-            push(); noFill(); stroke(255, 224, 121); strokeWeight(3);
+            push(); noFill(); stroke(guided ? "#477849" : "#ffe079"); strokeWeight(3);
             rect(x + 5, y + 5, 84, 80); pop();
         }
         if (active) selectionArrow(x + 47, y - 5);
 
         noStroke();
-        fill(230);
+        fill(guided ? 30 : 230);
         textAlign(CENTER, CENTER);
         textSize(14);
         text(label.toUpperCase(), x + 47, y + 12);
 
         if (item) {
             drawItemIcon(item, x + 31, y + 24, 32);
-            fill(255);
+            fill(guided ? 30 : 255);
             textSize(12);
             text(item.shortName, x + 47, y + 67);
             // Only items consumed on use display a stack count.
             if (item.type === "potion" || item.type === "tool") {
-                fill(230);
+                fill(guided ? 30 : 230);
                 textSize(10);
                 text("x" + this.inventory.getQuantity(item.id), x + 83, y + 48);
             }
         } else {
-            fill(160);
+            fill(guided ? 60 : 160);
             textSize(25);
             text("-", x + 47, y + 50);
         }
@@ -179,7 +195,7 @@ export class InventoryMenu {
     }
 
     /** Draws the layout from the provided sketch, centered on the canvas. */
-    display() {
+    display(guide = null) {
         if (!this.isOpen) return;
         push();
         noStroke();
@@ -188,7 +204,7 @@ export class InventoryMenu {
 
         const rows = this.inventory.bagRows();
         const panelWidth = 788;
-        const panelHeight = Math.max(560, 350 + rows * 108);
+        const panelHeight = Math.max(guide ? 670 : 560, 350 + rows * 108 + (guide ? 70 : 0));
         fitMenu(panelWidth, panelHeight);
         const left = width / 2 - panelWidth / 2;
         const top = height / 2 - panelHeight / 2;
@@ -210,7 +226,7 @@ export class InventoryMenu {
         const draw = (slot, x, y, label) => {
             const item = this.inventory.getItem(this.inventory.readSlot(slot));
             this.drawSlot(x, y, item, label, this.focusedSlot() === slot,
-                this.selectedSlot === slot);
+                this.selectedSlot === slot, this.guidedSlot(guide) === slot);
         };
         fill(255);
         textAlign(CENTER, CENTER);
@@ -232,15 +248,20 @@ export class InventoryMenu {
 
         const focused = this.inventory.getItem(this.inventory.readSlot(this.focusedSlot()));
         const selected = this.inventory.getItem(this.selectedItemId);
-        const descriptionY = top + panelHeight - 145;
+        const descriptionY = top + panelHeight - (guide ? 245 : 145);
         this.drawDescription(focused || null, left + 18, descriptionY, panelWidth - 36, 92);
-        fill(255);
-        textAlign(CENTER, CENTER);
-        textSize(13);
-        text(this.message || (selected ? "Selected: " + selected.shortName + " — Space to place or swap"
-            : "Space: pick up an item    WASD: move"), width / 2, descriptionY + 108);
-        fill(UI.muted);
-        text("TAB: Close    Gear only in equipment; spells and consumables in hotbar", width / 2, descriptionY + 129);
+        if (guide) {
+            instructionBox(this.guideMessage(guide), width / 2, top + panelHeight - 18,
+                panelWidth - 36, Math.max(18, this.menu.getTextSize() + 2));
+        } else {
+            fill(255);
+            textAlign(CENTER, CENTER);
+            textSize(13);
+            text(this.message || (selected ? "Selected: " + selected.shortName + " — Space to place or swap"
+                : "Space: pick up an item    WASD: move"), width / 2, descriptionY + 108);
+            fill(UI.muted);
+            text("TAB: Close    Gear only in equipment; spells and consumables in hotbar", width / 2, descriptionY + 129);
+        }
         pop();
     }
 }

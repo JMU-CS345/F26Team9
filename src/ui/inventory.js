@@ -19,7 +19,8 @@ export const ITEM_CATALOG = [
     { id: "arcane_staff", name: "Arcane Staff", shortName: "Staff", type: "gear", symbol: "/", color: [150, 98, 214] },
     { id: "swift_boots", name: "Swift Boots", shortName: "Boots", type: "gear", symbol: "B", color: [139, 104, 70] },
     { id: "mind_spike", name: "Mind Spike", shortName: "Mind", type: "spell", symbol: "S", color: [165, 105, 230] },
-    { id: "stone_shot", name: "Stone Shot", shortName: "Stone", type: "spell", symbol: "R", color: [150, 115, 80] }
+    { id: "stone_shot", name: "Stone Shot", shortName: "Stone", type: "spell", symbol: "R", color: [150, 115, 80] },
+    { id: "mana_charm", name: "Mana Charm", shortName: "Charm", type: "gear", symbol: "M", color: [75, 165, 240] }
 ];
 
 /** Most gold the player can carry. */

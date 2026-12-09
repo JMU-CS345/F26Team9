@@ -352,7 +352,7 @@ function vaultFits(world, vault) {
  * Puts a wall on every empty tile that touches floor, including diagonally,
  * so the walls form closed outlines. Walls around wooden floors are wooden.
  */
-function buildWalls(world) {
+export function buildWalls(world) {
     for (let row = 0; row < world.rows; row++) {
         for (let col = 0; col < world.cols; col++) {
             if (world.isFloor(col, row)) continue;
