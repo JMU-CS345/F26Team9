@@ -25,6 +25,7 @@ export const STAFF_SPELL_POWER = 1;
 export const BOOTS_SPEED_BONUS = 0.2;
 gameSettings.define("Inventory.Passive equipment.staffPower", "Staff spell damage bonus", STAFF_SPELL_POWER, 0, 20, 0.1);
 gameSettings.define("Inventory.Passive equipment.bootsSpeed", "Boots speed bonus (fraction)", BOOTS_SPEED_BONUS, 0, 2, 0.01);
+gameSettings.define("Inventory.Passive equipment.manaRegen", "Charm mana regen bonus (fraction)", 0.25, 0, 3, 0.05);
 
 /**
  * Copies gear bonuses from the inventory onto the player. Call each frame so
@@ -34,6 +35,7 @@ gameSettings.define("Inventory.Passive equipment.bootsSpeed", "Boots speed bonus
  */
 export function applyGear(player, inventory) {
     player.spellPower = inventory.isEquipped("arcane_staff") ? gameSettings.get("Inventory.Passive equipment.staffPower") : 0;
+    player.stats.gearManaRegen = inventory.isEquipped("mana_charm") ? gameSettings.get("Inventory.Passive equipment.manaRegen") : 0;
     player.gearSpeedBonus = inventory.isEquipped("swift_boots") ? gameSettings.get("Inventory.Passive equipment.bootsSpeed") : 0;
 }
 

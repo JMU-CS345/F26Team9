@@ -66,7 +66,7 @@ for(let i=0;i<4;i++) {
     }
     if(i===2) {
         define('bounces','Maximum bounces',2,0,4,1);
-        define('life','Glob life (frames)',180,60,300,5);
+        define('life','Glob life (frames)',180,60,3600,5);
         define('homing','Seeking turn (degrees/frame)',1,0,3,.1);
     }
     if(i===3) {

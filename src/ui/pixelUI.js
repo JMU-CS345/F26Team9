@@ -92,3 +92,24 @@ export function keycap(label, x, y, w = 30) {
     text(label, x, y - 1);
     pop();
 }
+
+
+/** Draw a centered, wrapped gameplay instruction above the specified bottom edge. */
+export function instructionBox(message, centerX, bottom, maxWidth, fontSize) {
+    push();
+    textSize(fontSize);
+    const w = Math.min(maxWidth, Math.max(220, textWidth(message) + 32));
+    const lines = [];
+    let line = "";
+    for (const word of message.split(" ")) {
+        if (line && textWidth(line + " " + word) > w - 32) { lines.push(line); line = word; }
+        else line += (line ? " " : "") + word;
+    }
+    if (line) lines.push(line);
+    const h = Math.max(44, lines.length * (fontSize + 4) + 20);
+    const x = centerX - w / 2, y = bottom - h;
+    pixelBox(x, y, w, h, false, 4, UI.inner);
+    noStroke(); fill(235); textAlign(CENTER, CENTER);
+    lines.forEach((value, i) => text(value, centerX, y + h/2 + (i-(lines.length-1)/2)*(fontSize+4)));
+    pop();
+}

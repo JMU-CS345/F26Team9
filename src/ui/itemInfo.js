@@ -65,6 +65,10 @@ function buildInfo() {
             summary: "Passive: +" + gameSettings.get("Inventory.Passive equipment.staffPower") + " spell damage",
             details: "While equipped, every damaging spell deals +" + gameSettings.get("Inventory.Passive equipment.staffPower") + " damage."
         },
+        mana_charm: {
+            summary: "Passive: +" + percent(gameSettings.get("Inventory.Passive equipment.manaRegen")) + " mana regen",
+            details: "While equipped, mana regenerates " + percent(gameSettings.get("Inventory.Passive equipment.manaRegen")) + " faster."
+        },
         swift_boots: {
             summary: "Passive: +" + percent(gameSettings.get("Inventory.Passive equipment.bootsSpeed")) + " move speed",
             details: "While equipped, you move " + percent(gameSettings.get("Inventory.Passive equipment.bootsSpeed")) + " faster."
