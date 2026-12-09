@@ -16,6 +16,7 @@ export class InventoryMenu {
         this.selectedItemId = null;
         this.selectedSlot = null;
         this.message = "";
+        this.deleteSlot = null;
     }
 
     toggle() {
@@ -34,6 +35,7 @@ export class InventoryMenu {
         this.selectedItemId = null;
         this.selectedSlot = null;
         this.message = "";
+        this.deleteSlot = null;
     }
 
     focusedSlot() {
@@ -44,6 +46,24 @@ export class InventoryMenu {
 
     handleInput(key, guide = null) {
         if (!this.isOpen || guide?.complete) return;
+        if (key === "y" && !guide) {
+            const slot = this.focusedSlot();
+            const id = this.inventory.readSlot(slot);
+            if (!id) return;
+            if (this.deleteSlot === slot && this.deleteId === id) {
+                this.inventory.setQuantity(id, 0);
+                this.clearSelection();
+                this.row = Math.min(this.row, this.inventory.bagRows());
+                this.inventoryIndex = Math.min(this.inventoryIndex, this.inventory.bagRows() * 4 - 1);
+            } else {
+                this.clearSelection();
+                this.deleteSlot = slot;
+                this.deleteId = id;
+                this.message = `Press Y again to delete ${this.inventory.getQuantity(id)} × ${this.inventory.getItem(id).name}`;
+            }
+            return;
+        }
+        if (this.deleteSlot) this.clearSelection();
         if (this.inEquipment) {
             if (key === "w") this.equipmentIndex = Math.max(0, this.equipmentIndex - 1);
             if (key === "s") this.equipmentIndex = Math.min(2, this.equipmentIndex + 1);
@@ -87,6 +107,7 @@ export class InventoryMenu {
     /** Pick up a stack, then swap or move it with a second Space press. */
     handleSpace(guide = null) {
         if (!this.isOpen || guide?.complete) return;
+        if (this.deleteSlot) this.clearSelection();
         const slot = this.focusedSlot();
         // Navigation is allowed, but only the green slot accepts Space.
         if (guide && slot !== this.guidedSlot(guide)) return;
@@ -202,7 +223,9 @@ export class InventoryMenu {
         fill(0, 0, 0, 160);
         rect(0, 0, width, height);
 
-        const rows = this.inventory.bagRows();
+        const totalRows = this.inventory.bagRows();
+        const rows = Math.min(4, totalRows);
+        const firstRow = Math.max(0, Math.min(totalRows - rows, this.row - rows));
         const panelWidth = 788;
         const panelHeight = Math.max(guide ? 670 : 560, 350 + rows * 108 + (guide ? 70 : 0));
         fitMenu(panelWidth, panelHeight);
@@ -241,8 +264,9 @@ export class InventoryMenu {
         textSize(17);
         text("INVENTORY", startX + 215, inventoryY - 25);
         for (let i = 0; i < rows * 4; i++) {
-            draw("bag:" + i, startX + (i % 4) * (94 + gap),
-                inventoryY + Math.floor(i / 4) * 108, String(i + 1));
+            const index = firstRow * 4 + i;
+            draw("bag:" + index, startX + (i % 4) * (94 + gap),
+                inventoryY + Math.floor(i / 4) * 108, String(index + 1));
         }
         for (let i = 0; i < 3; i++) draw("gear:" + i, gearX, hotbarY + i * 108, "E" + (i + 1));
 
@@ -258,7 +282,7 @@ export class InventoryMenu {
             textAlign(CENTER, CENTER);
             textSize(13);
             text(this.message || (selected ? "Selected: " + selected.shortName + " — Space to place or swap"
-                : "Space: pick up an item    WASD: move"), width / 2, descriptionY + 108);
+                : "Space: pick up an item    WASD: move    Y: delete"), width / 2, descriptionY + 108);
             fill(UI.muted);
             text("TAB: Close    Gear only in equipment; spells and consumables in hotbar", width / 2, descriptionY + 129);
         }

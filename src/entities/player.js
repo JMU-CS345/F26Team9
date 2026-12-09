@@ -1,3 +1,4 @@
+import { buff } from "../combat/expandedEffects.js";
 import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
@@ -89,10 +90,10 @@ export class PlayerStats {
     syncBalance() {
         if (!this.balance) return;
         const health = (this.balance.get("Player.maxHealth") || this.initialMaxHealth)
-            + this.upgradeHealth
+            + this.upgradeHealth + (this.gearHealth??0)
             + (this.level - 1) * PlayerStats.HEALTH_PER_LEVEL;
         const mana = (this.balance.get("Player.maxMana") || this.initialMaxMana)
-            + this.upgradeMana
+            + this.upgradeMana + (this.gearMana??0)
             + (this.level - 1) * PlayerStats.MANA_PER_LEVEL;
         if (health !== this.maxHealth) {
             this.health = Math.min(health, this.health * health / this.maxHealth);
@@ -239,7 +240,7 @@ export class Player extends Entity {
     }
 
     // How much a speed potion multiplies movement speed.
-    static SPEED_BOOST = 1.6;
+    static SPEED_BOOST = 1.75;
 
     /**
      * Hurts the player. Enemies, traps, and anything else that deals damage
@@ -249,12 +250,12 @@ export class Player extends Entity {
      */
     takeDamage(amount) {
         if (this.shieldFrames > 0) return;
-        this.stats.takeDamage(amount);
+        this.stats.takeDamage(amount*(1-Math.min(.8,this.gearDamageReduction??0))*(1-(buff(this,"tank_form")?.reduction??0)));
     }
 
     /** @returns {number} Multiplier applied to the base speed by potions and gear. */
     speedMultiplier() {
-        return (this.speedBoostFrames > 0 ? Player.SPEED_BOOST : 1) * (1 + this.gearSpeedBonus)
+        return (1+Math.max(this.speedBoostFrames>0?(this.potionSpeed??Player.SPEED_BOOST-1):0,buff(this,"energy")?.strength??0)) * (1 + this.gearSpeedBonus) * (1-(buff(this,"tank_form")?.slow??0))
             * (this.disruptionFrames > 0 ? this.disruptionControl : 1);
     }
 
@@ -324,9 +325,18 @@ export class Player extends Entity {
         this.shieldFrames = Math.max(0, this.shieldFrames - frameScale);
     }
 
+    getCurrentSprite() {
+        const frames=this.hatSprites?.[this.equippedHat]?.[this.direction];
+        return frames?.[this.walkFrame]??frames?.[0]??super.getCurrentSprite();
+    }
+
     /** Draws the player, plus a bubble while shielded and a trail while hasted. */
     display() {
+        if (typeof push !== "function") return;
+        push();
+        if(buff(this,"invisibility")) tint(255,255*buff(this,"invisibility").opacity);
         super.display();
+        pop();
         if (typeof push !== "function") return;
         const cx = this.x + this.size / 2;
         const cy = this.y + this.size / 2;

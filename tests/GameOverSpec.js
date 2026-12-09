@@ -34,13 +34,13 @@ describe("Dying", function () {
 
     it("keeps spells, gear, bombs, and gold", function () {
         const { inventory, stats } = setup();
-        inventory.add("ice_shard");
+        inventory.add("flame_jar");
         inventory.add("swift_boots");
         inventory.add("fire_bomb", 2);
         inventory.addGold(120);
         applyDeathPenalty(stats, inventory, 2);
         expect(inventory.getQuantity("fire_bolt")).toBe(1);
-        expect(inventory.getQuantity("ice_shard")).toBe(1);
+        expect(inventory.getQuantity("flame_jar")).toBe(1);
         expect(inventory.getQuantity("swift_boots")).toBe(1);
         expect(inventory.getQuantity("fire_bomb")).toBe(2);
         expect(inventory.gold).toBe(120);

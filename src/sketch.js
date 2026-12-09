@@ -1,3 +1,7 @@
+import { specialEnemyState, selectEnemyTarget, redirectShot, updateTrinity, drawEquipmentEffects } from "./combat/encounterMagic.js";
+import { createSpellTestWorld, beginTestInventory, fillTestInventory, restoreTestInventory } from "./world/spellTest.js";
+import { EXPANSION_ART, buff, tickBuffs, moveSafely, center, drawMagicSprite } from "./combat/expandedEffects.js";
+import { spellSchool } from "./combat/expandedCatalog.js";
 import { loadArt, drawArt } from "./rendering/spriteArt.js";
 import { Player, PlayerStats, StatBars } from "./entities/player.js";
 import { Enemy, ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
@@ -32,7 +36,7 @@ import { Torch } from "./world/torch.js";
 import { WallCollider } from "./world/wallCollider.js";
 import { MIN_CHESTS, MAX_CHESTS, spawnChests } from "./world/chest.js";
 import { createVaults } from "./world/vault.js";
-import { applyGear, useItem } from "./combat/itemEffects.js";
+import { applyGear, useItem, itemSetting } from "./combat/itemEffects.js";
 import { Intro, loadIntroImages } from "./ui/intro.js";
 import { chooseBossRoom, inRoom, playerAsTarget, minibossReward } from "./entities/miniboss.js";
 import { spawnFloorBoss, BOSS_ART_PATHS, bossTestingRows } from "./entities/floorBoss.js";
@@ -65,6 +69,7 @@ const performanceMonitor = new PerformanceMonitor();
 let inventory;
 let inventoryMenu;
 let playerSpriteSheet;
+const hatSheets={};
 let enemySpriteSheet;
 let enemyItemSprites = {};
 let enemyProjectiles = [];
@@ -80,6 +85,8 @@ let tileSheets;
 let world;
 let encounter = null;
 let tutorial = null;
+let spellTest = null;
+let lastClearedRoom = null;
 let dungeonEntrance = null;
 let hallwayDoors = null;
 let dungeonMap = null;
@@ -193,6 +200,7 @@ const DUNGEON_AMBIENT = [0.16, 0.12, 0.095];
 /** Loads character artwork before setup(). */
 function preload() {
     playerSpriteSheet = loadImage("src/assets/player/mage-walk-8dir.png");
+    for(const id of ["goblin_crown","bat_hat","skull_cap","slime_head"])hatSheets[id]=loadImage(`src/assets/player/mage-${id}.png`);
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
     spellImages = loadSpellImages();
     tileSheets = {
@@ -218,14 +226,14 @@ function preload() {
         critterSheets[kind] = loadImage(path);
     }
     introImages = loadIntroImages();
-    for (const path of ["dungeon/torch.png", "dungeon/chest.png", "dungeon/pressure-plates.png",
+    for (const path of ["dungeon/torch.png", "dungeon/chest.png", "dungeon/chest-blue.png", "dungeon/chest-gold.png", "dungeon/pressure-plates.png",
         "dungeon/vault-gates.png", "dungeon/vault-key.png", "dungeon/vault-lock.png",
         "dungeon/vault-lever.png", "dungeon/vault-runes.png", "pickups/xp-crystal.png",
         "pickups/gold-coin.png", "effects/glint.png", "effects/fire-bomb-blast.png",
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/tutorial-forcefield.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
-        ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
+        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -241,6 +249,7 @@ function setup() {
     }
 
     player = new Player(0, 0, createPlayerSprites(playerSpriteSheet));
+    player.hatSprites=Object.fromEntries(Object.entries(hatSheets).map(([id,sheet])=>[id,createPlayerSprites(sheet)]));
     // Optional attack art must not hold up the initial class-selection screen.
     loadImage(ENEMY_ITEM_PATH, sheet => {
         enemyItemSprites = createEnemyItemSprites(sheet);
@@ -312,6 +321,8 @@ function setup() {
  */
 function createWorld(skipEntrance = false, testArena = null) {
     tutorial = null;
+    lastClearedRoom = null;
+    player.magicBuffs = {};
     inTown = false;
     lastSafePosition = null;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
@@ -418,6 +429,8 @@ function finishTutorial() {
     player.stats.heal(player.stats.maxHealth);
     player.stats.restoreMana(player.stats.maxMana);
     inventory.restoreFirstFloorPotions();
+    if(!inventory.has("heal_spell")) inventory.add("heal_spell");
+    inventory.assign("heal_spell","g");
     spellCaster.cooldowns = {};
     statBars = new StatBars(player.stats);
     showParodyAd(enterDungeon);
@@ -489,6 +502,7 @@ function enterTown() {
  * level is unchanged, so the entrance leads back to the same level.
  */
 function teleportToTown() {
+    if (spellTest) {exitSpellTest(); return;}
     if (developerMenu.isOpen) developerMenu.toggle();
     if (inTown) {
         showMessage("Already in town", 120);
@@ -545,6 +559,7 @@ function showMessage(message, frames = 120) {
 /** Adds XP pickups where an enemy was defeated. */
 function dropXp(dead) {
     if (dead.rewarded) return;
+    if (spellTest) {dead.rewarded=true;return;}
     // The boss reward is delayed until every surviving reinforcement is defeated.
     if (dead.isBoss && enemies.some(e=>e!==dead && e.roomId===dead.roomId && e.isAlive())) return;
     dead.rewarded = true;
@@ -552,7 +567,8 @@ function dropXp(dead) {
         defeatBoss(dead);
         return;
     }
-    const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20);
+    const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20 * (1+(player.gearXp??0)+(player.xpRooms>0?itemSetting("xp_potion"):0)));
+    if(!dead.tutorialDummy&&player.gearLeech)player.stats.heal(player.gearLeech);
     const drops = splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, walls);
     for (const drop of drops) drop.roomId = dead.roomId;
     xpDrops.push(...drops);
@@ -614,7 +630,7 @@ function updateGates(frameScale) {
     if (gateTimer <= 0) return;
     gateTimer = Math.max(0, gateTimer - frameScale);
     if (gateTimer === 0) {
-        if (gateDestination === FloorChoice.TOWN) showParodyAd(returnToTown);
+        if (gateDestination === FloorChoice.TOWN) returnToTown();
         else showParodyAd(goToNextLevel);
     }
 }
@@ -652,6 +668,19 @@ function returnToTown() {
  * (XP toward the next level and all potions are lost) and shows the Game Over screen.
  */
 function playerDied() {
+    if(!inTown&&inventory.isEquipped("immortal_rock")){
+        inventory.consume("immortal_rock");encounter?.leave();
+        const point=lastClearedRoom?[lastClearedRoom.x+lastClearedRoom.focus[0],lastClearedRoom.y+lastClearedRoom.focus[1]]:world.start;
+        if(point){
+            const x=(point[0]+.5)*TILE_SIZE-player.size/2,y=(point[1]+.5)*TILE_SIZE-player.size/2;
+            const position=lastClearedRoom?safePlacement(world,walls,TILE_SIZE,lastClearedRoom,player.size,[],{x,y}):null;
+            player.x=position?.x??x;player.y=position?.y??y;
+        }
+        player.stats.health=player.stats.maxHealth*itemSetting("immortal_rock");player.stop();player.clearKnockback();
+        enemyProjectiles=[];enemyBombs=[];spellCaster.effects=[];bossCaster.effects=[];refreshGateLighting();camera.snapTo(...center(player));lightOrb.snapTo(player,walls);
+        showMessage("Immortal Rock saved you",180);return;
+    }
+    player.magicBuffs={};player.xpRooms=player.fortuneRooms=0;
     // Anything mid-transition is cancelled; the player is going back to town instead.
     floorChoice = null;
     shop = null;
@@ -669,6 +698,11 @@ function playerDied() {
  * Leaves the Game Over screen: back to town, one dungeon floor up from where
  * the player died, with full health and mana.
  */
+function finishDeathScreen() {
+    if (gameOver.diedOn === 1) showParodyAd(respawnAfterDeath);
+    else respawnAfterDeath();
+}
+
 function respawnAfterDeath() {
     const restart = gameOver.diedOn === 1;
     dungeonLevel = gameOver.penalty.respawnLevel;
@@ -738,7 +772,7 @@ function interact() {
     if (specialRooms?.heal(player)) { showMessage("Restored to full health!",180); return true; }
     const chest = nearbyChest();
     if (chest) {
-        const reward = chest.open(inventory);
+        const reward = chest.open(inventory,Math.random,dungeonLevel);
         if (reward.item) {
             // The item gets a pop-up saying what it does; gold just gets a line of text.
             itemToasts.push(reward.item);
@@ -1099,6 +1133,9 @@ function addDebugControls() {
         if (activeDungeon()) teleportToBossRoom();
     }, true);
     developerMenu.addPage("Playtesting.Boss Testing", bossTestingRows(startBossTest));
+    developerMenu.addAction("Spell Test", startSpellTest, true);
+    developerMenu.addAction("Reset Spell Test", () => { if (spellTest) startSpellTest(); });
+    developerMenu.addAction("Exit Spell Test", exitSpellTest, true);
     developerMenu.addPage("Enemies.Spawn enemy", ENEMY_TYPES.map(type => ({ label: type, action: () => {
         if (!activeDungeon()) { showMessage("Spawn only in an active dungeon", 120); return; }
         const col = Math.floor((player.x + player.size / 2) / TILE_SIZE);
@@ -1140,8 +1177,62 @@ function teleportToBossRoom() {
     return true;
 }
 
+function startSpellTest() {
+    if (tutorial || gameOver || floorChoice || gateTimer || shop || sodaAd || parodyAd || selectedClass === null) {
+        showMessage("Finish the current transition before testing spells",120); return;
+    }
+    emoteWheel.cancel();
+    if (!spellTest) {
+        spellTest={ inventory:beginTestInventory(inventory), stats:{...player.stats}, x:player.x,y:player.y,
+            magicBuffs:player.magicBuffs,xpRooms:player.xpRooms,fortuneRooms:player.fortuneRooms,trinity:player.trinity, speedBoostFrames:player.speedBoostFrames,shieldFrames:player.shieldFrames,
+            world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,bossRoom,specialRooms,inTown,
+            enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,
+            effects:spellCaster.effects,cooldowns:spellCaster.cooldowns,cooldownTotals:spellCaster.cooldownTotals,
+            bossEffects:bossCaster.effects,bossCooldowns:bossCaster.cooldowns,dungeonLevel,bossesDefeated };
+    } else fillTestInventory(inventory);
+    world=createSpellTestWorld();worldRenderer.build(world,0,0);walls=new WallCollider(world,TILE_SIZE);
+    encounter=new RoomEncounter(world,TILE_SIZE,walls);
+    inTown=false;dungeonEntrance=hallwayDoors=boss=bossRoom=specialRooms=null;
+    enemies=[];enemyProjectiles=[];enemyBombs=[];xpDrops=[];chests=[];vaults=[];
+    for(let i=0;i<8;i++){
+        const type=ENEMY_TYPES[i%ENEMY_TYPES.length], col=5+(i%4)*5,row=6+Math.floor(i/4)*4;
+        const e=new Enemy((col+.5)*TILE_SIZE-12.5,(row+.5)*TILE_SIZE-12.5,enemySprites[type],{type,balance:gameSettings});
+        e.roomId=0;enemies.push(e);
+    }
+    torches=world.torches.map(({col,row},i)=>new Torch((col+.5)*TILE_SIZE,(row+.5)*TILE_SIZE+10,i*37));
+    player.x=(world.start[0]+.5)*TILE_SIZE-player.size/2;player.y=(world.start[1]+.5)*TILE_SIZE-player.size/2;
+    player.stop();player.clearKnockback();player.magicBuffs={};player.xpRooms=player.fortuneRooms=0;player.trinity=null;player.speedBoostFrames=player.shieldFrames=0;
+    applyGear(player,inventory);player.stats.heal(player.stats.maxHealth);player.stats.restoreMana(player.stats.maxMana);
+    spellCaster.effects=[];spellCaster.cooldowns={};spellCaster.cooldownTotals={};spellCaster.walls=walls;
+    bossCaster.effects=[];bossCaster.cooldowns={};bossCaster.walls=walls;
+    dungeonMap=new DungeonMap(world,TILE_SIZE);lastSafePosition=null;lastClearedRoom=null;
+    lighting.ambient=ambientColor(DUNGEON_AMBIENT,false);lighting.setWorld(world,TILE_SIZE,walls.gates);
+    gateLightState="";lightOrb.snapTo(player,walls);syncEnemies();
+    camera.setBounds(worldWidth(),worldHeight());camera.snapTo(...center(player));
+    statBars=new StatBars(player.stats);arriveTimer=0;interactPrompt=null;
+    showMessage("Spell Test: all spells and items available",180);
+}
+
+function exitSpellTest() {
+    if(!spellTest)return;
+    const old=spellTest;spellTest=null;
+    emoteWheel.cancel();
+    restoreTestInventory(inventory,old.inventory);Object.assign(player.stats,old.stats);
+    player.x=old.x;player.y=old.y;player.magicBuffs=old.magicBuffs;player.xpRooms=old.xpRooms;player.fortuneRooms=old.fortuneRooms;player.trinity=old.trinity;
+    player.speedBoostFrames=old.speedBoostFrames;player.shieldFrames=old.shieldFrames;player.stop();player.clearKnockback();
+    ({world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,bossRoom,specialRooms,inTown,
+        enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,dungeonLevel,bossesDefeated}=old);
+    spellCaster.effects=old.effects;spellCaster.cooldowns=old.cooldowns;spellCaster.cooldownTotals=old.cooldownTotals;spellCaster.walls=walls;
+    bossCaster.effects=old.bossEffects;bossCaster.cooldowns=old.bossCooldowns;bossCaster.walls=walls;
+    if(!inTown){worldRenderer.build(world,0,0);lighting.setWorld(world,TILE_SIZE,walls.gates);}else lighting.occlusion=null;
+    gateLightState="";applyGear(player,inventory);applyLightingSettings();lightOrb.snapTo(player,walls);
+    camera.setBounds(worldWidth(),worldHeight());camera.snapTo(...center(player));statBars=new StatBars(player.stats);
+    showMessage("Spell Test exited. Normal inventory restored.",180);
+}
+
 /** Developer-only fresh encounter, keeping the selected floor and boss tier in sync. */
 function startBossTest(tier) {
+    if (spellTest) exitSpellTest();
     if (gameOver || floorChoice || gateTimer || shop || sodaAd) {
         showMessage("Finish the current transition before testing a boss", 120);
         return;
@@ -1197,7 +1288,7 @@ function drawDebugGeometry() {
  * during the tutorial, so a new game is saved only once the tutorial ends.
  */
 function saveProgress() {
-    if (selectedClass === null || tutorial) return;
+    if (selectedClass === null || tutorial || spellTest) return;
     saveGame.save({ stats: player.stats, dungeonLevel, bossesDefeated, bossOrder });
 }
 
@@ -1205,6 +1296,10 @@ function saveProgress() {
 function continueGame(saved) {
     selectedClass = saved.wizardClass;
     SaveGame.restoreStats(player.stats, saved);
+    // Saves made before the loot expansion have no inventory school field.
+    inventory.school = selectedClass;
+    inventory.save();
+    applyGear(player, inventory);
     dungeonLevel = saved.dungeonLevel;
     bossesDefeated = saved.bossesDefeated;
     if (saved.bossOrder) bossOrder = saved.bossOrder;
@@ -1220,8 +1315,9 @@ function chooseClass(name) {
     saveGame.clear();
     classChoice.saved = null;
     selectedClass = name;
-    player.stats.applyClass(selectedClass);
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
+    applyGear(player, inventory);
+    player.stats.applyClass(selectedClass);
     // Permanent upgrades from earlier runs apply from the start of this one.
     upgrades.applyToRun(player.stats, inventory);
     const startingMana = gameSettings.get("Player.startingMana");
@@ -1238,7 +1334,7 @@ function mousePressed() {
         return;
     }
     if (gameOver) {
-        if (gameOver.handleClick()) showParodyAd(respawnAfterDeath);
+        if (gameOver.handleClick()) finishDeathScreen();
         return;
     }
     if (shop) {
@@ -1356,6 +1452,7 @@ function draw() {
     } else if (!paused && !walkingThroughGates()) {
         // Gear bonuses follow equipped items and live developer settings.
         applyGear(player, inventory);
+        camera.setZoom(gameSettings.get("Movement & camera.zoom")/(1+(player.gearView??0)));
         // Movement and spells are limited to the world, not the screen.
         hallwayDoors?.update(player, frameScale, dungeonValue("doorDistance",45), dungeonValue("doorSpeed",0.22));
         // In a barrel, movement keys only wiggle the lid.
@@ -1396,12 +1493,14 @@ function draw() {
                 enemy.updateWander(world,TILE_SIZE,walls,enemies,frameScale);
             }
         }
+        const hostileFrames=frameScale*(1-(buff(player,"time_warp")?.slow??0));
         for (const enemy of activeEnemies) {
             if (enemy.isAlive() && enemy.pendingSize != null && frameCount % 15 === 0) {
                 enemy.tryResize(enemy.pendingSize, world, TILE_SIZE, walls, activeEnemies, player);
             }
             enemy.hitFlash = Math.max(0, enemy.hitFlash - frameScale);
             if (freeze || enemy.tutorialDummy) continue;
+            if(!tutorial && specialEnemyState(enemy,player,world,walls,activeEnemies,hostileFrames,encounter?.activeRoom===bossRoom,enemyProjectiles))continue;
             if (disableAttacks) {
                 if (enemy.isBoss) enemy.resetAttack();
                 enemy.swoopFrames = 0; enemy.rushFrames = 0;
@@ -1409,24 +1508,33 @@ function draw() {
                 continue;
             }
             if (enemy.isBoss) {
-                enemy.updatePattern(player,world,walls,TILE_SIZE,activeEnemies,enemies,enemyProjectiles,enemyBombs,enemySprites,frameScale);
+                enemy.updatePattern(player,world,walls,TILE_SIZE,activeEnemies,enemies,enemyProjectiles,enemyBombs,enemySprites,hostileFrames);
                 // Do not teleport the boss during legitimate stationary windups.
                 if(encounter && enemy.state==='MOVE') recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
                 continue;
             }
             enemy.enhancedCombat = true;
-            const swooping = enemy.updateBatSwoop(player, world, TILE_SIZE, walls, activeEnemies, frameScale, enemyProjectiles);
-            const rushing = enemy.updateGoblinRush(player, world, TILE_SIZE,
-                walls, activeEnemies, enemyBombs, frameScale);
-            const landed = swooping || rushing ? false : enemy.updateCombatMovement(player, world, TILE_SIZE, walls, activeEnemies, frameScale);
-            enemy.updateSlimeAttack(player, enemyProjectiles, landed);
-            enemy.updateSkeletonAttack(player, enemyProjectiles, frameScale);
-            enemy.updateGoblinAttack(player, enemyProjectiles, frameScale);
+            const target=selectEnemyTarget(enemy,player,activeEnemies,hostileFrames);
+            if(!target)continue;
+            const moveFrames=hostileFrames*(enemy.friendly?1:1-(player.gearEnemySpeed??0));
+            const attackFrames=hostileFrames*(enemy.friendly?1:1-(player.gearEnemyAttack??0));
+            const swooping=target===player&&enemy.updateBatSwoop(target,world,TILE_SIZE,walls,activeEnemies,moveFrames,enemyProjectiles);
+            const rushing=target===player&&enemy.updateGoblinRush(target,world,TILE_SIZE,walls,activeEnemies,enemyBombs,moveFrames);
+            if(target!==player){enemy.rushFrames=enemy.swoopFrames=0;enemy.wantRush=false;}
+            const landed=swooping||rushing?false:enemy.updateCombatMovement(target,world,TILE_SIZE,walls,activeEnemies,moveFrames);
+            enemy.updateSlimeAttack(target,enemyProjectiles,landed);
+            enemy.updateSkeletonAttack(target,enemyProjectiles,attackFrames);
+            enemy.updateGoblinAttack(target,enemyProjectiles,attackFrames);
             if (encounter) recoverEnemy(enemy,encounter.activeRoom,world,walls,player,activeEnemies,TILE_SIZE,frameScale);
         }
-        for (const shot of enemyProjectiles) shot.update(frameScale, walls, world, TILE_SIZE, player);
+        for(const shot of enemyProjectiles){
+            redirectShot(shot,player,spellCaster.effects,hostileFrames,camera.viewBounds);
+            shot.update(shot.friendly?frameScale:hostileFrames,walls,world,TILE_SIZE,player,activeEnemies,dropXp);
+        }
+        player.repelShots=false;
+        if(!tutorial&&!inTown)updateTrinity(player,inventory,spellCaster,activeEnemies,frameScale,walls);
         enemyProjectiles = enemyProjectiles.filter(shot => !shot.done);
-        for (const bomb of enemyBombs) bomb.update(frameScale, player, walls, world, TILE_SIZE);
+        for (const bomb of enemyBombs) bomb.update(hostileFrames, player, walls, world, TILE_SIZE);
         enemyBombs = enemyBombs.filter(bomb => !bomb.done);
         // In town, spells land on the villagers instead (they react but never get hurt).
         spellCaster.update(frameScale, worldWidth(), worldHeight(), inTown ? villagers : activeEnemies, dropXp);
@@ -1441,9 +1549,13 @@ function draw() {
             const wiggling = [65, 68, 83, 87].some(code => keyIsDown(code));
             hidingBarrels.update(frameScale, wiggling, villagers);
         }
-        bossCaster.update(frameScale, worldWidth(), worldHeight(), [bossTarget]);
+        bossCaster.update(hostileFrames, worldWidth(), worldHeight(), [bossTarget]);
         const completedRoom=encounter?.activeRoom;
+        if(completedRoom&&!enemies.some(e=>e.roomId===completedRoom.id&&e.isAlive()&&!e.friendly)){
+            for(const e of enemies)if(e.roomId===completedRoom.id&&e.friendly&&e.isAlive()){e.friendly=false;e.takeDamage(e.health);dropXp(e);}
+        }
         if (encounter?.clearIfEmpty(enemies)) {
+            if(completedRoom&&!tutorial){lastClearedRoom=completedRoom;player.xpRooms=Math.max(0,(player.xpRooms??0)-1);player.fortuneRooms=Math.max(0,(player.fortuneRooms??0)-1);}
             enemyProjectiles = [];
             enemyBombs = [];
             bossCaster.effects = [];
@@ -1462,6 +1574,7 @@ function draw() {
             if (message) showMessage(message, 180);
         }
         updateInteractPrompt();
+        tickBuffs(player,frameScale);
         player.updateBuffs(frameScale);
         lightOrb.update(player, frameScale, walls);
         for (const torch of torches) torch.update(frameScale);
@@ -1471,7 +1584,8 @@ function draw() {
         const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
         camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale,dungeonValue("cameraEase",0.08));
         if (!player.stats.isAlive()) {
-            if (tutorial) {
+            if (spellTest) {startSpellTest();}
+            else if (tutorial) {
                 // Practice is repeatable without triggering the real floor-death flow.
                 player.stats.heal(player.stats.maxHealth);
                 player.stats.restoreMana(player.stats.maxMana);
@@ -1566,6 +1680,7 @@ function draw() {
     push();
     camera.apply();
     spellCaster.display(view);
+    if(!inTown)drawEquipmentEffects(player,inventory,walls);
     bossCaster.display(view);
     if (boss && encounter?.activeRoom===bossRoom) boss.displayWarnings();
     lightOrb.display();
@@ -1687,7 +1802,7 @@ function getLights() {
         .sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 
     const orbLights = lightOrb.getLights().map(light => tuneLight(light,
-        gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")));
+        gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")*(1+(player.gearLight??0))));
     return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
         ...(boss ? boss.getLights() : []),
         ...(inTown ? villagers.flatMap(villager => villager.getLights()) : [])].map(toScreen)
@@ -1735,7 +1850,7 @@ function keyPressed(event) {
     if (parodyAd) { if ((pressedKey === " " || event?.code === "Space") && !event?.repeat && parodyAd.click()) finishParodyAd(); return false; }
     // The Game Over screen takes every key until the player heads back to town.
     if (gameOver) {
-        if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) showParodyAd(respawnAfterDeath);
+        if ((!event || !event.repeat) && gameOver.handleKey(pressedKey)) finishDeathScreen();
         return false;
     }
     const controlKey = event && event.code === "Space" ? " " : pressedKey;
@@ -1813,7 +1928,7 @@ function keyPressed(event) {
             return false;
         }
         // OS key repeat must not compete with our controlled A/D hold logic.
-        if (event && event.repeat && ["w", "s", "a", "d"].includes(pressedKey)) {
+        if (event && event.repeat && ["w", "s", "a", "d", "y"].includes(pressedKey)) {
             return false;
         }
         if (["w", "s"].includes(pressedKey)) heldSliderFrames = 0;
@@ -1856,6 +1971,9 @@ function keyPressed(event) {
             applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
+                if (!spellTest && (item.retired || (spellSchool(item.id) && spellSchool(item.id)!==selectedClass))) {
+                    showMessage("This spell is not available to your class",100);return false;
+                }
                 if (!spellCaster.cast(item.id, player, null, encounter ? encounter.targets(enemies) : enemies)) {
                     hotkeyMessage = spellCaster.cooldownRemaining(item.id) > 0
                         ? item.name + " is recharging"
@@ -1870,7 +1988,7 @@ function keyPressed(event) {
             }
             const result = useItem(item.id, {
                 player, inventory, enemies: inTown ? villagers : encounter ? encounter.targets(enemies) : enemies,
-                walls, effects: spellCaster.effects, onDefeat: dropXp
+                walls, dungeonMap, effects: spellCaster.effects, onDefeat: dropXp
             });
             // Fire bombs in town catch villagers, not enemies.
             if (inTown) result.message = result.message.replace("enemies", "villagers").replace("enemy", "villager");

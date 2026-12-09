@@ -79,7 +79,7 @@ export class DeveloperMenu {
                 config.define("Developer controls." + key, label, initial, min, max, step, { integer: true });
             }
             config.load(storage);
-            if (inventory) this.addPage("Inventory", ITEM_CATALOG.map(item => ({
+            if (inventory) this.addPage("Inventory", ITEM_CATALOG.filter(item=>!item.retired).map(item => ({
                 label: item.name, value: () => inventory.getQuantity(item.id),
                 change: dir => inventory.setQuantity(item.id, inventory.getQuantity(item.id) + dir)
             })));
@@ -90,7 +90,7 @@ export class DeveloperMenu {
 
     /** @returns {number} Inventory rows shown after the movement settings. */
     get itemRowCount() {
-        return this.inventory ? ITEM_CATALOG.length : 0;
+        return this.inventory ? ITEM_CATALOG.filter(item=>!item.retired).length : 0;
     }
 
     /** @returns {number} Total rows: movement settings, then items. */
@@ -171,9 +171,9 @@ export class DeveloperMenu {
 
     addConfigurationPage() {
         this.addPage("Save Settings", [
-            { label: "Download settings", action: () => { downloadDefaults(this.config.snapshot()); this.status = "Settings downloaded"; } },
+            { label: "Download settings", action: () => { downloadDefaults(this.config.repositoryDefaults()); this.status = "Settings downloaded"; } },
             { label: "Save as global defaults", confirm: true, action: async () => {
-                try { this.status = await saveGlobalDefaults(this.config.snapshot()); }
+                try { this.status = await saveGlobalDefaults(this.config.repositoryDefaults()); }
                 catch { this.status = "Could not save defaults"; }
             } },
             { label: "Import settings", action: () => this.importFile() },

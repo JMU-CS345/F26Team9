@@ -62,6 +62,21 @@ export class GameSettings {
         return values;
     }
 
+    // The shared file is sparse. Keep existing key order and only append new overrides.
+    repositoryDefaults() {
+        const values = {};
+        const keys = new Set([...Object.keys(this.defaults), ...this.definitions.keys()]);
+        for (const key of keys) {
+            const def = this.definitions.get(key);
+            if (!def) { values[key] = this.defaults[key]; continue; }
+            if (def.sessionOnly) continue;
+            const value = this.get(key);
+            const initial = this.normalize(key, def.initial) ?? def.initial;
+            if (Object.hasOwn(this.defaults, key) || value !== initial) values[key] = value;
+        }
+        return values;
+    }
+
     // Validate the whole file before replacing any active configuration.
     import(values) {
         if (!values || typeof values !== "object" || Array.isArray(values)) return false;

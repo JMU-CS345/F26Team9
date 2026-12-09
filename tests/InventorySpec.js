@@ -18,7 +18,7 @@ describe("Inventory item counts and hotkeys", function () {
         const inv = new Inventory(disk);
         inv.setQuantity("mana_potion", 2);
         inv.setQuantity("fire_bolt", 1);
-        inv.setQuantity("ice_shard", 1);
+        inv.setQuantity("mind_split", 1);
         return inv;
     }
 
@@ -86,8 +86,8 @@ describe("Inventory item counts and hotkeys", function () {
     it("replaces an existing binding but leaves both items owned", function () {
         const inv = stocked();
         inv.assign("fire_bolt", "h");
-        inv.assign("ice_shard", "h");
-        expect(inv.getAssigned("h").id).toBe("ice_shard");
+        inv.assign("mind_split", "h");
+        expect(inv.getAssigned("h").id).toBe("mind_split");
         expect(inv.getQuantity("fire_bolt")).toBe(1);
     });
 
@@ -107,10 +107,10 @@ describe("Inventory item counts and hotkeys", function () {
         expect(inv.ownedItems().length).toBe(2);
     });
 
-    it("clamps developer item quantities to 0–9", function () {
+    it("clamps developer item quantities to 0–99", function () {
         const inv = stocked();
         inv.setQuantity("lightning", 200);
-        expect(inv.getQuantity("lightning")).toBe(9);
+        expect(inv.getQuantity("lightning")).toBe(99);
         inv.setQuantity("lightning", -3);
         expect(inv.getQuantity("lightning")).toBe(0);
     });
@@ -266,16 +266,16 @@ describe("TAB menu WASD and Space assignment flow", function () {
 
     it("enforces equipment restrictions and preserves equipped items across reloads", function () {
         const { inventory, storage } = fixture();
-        inventory.add("arcane_staff");
-        const slot = inventory.findSlot("arcane_staff");
-        expect(inventory.assign("arcane_staff", "h")).toBe(false);
+        inventory.add("arcane_ring");
+        const slot = inventory.findSlot("arcane_ring");
+        expect(inventory.assign("arcane_ring", "h")).toBe(false);
         expect(inventory.swapSlots("bag:2", "gear:0")).toBe(false);
         expect(inventory.swapSlots(slot, "gear:0")).toBe(true);
-        expect(inventory.isEquipped("arcane_staff")).toBe(true);
+        expect(inventory.isEquipped("arcane_ring")).toBe(true);
         expect(inventory.readSlot(slot)).toBe(null);
         const restored = new Inventory(storage);
-        expect(restored.isEquipped("arcane_staff")).toBe(true);
-        restored.setQuantity("arcane_staff", 0);
+        expect(restored.isEquipped("arcane_ring")).toBe(true);
+        restored.setQuantity("arcane_ring", 0);
         expect(restored.readSlot("gear:0")).toBe(null);
     });
 
@@ -293,11 +293,11 @@ describe("TAB menu WASD and Space assignment flow", function () {
 
     it("migrates old saves without losing gear or creating duplicate slots", function () {
         const { storage } = fixture();
-        storage.setItem("mageQuestInventory_v3", JSON.stringify({ quantities: { arcane_staff: 1, fire_bolt: 1 },
-            bindings: { h: "arcane_staff", j: "fire_bolt" } }));
+        storage.setItem("mageQuestInventory_v3", JSON.stringify({ quantities: { arcane_ring: 1, fire_bolt: 1 },
+            bindings: { h: "arcane_ring", j: "fire_bolt" } }));
         const restored = new Inventory(storage);
         expect(restored.getAssigned("h")).toBe(null);
-        expect(restored.isEquipped("arcane_staff")).toBe(true);
+        expect(restored.isEquipped("arcane_ring")).toBe(true);
         expect(restored.getAssigned("j").id).toBe("fire_bolt");
         expect(restored.bag.every(id => id === null)).toBe(true);
     });

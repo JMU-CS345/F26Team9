@@ -134,14 +134,14 @@ describe('Floor boss overhaul',()=>{
         try {
             expect(gameSettings.set(key,17)).toBeTrue();
             const saved=gameSettings.snapshot();gameSettings.reset(key);
-            expect(gameSettings.get(key)).toBe(24);
+            expect(gameSettings.get(key)).toBe(40);
             expect(gameSettings.import(saved)).toBeTrue();expect(gameSettings.get(key)).toBe(17);
             expect(gameSettings.get('Enemies.skeleton.health')).toBe(old['Enemies.skeleton.health']);
         } finally {gameSettings.import(old);}
     });
     it('registers separate configurable boss phase and projectile values',()=>{
         expect(gameSettings.get('Minibosses.skeleton.Patterns.phase')).toBeCloseTo(1/3,4);
-        expect(gameSettings.get('Minibosses.skeleton.Patterns.cap')).toBe(24);
+        expect(gameSettings.get('Minibosses.skeleton.Patterns.cap')).toBe(40);
         expect(gameSettings.get('Minibosses.slime.Patterns.cap')).toBe(30);
     });
 });
