@@ -163,7 +163,7 @@ function finishParodyAd() {
     if (continuation) continuation();
 }
 const sodaBubbles = new BubbleStorm();
-// The general store's barrels, which the player can hide in.
+// Every barrel in town, which the player can hide in.
 let hidingBarrels = new HidingBarrels();
 let critterSheets = {};
 // True while the player is in the town, false while they are in the dungeon.
@@ -258,7 +258,7 @@ function setup() {
     townRenderer = new TownRenderer(townAssets.ground, townAssets.canopy, townAssets.posts, townAssets.strands);
     townMap = new TownMap(town, townAssets.map);
     sodaMachine = town.sodaMachine ? new SodaMachine(town.sodaMachine) : null;
-    hidingBarrels = new HidingBarrels(town.barrels);
+    hidingBarrels = new HidingBarrels(town.hidingSpots);
     const villagerSprites = Object.fromEntries(Object.entries(villagerSheets)
         .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
     villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));

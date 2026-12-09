@@ -11,11 +11,12 @@ export const BARREL_LINES = [
 export const POP_OUT_LINES = [
     "AAAH! It was a PERSON?!",
     "I KNEW that barrel was alive!",
-    "Get out of the spice barrel!"
+    "Get out of that barrel!"
 ];
 
 /**
- * The spice barrels in the general store, which the player can hide in.
+ * The barrels around town, and the spice barrels in the general store,
+ * which the player can hide in.
  * While hidden the player cannot move or cast; pressing a movement key only
  * makes the lid wiggle. The nearest villager walks over to stare at it, and
  * anyone close by comments. Purely for fun.

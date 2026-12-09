@@ -65,6 +65,15 @@ describe("Town collision and entrance", function () {
         expect(town.collider.isSolid(0, 0)).toBe(true);
     });
 
+    it("lets the player hide in every barrel, but only maps the store's", function () {
+        const data = { width: 30, height: 30, cellSize: 5, spawn: [5, 5],
+            entrance: { x: 0, y: 0, w: 1, h: 1 },
+            barrels: [[10, 10]], outdoorBarrels: [[20, 20], [25, 5]] };
+        const town = new Town(data, new Uint8Array(36));
+        expect(town.barrels).toEqual([[10, 10]]);
+        expect(town.hidingSpots).toEqual([[10, 10], [20, 20], [25, 5]]);
+    });
+
     it("sorts lantern posts by where they meet the ground", function () {
         const post = new Lantern(100, 200, "l");
         expect(post.isPost).toBe(true);

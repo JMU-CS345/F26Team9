@@ -26,8 +26,12 @@ export class Town {
         this.critters = data.critters || {};
         // The soda machine in the library: {x, y, w, h} of its art, or null. See sodaMachine.js.
         this.sodaMachine = data.sodaMachine || null;
-        // Centers of the store's barrels, [x, y], that the player can hide in. See hidingBarrels.js.
+        // Centers of the store's barrels, [x, y]. The town map marks these. See hidingBarrels.js.
         this.barrels = data.barrels || [];
+        // Centers of the barrels around town, [x, y], outside the store.
+        this.outdoorBarrels = data.outdoorBarrels || [];
+        // Every barrel the player can hide in: the store's and the ones around town.
+        this.hidingSpots = [...this.barrels, ...this.outdoorBarrels];
 
         const cellSize = data.cellSize;
         // Lantern posts are thin and stand at the edges of streets; let the player walk past
