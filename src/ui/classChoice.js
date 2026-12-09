@@ -5,13 +5,21 @@ import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu } from "./pix
 
 /** Keyboard-only starting class selection. */
 export class ClassChoice {
+    static CONTINUE = "continue";
+
     constructor() {
         this.classes = ["Earth", "Mind", "Fire"];
         this.selected = 0;
+        // Saved progress from SaveGame.load(), offered on C. Null when there is none.
+        this.saved = null;
     }
 
-    /** Moves the highlight with A/D; returns the class only when confirmed. */
+    /**
+     * Moves the highlight with A/D; returns the class only when confirmed, or
+     * ClassChoice.CONTINUE when C resumes a saved game.
+     */
     handleKey(key) {
+        if (key === "c" && this.saved) return ClassChoice.CONTINUE;
         if (key === "a") this.selected = Math.max(0, this.selected - 1);
         if (key === "d") this.selected = Math.min(this.classes.length - 1, this.selected + 1);
         return key === " " ? this.classes[this.selected] : null;
@@ -23,9 +31,10 @@ export class ClassChoice {
         noStroke();
         fill(0, 0, 0, 175);
         rect(0, 0, width, height);
-        fitMenu(420, 335);
-        const top = height / 2 - 167;
-        pixelPanel(width / 2 - 210, top, 420, 335);
+        const panelHeight = this.saved ? 365 : 335;
+        fitMenu(420, panelHeight);
+        const top = height / 2 - Math.floor(panelHeight / 2);
+        pixelPanel(width / 2 - 210, top, 420, panelHeight);
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
@@ -70,6 +79,13 @@ export class ClassChoice {
         text("Choose", width / 2 - 47, y);
         keycap("SPACE", width / 2 + 27, y, 65);
         text("Confirm", width / 2 + 99, y);
+        if (this.saved) {
+            const name = this.saved.wizardClass === "Earth" ? "Rock" : this.saved.wizardClass;
+            keycap("C", width / 2 - 150, y + 32);
+            textAlign(LEFT, CENTER);
+            text("Continue: " + name + " mage, Lv " + this.saved.stats.level
+                + ", dungeon floor " + this.saved.dungeonLevel, width / 2 - 127, y + 32);
+        }
         pop();
     }
 }

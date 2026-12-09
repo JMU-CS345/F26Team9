@@ -45,6 +45,7 @@ import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox, UI, instructionBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
+import { SaveGame } from "./progression/saveGame.js";
 import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
 import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
@@ -132,6 +133,8 @@ let gameOver = null;
 let shop = null;
 // Permanent upgrades, bought with XP and kept through death and between runs.
 let upgrades;
+// The run's class, stats, and dungeon level, saved at checkpoints and resumed in town.
+let saveGame;
 
 // The town hub: its layout, its art, and the files they load from.
 let town;
@@ -263,6 +266,8 @@ function setup() {
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
+    saveGame = new SaveGame();
+    classChoice.saved = saveGame.load();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
     developerMenu.addAction("Teleport to town", teleportToTown);
     window.addEventListener("blur", () => { developerMenu.heldKey = null; });
@@ -308,6 +313,7 @@ function createWorld(skipEntrance = false, testArena = null) {
     inTown = false;
     lastSafePosition = null;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
+    saveProgress();
     // A new seed every time, so each run gets a different layout.
     const seed = Date.now() >>> 0;
     const random = createRandom(seed);
@@ -430,6 +436,7 @@ function syncEnemies() {
 function enterTown() {
     tutorial = null;
     inTown = true;
+    saveProgress();
     lastSafePosition = null;
     specialRooms = null;
     world = town;
@@ -1183,8 +1190,33 @@ function drawDebugGeometry() {
     pop();
 }
 
+/**
+ * Saves the run at a checkpoint. Does nothing before a class is chosen or
+ * during the tutorial, so a new game is saved only once the tutorial ends.
+ */
+function saveProgress() {
+    if (selectedClass === null || tutorial) return;
+    saveGame.save({ stats: player.stats, dungeonLevel, bossesDefeated, bossOrder });
+}
+
+/** Resumes a saved game in town, with full health and mana. */
+function continueGame(saved) {
+    selectedClass = saved.wizardClass;
+    SaveGame.restoreStats(player.stats, saved);
+    dungeonLevel = saved.dungeonLevel;
+    bossesDefeated = saved.bossesDefeated;
+    if (saved.bossOrder) bossOrder = saved.bossOrder;
+    statBars = new StatBars(player.stats);
+    enterTown();
+    arriveTimer = ARRIVE_FRAMES;
+    showMessage("Welcome back! The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+}
+
 /** Applies the class and sets up the new player's starting kit. */
 function chooseClass(name) {
+    // A new game replaces any saved one.
+    saveGame.clear();
+    classChoice.saved = null;
     selectedClass = name;
     player.stats.applyClass(selectedClass);
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
@@ -1694,7 +1726,8 @@ function keyPressed(event) {
     if (selectedClass === null) {
         if (!event || !event.repeat) {
             const choice = classChoice.handleKey(event && event.code === "Space" ? " " : pressedKey);
-            if (choice) chooseClass(choice);
+            if (choice === ClassChoice.CONTINUE) continueGame(classChoice.saved);
+            else if (choice) chooseClass(choice);
         }
         return false;
     }
