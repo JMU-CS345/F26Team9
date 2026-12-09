@@ -42,12 +42,12 @@ function buildInfo() {
             details: "Shoots a fast shard of ice the way you are facing, dealing 1 damage to the first enemy it hits."
         },
         lightning: {
-            summary: "Spell: strikes everything in a line",
-            details: "Calls a bolt of lightning in front of you that deals 2 damage to every enemy along it."
+            summary: "Spell: instant bolt",
+            details: "Calls a bolt of lightning in front of you that hits the first enemy along it."
         },
         heal_spell: {
             summary: "Spell: restores " + HEAL_AMOUNT + " HP",
-            details: "Heals you for " + HEAL_AMOUNT + " health using mana instead of a potion."
+            details: "Heals you for " + HEAL_AMOUNT + " health gradually over eight seconds using mana instead of a potion."
         },
         mind_spike: {
             summary: "Spell: a fast psychic bolt",
@@ -80,6 +80,7 @@ let info = null;
 
 /** @returns {string} A short note on what an item does, for notifications. */
 export function describeItem(item) {
+    if(item.description) return item.description;
     if (item.type === "gear") return buildInfo()[item.id]?.summary ?? item.type;
     info ??= buildInfo();
     if (item.id === "heal_spell") return "Spell: restores " + gameSettings.get("Spells.heal_spell.heal") + " HP";
@@ -88,9 +89,10 @@ export function describeItem(item) {
 
 /** @returns {string} A full sentence or two on what an item does. */
 export function itemDetails(item) {
+    if(item.description) return item.description;
     if (item.type === "gear") return buildInfo()[item.id]?.details ?? "";
     info ??= buildInfo();
-    if (item.id === "heal_spell") return "Heals you for " + gameSettings.get("Spells.heal_spell.heal") + " health using mana instead of a potion.";
+    if (item.id === "heal_spell") return "Heals you for " + gameSettings.get("Spells.heal_spell.heal") + " health gradually over eight seconds using mana instead of a potion.";
     const details = info[item.id] ? info[item.id].details : "";
     const damage = gameSettings.get("Spells." + item.id + ".damage");
     return damage === undefined ? details : details.replace(/\d+ damage/, damage + " damage");

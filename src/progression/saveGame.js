@@ -26,6 +26,9 @@ export class SaveGame {
     save({ stats, dungeonLevel, bossesDefeated, bossOrder }) {
         const data = { wizardClass: stats.wizardClass, dungeonLevel, bossesDefeated, bossOrder, stats: {} };
         for (const field of STAT_FIELDS) data.stats[field] = stats[field];
+        // Equipment is saved by Inventory, not as permanent stat growth.
+        data.stats.maxHealth -= stats.gearHealth ?? 0;
+        data.stats.maxMana -= stats.gearMana ?? 0;
         try {
             this.storage.setItem(this.storageKey, JSON.stringify(data));
         } catch (error) {
@@ -66,6 +69,8 @@ export class SaveGame {
      * @param {Object} data - Progress returned by load().
      */
     static restoreStats(stats, data) {
+        stats.gearHealth = 0;
+        stats.gearMana = 0;
         stats.applyClass(data.wizardClass);
         for (const field of STAT_FIELDS) stats[field] = data.stats[field];
         stats.health = stats.maxHealth;

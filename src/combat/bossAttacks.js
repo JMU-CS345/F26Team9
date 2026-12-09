@@ -24,7 +24,7 @@ export class BossShot extends EnemyProjectile {
             return;
         }
         this.splashFrames=Math.max(0,(this.splashFrames??0)-time);
-        if(this.homing && !this.done && player?.stats?.isAlive()) {
+        if(this.homing && !this.deflected && !this.done && player?.stats?.isAlive()) {
             this.turnTime-=time;
             if(this.turnTime<=0) {
                 const target=Math.atan2(player.y+player.size/2-this.y,player.x+player.size/2-this.x);

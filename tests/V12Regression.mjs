@@ -76,7 +76,7 @@ for(let i=0;i<3;i++){
     const close=new ParodyAd(i,null);close.stage=2;close.x=.86;close.y=.28;assert.ok(close.click());
 }
 const skeleton=new Enemy(0,0,{}, {type:"skeleton",balance:gameSettings,random:()=>.99});skeleton.enhancedCombat=true;skeleton.throwCooldown=0;const shots=[];
-skeleton.updateSkeletonAttack(new Player(100,0),shots,1);assert.equal(shots.length,3);assert.ok(skeleton.throwCooldown>=144&&skeleton.throwCooldown<=216);
+skeleton.updateSkeletonAttack(new Player(100,0),shots,1);assert.equal(shots.length,gameSettings.get("Enemies.skeleton.primaryCount"));assert.ok(skeleton.throwCooldown>=gameSettings.get("Enemies.skeleton.attackMin")&&skeleton.throwCooldown<=gameSettings.get("Enemies.skeleton.attackMax"));
 const bat=new Enemy(0,0,{}, {type:"bat",balance:gameSettings,random:()=>.5});bat.enhancedCombat=true;const player=new Player(100,0);
 assert.equal(bat.updateBatSwoop(player,{},25,{},[],1,[]),false);assert.ok(bat.swoopCooldown>=35&&bat.swoopCooldown<=108);
 const caster=new SpellCaster({},gameSettings);player.x=0;player.y=0;player.direction="east";

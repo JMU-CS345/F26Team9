@@ -1,3 +1,4 @@
+import { gameSettings } from "../src/config/gameSettings.js";
 import { Chest, rollChestLoot, spawnChests, LOOT_TABLE, MIN_CHESTS, MAX_CHESTS, VAULT_BONUS_GOLD } from "../src/world/chest.js";
 import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
 import { Player } from "../src/entities/player.js";
@@ -64,31 +65,32 @@ describe("Chests", function () {
         const inventory = new Inventory(memoryStorage());
         const reward = rollChestLoot(sequence(0, 0), inventory);
         expect(reward.type).toBe("gold");
-        expect(reward.amount).toBe(15);
+        expect(reward.amount).toBe(gameSettings.get("Drops & objects.goldMin"));
     });
 
-    it("can roll a healing potion, which is no longer a starting item", function () {
+    it("can roll a healing potion from a brown chest", function () {
         const inventory = new Inventory(memoryStorage());
-        const total = LOOT_TABLE.reduce((sum, e) => sum + e.weight, 0);
-        const reward = rollChestLoot(sequence(30 / total, 0), inventory);
-        expect(reward).toEqual({ type: "item", id: "healing_potion" });
+        expect(rollChestLoot(sequence(.2,0,0),inventory)).toEqual({type:"item",id:"healing_potion"});
     });
 
-    it("turns gear the player already owns into gold", function () {
+    it("never gives already-owned equipment or another class's spells", function () {
         const inventory = new Inventory(memoryStorage());
-        inventory.setQuantity("arcane_staff", 1);
-        inventory.setQuantity("swift_boots", 1);
-        const total = LOOT_TABLE.reduce((sum, e) => sum + e.weight, 0);
-        const gearRoll = (25 + 20 + 20 + 15 + 1) / total;
-        expect(rollChestLoot(sequence(gearRoll, 0), inventory).type).toBe("gold");
+        inventory.startNewGame("fire_bolt");
+        for (const item of ITEM_CATALOG.filter(i=>i.type==="gear"&&!i.retired)) inventory.add(item.id);
+        for (let i=0;i<100;i++) {
+            const reward=rollChestLoot(createRandom(i+1),inventory,false,"gold");
+            if(reward.type==="item") {
+                const item=inventory.getItem(reward.id);
+                expect(item.type).not.toBe("gear");
+                expect(!item.school||item.school==="Fire").toBeTrue();
+            }
+        }
     });
 
-    it("gives an unowned gear item from the gear roll", function () {
+    it("gives unowned equipment from the gear roll", function () {
         const inventory = new Inventory(memoryStorage());
-        inventory.setQuantity("arcane_staff", 1);
-        const total = LOOT_TABLE.reduce((sum, e) => sum + e.weight, 0);
-        const reward = rollChestLoot(sequence((25 + 20 + 20 + 15 + 1) / total, 0), inventory);
-        expect(reward).toEqual({ type: "item", id: "swift_boots" });
+        const reward=rollChestLoot(sequence(.99,0,0),inventory,false,"brown");
+        expect(inventory.getItem(reward.id).type).toBe("gear");
     });
 
     it("vault chests always hold an item plus bonus gold", function () {
@@ -124,7 +126,7 @@ describe("Inventory gold and item helpers", function () {
         expect(inventory.getQuantity("fire_bomb")).toBe(1);
         expect(inventory.consume("fire_bomb")).toBe(true);
         expect(inventory.consume("fire_bomb")).toBe(false);
-        inventory.setQuantity("fire_bomb", 9);
+        inventory.setQuantity("fire_bomb", 99);
         expect(inventory.add("fire_bomb")).toBe(false);
     });
 

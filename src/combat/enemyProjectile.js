@@ -51,7 +51,7 @@ export class EnemyProjectile {
     }
 
     /** Small substeps prevent fast throws from passing through thin walls. */
-    update(frameScale, walls, world, tileSize, player = null) {
+    update(frameScale, walls, world, tileSize, player = null, enemies = [], onDefeat = null) {
         if (this.done) return;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 1;
         if (!time) return;
@@ -77,7 +77,10 @@ export class EnemyProjectile {
             } else {
                 this.x = nextX;
                 this.y = nextY;
-                if (this.hitsPlayer(player)) {
+                const victim=enemies.find(e=>e.isAlive()&&((this.friendly&&!e.friendly)||(!this.friendly&&e.friendly)||this.alternateTarget===e)&&
+                    Math.hypot(this.x-e.x-e.size/2,this.y-e.y-e.size/2)<=this.radius+e.size*.35);
+                if(victim){victim.takeDamage(this.damage,{x:this.x,y:this.y});if(!victim.isAlive())onDefeat?.(victim);this.done=true;}
+                if (!this.done && !this.friendly && this.hitsPlayer(player)) {
                     player.takeDamage(this.damage);
                     if (this.knockback || this.disruption) player.applyKnockback?.(this.dx, this.dy,
                         this.knockback, this.disruption, this.control, this.sway);

@@ -86,7 +86,7 @@ export function registerEnemy(type, spriteRow, liftedFrame = false, attacks = []
             define(attack + ".size", "Projectile size", 16, 8, 40, 2, 2);
             define(attack + ".radius", "Projectile collision radius", slime ? 4 : 3, 1, 25, 1);
             define(attack + ".brightness", "Projectile brightness (x)", 1, 0, 3, 0.05, 3);
-            define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 3600, 5);
+            define(attack + ".life", "Lifetime (frames)", slime ? 200 : 80, 5, 7200, 5);
             define(attack + ".cooldown", slime ? "Hop pause (frames)" : "Cooldown (frames)", slime ? 45 : attack === "sword" ? 120 : 150, 5, 1800, 5);
             define(attack + ".range", slime ? "Attack range (0 = unlimited)" : "Attack range", slime ? 0 : 220, slime ? 0 : 5, 1200, 10);
             if (attack === "sword") define("sword.spinRate", "Bone spin (degrees/frame)", 18, 0, 90, 1);
@@ -336,6 +336,7 @@ export class Enemy extends Entity {
             const a = angle + (i - (count - 1) / 2) * spread;
             const shot = new EnemyProjectile(x, y, Math.cos(a), Math.sin(a), kind, this.damage * this.setting((kind === "bone" ? "sword" : kind) + ".damage", 1), this.projectileOptions(kind));
             shot.roomId = this.roomId;
+            shot.friendly=Boolean(this.friendly);shot.alternateTarget=this.alternateTarget;
             projectiles.push(shot);
         }
     }
@@ -869,6 +870,11 @@ export class Enemy extends Entity {
         }
         push();
         if (this.hitFlash > 0) tint(255, 60, 60);
+        else if(this.friendly)tint(155,220,255);
+        else if(this.pacified&&this.type==="skeleton")tint(130,130,130);
+        if(this.pacified&&this.type==="goblin") {
+            translate(0,(this.y+this.size)*.25);scale(1,.75);
+        }
         super.display();
         pop();
     }

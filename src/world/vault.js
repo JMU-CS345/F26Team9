@@ -47,7 +47,7 @@ export class Vault {
      * @param {string} lockType - "key", "plates", or "lever".
      * @param {number} tileSize - World pixels per tile.
      */
-    constructor(data, lockType, tileSize) {
+    constructor(data, lockType, tileSize, random=Math.random) {
         this.data = data;
         this.lockType = lockType;
         this.tileSize = tileSize;
@@ -56,7 +56,7 @@ export class Vault {
 
         const centerX = (data.chestTile ? data.chestTile[0] + 0.5 : data.x + data.w / 2) * tileSize;
         const centerY = (data.chestTile ? data.chestTile[1] + 0.5 : data.y + data.h / 2) * tileSize;
-        this.chest = new Chest(centerX, centerY, true);
+        this.chest = new Chest(centerX, centerY, true, random);
 
         // Key lock.
         this.key = null;           // {x, y} while on the floor.
@@ -434,7 +434,7 @@ export function createVaults(world, tileSize, walls, random = Math.random, used 
             if (plateTiles.length < PLATE_STYLES.length) type = "key"; // Room too small or crowded.
         }
 
-        const vault = new Vault(data, type, tileSize);
+        const vault = new Vault(data, type, tileSize, random);
         if (walls) walls.addGate(vault.gate);
 
         // Rooms other than this vault's, nearest first.

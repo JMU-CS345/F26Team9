@@ -38,7 +38,7 @@ describe("Town shop", function () {
 
     it("does not charge for an item the player can't carry", function () {
         const inventory = newInventory(100);
-        inventory.setQuantity("healing_potion", 9);
+        inventory.setQuantity("healing_potion", 99);
         expect(buyItem(inventory, "healing_potion", 25).ok).toBe(false);
         expect(inventory.gold).toBe(100);
     });
