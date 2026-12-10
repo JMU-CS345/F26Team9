@@ -1,7 +1,8 @@
-import { UI, pixelPanel, pixelBox, selectionArrow, fitMenu, menuPoint, inRect } from "./pixelUI.js";
+import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.js";
+import { fitText } from "./textScale.js";
 
 /**
- * A joke real-money store, opened from the Settings menu. Nothing can ever be
+ * A joke real-money store, opened from the pause menu. Nothing can ever be
  * bought: every purchase is "declined" with a different excuse.
  */
 export const PREMIUM_OFFERS = [
@@ -29,18 +30,32 @@ export function formatPrice(amount) {
     return "$" + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// Brighter gold for highlights, and the store's "overpriced" red.
+const GOLD = [235, 200, 110];
+const PRICE_RED = [230, 110, 100];
+const GEM_COLORS = [[110, 200, 235], [200, 120, 235], [235, 200, 110], [120, 220, 150], [235, 120, 140]];
+
+/**
+ * The store screen: a header bar with the sale timer and wallet, then the
+ * offers as cards in a grid, in the same style as the pause menu and the
+ * Battle Pass. Works with keys (WASD or arrows, SPACE to buy, ESC/TAB back)
+ * or the mouse (click a card to buy, the Back button or outside to leave).
+ */
 export class PremiumStore {
-    static PANEL_WIDTH = 560;
-    static ROW_HEIGHT = 48;
-    static ROW_GAP = 8;
-    static TOP = 96;
-    static BOTTOM = 76;
+    static W = 900;
+    static H = 580;
+    static COLS = 4;
+    static CARD_W = 196;
+    static CARD_H = 196;
+    static GAP = 14;
 
     constructor() {
         this.isOpen = false;
         this.selected = 0;
         this.message = "";
+        this.messageAt = -Infinity;
         this.declines = 0;
+        this.hoverPoint = null;
     }
 
     /** Opens the store with the first offer highlighted. */
@@ -55,8 +70,27 @@ export class PremiumStore {
         const offer = PREMIUM_OFFERS[index];
         if (!offer) return { ok: false, message: "" };
         this.message = DECLINE_MESSAGES[this.declines % DECLINE_MESSAGES.length];
+        this.messageAt = typeof millis === "function" ? millis() : 0;
         this.declines++;
         return { ok: false, message: this.message };
+    }
+
+    /**
+     * Moves the highlight around the grid. A/D step through the offers in
+     * order; W/S move a row, wrapping from the top to the last offer and from
+     * the bottom row back to the first.
+     */
+    move(key) {
+        const count = PREMIUM_OFFERS.length, cols = PremiumStore.COLS;
+        const i = this.selected;
+        if (["a", "arrowleft"].includes(key)) this.selected = (i - 1 + count) % count;
+        else if (["d", "arrowright"].includes(key)) this.selected = (i + 1) % count;
+        else if (["w", "arrowup"].includes(key)) this.selected = i - cols >= 0 ? i - cols : count - 1;
+        else if (["s", "arrowdown"].includes(key)) {
+            const lastRow = Math.floor((count - 1) / cols);
+            if (i + cols < count) this.selected = i + cols;
+            else this.selected = Math.floor(i / cols) === lastRow ? 0 : count - 1;
+        }
     }
 
     /**
@@ -66,32 +100,39 @@ export class PremiumStore {
      */
     handleKey(key) {
         if (!this.isOpen) return false;
-        const count = PREMIUM_OFFERS.length;
-        if (["w", "arrowup"].includes(key)) this.selected = (this.selected - 1 + count) % count;
-        else if (["s", "arrowdown"].includes(key)) this.selected = (this.selected + 1) % count;
-        else if (key === " " || key === "enter") this.purchase(this.selected);
+        if (key === " " || key === "enter") this.purchase(this.selected);
         else if (["tab", "escape", "x"].includes(key)) this.isOpen = false;
+        else this.move(key);
         return true;
     }
 
-    /** Panel rectangle and each offer's row, in unscaled menu coordinates. */
+    /** Panel, header, each offer's card, and the Back button, in unscaled menu coordinates. */
     layout() {
-        const rowsHeight = PREMIUM_OFFERS.length * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP);
-        const w = PremiumStore.PANEL_WIDTH;
-        const h = PremiumStore.TOP + rowsHeight + PremiumStore.BOTTOM;
-        const x = (width - w) / 2, y = (height - h) / 2;
-        const rows = PREMIUM_OFFERS.map((offer, i) => ({ x: x + 24, w: w - 48, h: PremiumStore.ROW_HEIGHT,
-            y: y + PremiumStore.TOP + i * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP) }));
-        return { x, y, w, h, rows };
+        const W = PremiumStore.W, H = PremiumStore.H;
+        const x = (width - W) / 2, y = (height - H) / 2;
+        const { COLS, CARD_W, CARD_H, GAP } = PremiumStore;
+        const rows = Math.ceil(PREMIUM_OFFERS.length / COLS);
+        const cards = PREMIUM_OFFERS.map((offer, i) => {
+            const row = Math.floor(i / COLS);
+            // The last row is centered when it isn't full.
+            const inRow = row === rows - 1 ? PREMIUM_OFFERS.length - row * COLS : COLS;
+            const rowWidth = inRow * CARD_W + (inRow - 1) * GAP;
+            const col = i % COLS;
+            return { x: width / 2 - rowWidth / 2 + col * (CARD_W + GAP), y: y + 92 + row * (CARD_H + GAP + 6), w: CARD_W, h: CARD_H };
+        });
+        return { x, y, w: W, h: H, cards, back: { x: x + 24, y: y + H - 50, w: 110, h: 32 } };
     }
 
-    /** Clicking an offer tries to buy it; clicking outside the panel goes back. */
+    /** Clicking an offer tries to buy it; Back or clicking outside the panel goes back. */
     handleClick(mx, my) {
         if (!this.isOpen) return;
         const l = this.layout();
         const p = menuPoint(mx, my, l.w, l.h);
-        if (!inRect(p, l.x, l.y, l.w, l.h)) { this.isOpen = false; return; }
-        const index = l.rows.findIndex(r => inRect(p, r.x, r.y, r.w, r.h));
+        if (!inRect(p, l.x, l.y, l.w, l.h) || inRect(p, l.back.x, l.back.y, l.back.w, l.back.h)) {
+            this.isOpen = false;
+            return;
+        }
+        const index = l.cards.findIndex(c => inRect(p, c.x, c.y - 8, c.w, c.h + 8));
         if (index >= 0) { this.selected = index; this.purchase(index); }
     }
 
@@ -100,102 +141,191 @@ export class PremiumStore {
         return 59 - Math.floor(ms / 1000) % 60;
     }
 
-    /** Draws the store over the Settings menu. */
-    display(fontSize = 18) {
+    /** Draws the store over the pause menu. */
+    display() {
         if (!this.isOpen) return;
-        const rowsHeight = PREMIUM_OFFERS.length * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP);
-        const w = PremiumStore.PANEL_WIDTH;
-        const h = PremiumStore.TOP + rowsHeight + PremiumStore.BOTTOM;
-        const x = (width - w) / 2;
-        const y = (height - h) / 2;
-
+        const l = this.layout();
+        const now = millis();
         push();
         noStroke();
         fill(0, 0, 0, 160);
         rect(0, 0, width, height);
-        fitMenu(w, h);
-        pixelPanel(x, y, w, h);
+        fitMenu(l.w, l.h);
+        this.hoverPoint = menuPoint(mouseX, mouseY, l.w, l.h);
+        pixelPanel(l.x, l.y, l.w, l.h);
 
+        this.drawHeader(l, now);
         noStroke();
-        fill(255);
-        textAlign(CENTER, CENTER);
-        textSize(Math.min(fontSize + 7, 30));
-        text("Premium Store", width / 2, y + 38);
-        fill(UI.edge);
-        textAlign(RIGHT, CENTER);
-        textSize(14);
-        
-
-        // A sale that is always about to end.
-        const pulse = (Math.sin(millis() / 150) + 1) / 2;
-        fill(230, 110 + pulse * 40, 100);
-        textAlign(CENTER, CENTER);
-        textSize(13);
-        text("LIMITED TIME! Prices UP 4,900%!  Ends in 00:" +
-            String(this.saleSecondsLeft(millis())).padStart(2, "0"), width / 2, y + 66);
-
-        PREMIUM_OFFERS.forEach((offer, i) => {
-            const ry = y + PremiumStore.TOP + i * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP);
-            const rx = x + 24, rw = w - 48, rh = PremiumStore.ROW_HEIGHT;
-            const active = i === this.selected;
-            pixelBox(rx, ry, rw, rh, active, 4);
-            if (active) selectionArrow(rx + rw / 2, ry - 2);
-            this.drawGem(rx + 24, ry + rh / 2, i);
-
-            noStroke();
-            textAlign(LEFT, CENTER);
-            fill(255);
-            textSize(15);
-            text(offer.name, rx + 48, ry + 16);
-            fill(UI.muted);
-            textSize(12);
-            text(offer.detail, rx + 48, ry + 34);
-
-            // Old price struck through, new (worse) price below it.
-            textAlign(RIGHT, CENTER);
-            textSize(11);
-            fill(160);
-            const was = formatPrice(offer.was);
-            text(was, rx + rw - 14, ry + 14);
-            stroke(160);
-            strokeWeight(1);
-            line(rx + rw - 14 - textWidth(was), ry + 14, rx + rw - 14, ry + 14);
-            noStroke();
-            fill(230, 110, 100);
-            textSize(14);
-            text(formatPrice(offer.price), rx + rw - 14, ry + 33);
-        });
-
-        textAlign(CENTER, CENTER);
-        if (this.message) {
-            fill(255);
-            textSize(14);
-            text(this.message, width / 2, y + h - 48);
-        }
-        fill(UI.muted);
-        textSize(13);
-        text("W/S: Navigate    SPACE or click: Buy    TAB or click outside: Back", width / 2, y + h - 24);
+        fill(UI.inner);
+        rect(l.x + 12, l.y + 78, l.w - 24, l.h - 150);
+        l.cards.forEach((card, i) => this.drawCard(card, i));
+        this.drawFooter(l);
+        if (this.message && now - this.messageAt < 2600) this.drawBanner(l, now);
         pop();
     }
 
-    /** Draws a small pixel gem, tinted per row. */
-    drawGem(cx, cy, index) {
-        const colors = [[110, 200, 235], [200, 120, 235], [235, 200, 110], [120, 220, 150], [235, 120, 140]];
-        const [r, g, b] = colors[index % colors.length];
-        push();
+    /** Header bar: title with a gem, the sale that's always ending, and the wallet. */
+    drawHeader(l, now) {
+        noStroke();
+        fill(UI.inner);
+        rect(l.x + 12, l.y + 12, l.w - 24, 54);
         stroke(UI.edge);
         strokeWeight(1);
+        line(l.x + 12, l.y + 66, l.x + l.w - 12, l.y + 66);
+
+        this.drawGem(l.x + 44, l.y + 39, 0, 1.2);
+        noStroke();
+        fill(255);
+        textAlign(LEFT, CENTER);
+        fitText("Premium Store", 220, 24);
+        text("Premium Store", l.x + 66, l.y + 39);
+
+        // A sale that is always about to end, in a pulsing tag.
+        const pulse = (Math.sin(now / 150) + 1) / 2;
+        const sale = "LIMITED TIME!  Prices UP 4,900%  Ends in 00:" + String(this.saleSecondsLeft(now)).padStart(2, "0");
+        const tagW = 360, tagX = width / 2 - tagW / 2 + 40;
+        fill(PRICE_RED[0], PRICE_RED[1], PRICE_RED[2], 40 + pulse * 40);
+        stroke(PRICE_RED[0], PRICE_RED[1], PRICE_RED[2], 160);
+        strokeWeight(1);
+        rect(tagX, l.y + 25, tagW, 28);
+        noStroke();
+        fill(240, 140 + pulse * 40, 120);
+        textAlign(CENTER, CENTER);
+        fitText(sale, tagW - 16, 13);
+        text(sale, tagX + tagW / 2, l.y + 39);
+
+        // Wallet, top right, where the pause menu shows the player.
+        textAlign(RIGHT, CENTER);
+        fill(255);
+        fitText("Wallet: $0.00", 150, 15);
+        text("Wallet: $0.00", l.x + l.w - 28, l.y + 29);
+        fill(PRICE_RED);
+        const declined = this.declines + " declined";
+        fitText(declined, 150, 13);
+        text(declined, l.x + l.w - 28, l.y + 49);
+    }
+
+    /**
+     * One offer: a gem emblem, name, joke detail, the old price struck out and
+     * the new (worse) price. The selected card is raised and trimmed in gold.
+     */
+    drawCard(card, i) {
+        const offer = PREMIUM_OFFERS[i];
+        const selected = i === this.selected;
+        const { x, w, h } = card;
+        const y = card.y - (selected ? 6 : 0);
+        const cx = x + w / 2;
+
+        pixelBox(x, y, w, h, false, 6, selected ? UI.selected : UI.button);
+        if (selected) {
+            noStroke();
+            fill(GOLD);
+            triangle(x + 3, y + 3, x + 30, y + 3, x + 3, y + 30);
+            triangle(x + w - 3, y + h - 3, x + w - 30, y + h - 3, x + w - 3, y + h - 30);
+            noFill();
+            stroke(GOLD);
+            strokeWeight(3);
+            rect(x - 3, y - 3, w + 6, h + 6);
+        } else if (this.hoverPoint && inRect(this.hoverPoint, x, y, w, h)) {
+            noFill();
+            stroke(UI.edge);
+            strokeWeight(2);
+            rect(x - 2, y - 2, w + 4, h + 4);
+        }
+
+        // Emblem: gem in a gold ring.
+        noStroke();
+        fill(UI.inner);
+        circle(cx, y + 54, 70);
+        noFill();
+        stroke(selected ? GOLD : UI.edge);
+        strokeWeight(2);
+        circle(cx, y + 54, 64);
+        this.drawGem(cx, y + 54, i, 1.7);
+
+        noStroke();
+        textAlign(CENTER, CENTER);
+        fill(255);
+        fitText(offer.name, w - 20, 16);
+        text(offer.name, cx, y + 104);
+        fill(UI.muted);
+        fitText(offer.detail, w - 16, 11);
+        text(offer.detail, cx, y + 124);
+
+        // Price strip: old price struck through, new price below.
+        fill(selected ? UI.inner : UI.panel);
+        rect(x + 12, y + 142, w - 24, 42);
+        const was = formatPrice(offer.was);
+        fill(160);
+        fitText(was, w - 40, 11);
+        text(was, cx, y + 152);
+        const ww = textWidth(was);
+        stroke(160);
+        strokeWeight(1);
+        line(cx - ww / 2, y + 152, cx + ww / 2, y + 152);
+        noStroke();
+        fill(PRICE_RED);
+        const price = formatPrice(offer.price);
+        fitText(price, w - 40, 18);
+        text(price, cx, y + 171);
+    }
+
+    /** Back button bottom-left, and key hints, like the pause menu. */
+    drawFooter(l) {
+        const b = l.back;
+        const hover = this.hoverPoint && inRect(this.hoverPoint, b.x, b.y, b.w, b.h);
+        pixelBox(b.x, b.y, b.w, b.h, hover, 4);
+        noStroke();
+        fill(255);
+        textAlign(CENTER, CENTER);
+        fitText("ESC  Back", b.w - 16, 14);
+        text("ESC  Back", b.x + b.w / 2, b.y + b.h / 2);
+        const hints = "WASD or arrows: Choose    SPACE or click: Buy    TAB or click outside: Back";
+        fill(UI.muted);
+        textAlign(RIGHT, CENTER);
+        fitText(hints, l.w - b.w - 80, 14);
+        text(hints, l.x + l.w - 28, b.y + b.h / 2);
+    }
+
+    /** The latest excuse, in a banner across the cards that fades away. */
+    drawBanner(l, now) {
+        const left = 2600 - (now - this.messageAt);
+        const alpha = Math.min(1, left / 300);
+        const w = 600, h = 60, x = width / 2 - w / 2, y = l.y + l.h / 2 - 30;
+        fill(38, 34, 48, 240 * alpha);
+        stroke(UI.edge);
+        strokeWeight(2);
+        rect(x, y, w, h);
+        noStroke();
+        fill(PRICE_RED[0], PRICE_RED[1], PRICE_RED[2], 255 * alpha);
+        rect(x + 12, y + h - 7, w - 24, 3);
+        fill(255, 255, 255, 255 * alpha);
+        textAlign(CENTER, CENTER);
+        fitText(this.message, w - 32, 18);
+        text(this.message, x + w / 2, y + h / 2 - 2);
+    }
+
+    /** Draws a pixel gem, tinted per offer. */
+    drawGem(cx, cy, index, s = 1) {
+        const [r, g, b] = GEM_COLORS[index % GEM_COLORS.length];
+        push();
+        translate(cx, cy);
+        scale(s);
+        stroke(UI.edge);
+        strokeWeight(1 / s);
         fill(r, g, b);
         beginShape();
-        vertex(cx - 10, cy - 4);
-        vertex(cx - 5, cy - 10);
-        vertex(cx + 5, cy - 10);
-        vertex(cx + 10, cy - 4);
-        vertex(cx, cy + 11);
+        vertex(-10, -4);
+        vertex(-5, -10);
+        vertex(5, -10);
+        vertex(10, -4);
+        vertex(0, 11);
         endShape(CLOSE);
         noStroke();
         fill(255, 255, 255, 170);
-        rect(cx - 5, cy - 7, 4, 3);
+        rect(-5, -7, 4, 3);
+        fill(0, 0, 0, 40);
+        triangle(10, -4, 0, 11, 0, -4);
         pop();
     }
 }

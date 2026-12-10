@@ -52,6 +52,9 @@ import { pixelBox, UI, instructionBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
 import { SaveGame } from "./progression/saveGame.js";
+import { BattlePass } from "./progression/battlePass.js";
+import { installTextScale } from "./ui/textScale.js";
+import { BattlePassScreen } from "./ui/battlePassScreen.js";
 import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
 import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
@@ -154,6 +157,10 @@ let shop = null;
 let upgrades;
 // The run's class, stats, and dungeon level, saved at checkpoints and resumed in town.
 let saveGame;
+// Season progress, kept across runs, and whether its screen was opened with B
+// (so closing it returns to the game rather than the pause menu).
+let battlePass;
+let battlePassFromHotkey = false;
 
 // The town hub: its layout, its art, and the files they load from.
 let town;
@@ -164,6 +171,8 @@ let townMap;
 // Townsfolk who wander the town, chat, and react to the player's spells.
 let villagers = [];
 let villagerSheets = {};
+// The market stall's shopkeeper, drawn from a villager's front-facing frame.
+let shopkeeperSprite = null;
 // Ducks on the pond, birds that scatter, and the market cat.
 let critters;
 // The soda machine in the library, the commercial it plays, and the bubbles afterward.
@@ -256,6 +265,8 @@ function preload() {
 function setup() {
     // Fill the browser window; windowResized() keeps it in sync.
     createCanvas(windowWidth, windowHeight);
+    // The Text Size setting scales every textSize() call from here on.
+    installTextScale(window);
     noCursor();
     noSmooth();
     // The browser may finish loading the font after p5 has started.
@@ -290,10 +301,15 @@ function setup() {
     const villagerSprites = Object.fromEntries(Object.entries(villagerSheets)
         .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
     villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
+    shopkeeperSprite = villagerSprites.baker?.south?.[0] ?? null;
     critters = new Critters(town.critters, critterSheets);
     menu = new Menu();
     inventory = new Inventory();
     upgrades = new Upgrades();
+    battlePass = new BattlePass();
+    menu.battlePass = new BattlePassScreen(battlePass, {
+        lookup: id => inventory.getItem(id), onClaim: grantBattlePassRewards, wallet: inventory
+    });
     saveGame = new SaveGame();
     classChoice.saved = saveGame.load();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
@@ -595,6 +611,7 @@ function dropXp(dead) {
     }
     const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20 * (1+(player.gearXp??0)+(player.xpRooms>0?itemSetting("xp_potion"):0)));
     if(!dead.tutorialDummy&&player.gearLeech)player.stats.heal(player.gearLeech);
+    if (!tutorial && !dead.tutorialDummy) earnBattlePassXp(amount);
     const drops = splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, walls);
     for (const drop of drops) drop.roomId = dead.roomId;
     xpDrops.push(...drops);
@@ -629,6 +646,7 @@ function defeatBoss(dead) {
     player.stats.gainExperience(reward.xp);
     inventory.addGold(reward.gold);
     bossesDefeated++;
+    earnBattlePassXp(reward.xp);
     gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
     specialRooms.unlocked = true;
     hallwayDoors.unlockExit();
@@ -830,11 +848,12 @@ function openShop(shopId) {
     shop = shopId === "shrine"
         ? new Shop("Wishing Fountain", { name: "XP", unit: "XP",
             balance: () => Math.floor(player.stats.experience) },
-            upgrades.offers(player.stats))
+            upgrades.offers(player.stats), null, { kind: "fountain" })
         : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
             merchantOffers(inventory),
             // A joke "microtransaction"
-            { label: "+ Buy Gold: $1 each", url: "https://account.venmo.com/u/mcrouton" });
+            { label: "+ Buy Gold: $1 each", url: "https://account.venmo.com/u/mcrouton" },
+            { kind: "market", keeper: { name: "Pip the Peddler", sprite: shopkeeperSprite } });
 }
 
 /** Ends the soda commercial and lets the bubbles fly. */
@@ -1416,21 +1435,20 @@ function mousePressed() {
         return;
     }
     if (inventoryMenu.isOpen) {
-        inventoryMenu.handleClick(mouseX, mouseY, tutorial?.inventoryGuide ?? null);
+        if (inventoryMenu.press(mouseX, mouseY, tutorial?.inventoryGuide ?? null) === "close") toggleGameMenu("tab");
         return;
     }
     if (menu.isOpen && menu.store.isOpen) {
         menu.store.handleClick(mouseX, mouseY);
         return;
     }
+    if (menu.isOpen && menu.battlePass.isOpen) {
+        menu.battlePass.handleClick(mouseX, mouseY);
+        if (!menu.battlePass.isOpen) closedBattlePass();
+        return;
+    }
     if (menu.isOpen) {
-        const action = menu.handleClick(mouseX, mouseY);
-        if (action === "controls") gameplayControls.show(true);
-        if (action === "store") menu.store.open();
-        if (action === "teleport" && !townTeleportBlocked()) {
-            toggleGameMenu("escape");
-            teleportToTown();
-        }
+        runMenuAction(menu.handleClick(mouseX, mouseY));
         return;
     }
     if (developerVisible() && developerMenu.handleClick(mouseX, mouseY, gameplayWidth())) return;
@@ -1454,6 +1472,14 @@ function mousePressed() {
 
 /** The mouse wheel scrolls the developer sidebar when the mouse is over it. */
 function mouseWheel(event) {
+    if (menu.isOpen && menu.battlePass.isOpen) {
+        menu.battlePass.scroll(event.deltaY, event.deltaX, mouseX, mouseY, event.shiftKey);
+        return false;
+    }
+    if (inventoryMenu?.isOpen) {
+        inventoryMenu.scroll(event.deltaY);
+        return false;
+    }
     if (developerVisible() && mouseX >= gameplayWidth()) {
         developerMenu.handleWheel(event.deltaY);
         return false;
@@ -1469,19 +1495,36 @@ function toggleMap() {
 
 /** Drags a pause menu slider while the button is held. */
 function mouseDragged() {
-    menu.dragSlider(mouseX);
+    if (inventoryMenu?.isOpen) inventoryMenu.dragTo(mouseX, mouseY, tutorial?.inventoryGuide ?? null);
+    else if (menu.battlePass?.isOpen) menu.battlePass.drag(mouseX, mouseY);
+    else menu.dragSlider(mouseX);
 }
 
 function mouseReleased() {
+    if (inventoryMenu?.isOpen) inventoryMenu.release(mouseX, mouseY, tutorial?.inventoryGuide ?? null);
+    menu.battlePass?.release();
     menu.releaseSlider();
 }
 
-/** @returns {string|null} Why the pause menu cannot teleport to town now, or null if it can. */
-function townTeleportBlocked() {
+/**
+ * @returns {string|null} Why the pause menu's travel row (Teleport to Town, or
+ * Return to Dungeon while in town) can't be used now, or null if it can.
+ */
+function travelBlocked() {
     if (tutorial) return "Skip the tutorial first";
     if (spellTest) return "Leave Spell Test first";
-    if (inTown) return "Already in town";
+    if (inTown && hidingBarrels.isHidden) return "Leave the barrel first";
     return null;
+}
+
+/**
+ * The pause menu's travel row: from the dungeon it teleports to town; from
+ * town it goes back down to the level the dungeon entrance leads to, the same
+ * way as walking into the entrance.
+ */
+function travelFromMenu() {
+    if (inTown) showParodyAd(enterDungeon);
+    else teleportToTown();
 }
 
 /** Screen rectangle of the Skip Tutorial button, in the bottom-right corner. */
@@ -1535,7 +1578,7 @@ function syncViewport() {
 function updateHeldSlider() {
     if (developerVisible()) developerMenu.updateRepeat(millis(), code => keyIsDown(code));
     else developerMenu.heldKey = null;
-    const active = menu.isOpen && !gameplayControls.isOpen && !menu.store.isOpen ? menu : null;
+    const active = menu.isOpen && menu.tab === "Settings" && !gameplayControls.isOpen && !menu.store.isOpen && !menu.battlePass.isOpen ? menu : null;
     const adjustable = Boolean(active);
     const left = keyIsDown(65);
     const right = keyIsDown(68);
@@ -1943,7 +1986,7 @@ function drawFrame() {
     textSize(menu.getTextSize());
     drawGameLogo(20, 20, menu.getTextSize());
     textSize(13);
-    text("ESC: Settings    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use    Q: Emote", 20, 55);
+    text("ESC: Menu    B: Battle Pass    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use    Q: Emote", 20, 55);
     pop();
 
     drawDungeonLevel();
@@ -1981,7 +2024,7 @@ function drawFrame() {
     if (gameOver) gameOver.display();
 
     // Render only the currently open overlay; brightness affects them all.
-    menu.teleportBlocked = townTeleportBlocked();
+    updatePauseMenuInfo();
     menu.display();
     if (developerVisible()) developerMenu.display(gameplayWidth());
     inventoryMenu.display(tutorial?.inventoryGuide ?? null);
@@ -2126,6 +2169,19 @@ function keyPressed(event) {
         if (!event || !event.repeat) menu.store.handleKey(controlKey);
         return false;
     }
+    // The Battle Pass takes every key until ESC/TAB/B backs out.
+    if (menu.isOpen && menu.battlePass.isOpen) {
+        if (!event || !event.repeat) {
+            menu.battlePass.handleKey(controlKey);
+            if (!menu.battlePass.isOpen) closedBattlePass();
+        }
+        return false;
+    }
+    // B opens the Battle Pass straight from the game.
+    if (pressedKey === "b" && !menu.isOpen && !inventoryMenu.isOpen && !emoteWheel.isOpen) {
+        if (!event?.repeat) openBattlePass(true);
+        return false;
+    }
     if (["escape", "tab"].includes(pressedKey)) {
         if (!event || !event.repeat) toggleGameMenu(pressedKey);
         return false;
@@ -2135,19 +2191,9 @@ function keyPressed(event) {
         : menu.isOpen ? menu : null;
 
     if (activeMenu) {
-        if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Gameplay Controls" && controlKey === " ") {
-            if (!event?.repeat) gameplayControls.show(true);
-            return false;
-        }
-        if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Teleport to Town" && controlKey === " ") {
-            if (!event?.repeat && !townTeleportBlocked()) {
-                toggleGameMenu("escape");
-                teleportToTown();
-            }
-            return false;
-        }
-        if (activeMenu === menu && menu.settings[menu.selectedSetting] === "Premium Store" && controlKey === " ") {
-            if (!event?.repeat) menu.store.open();
+        // SPACE (or Enter) chooses the highlighted card or row in the pause menu.
+        if (activeMenu === menu && (controlKey === " " || controlKey === "enter")) {
+            if (!event?.repeat) runMenuAction(menu.activeAction());
             return false;
         }
         if (inventoryMenu.isOpen && (pressedKey === " " || (event && event.code === "Space"))) {
@@ -2259,6 +2305,7 @@ function playedEmote(emote) {
         const potion = potions[Math.floor(Math.random() * potions.length)];
         if (potion && inventory.add(potion.id)) itemToasts.push(potion);
         showMessage("Riddle solved!  +" + gold + " gold" + (potion ? "  +" + potion.name : ""), 200);
+        earnBattlePassXp(50);
     } else if (correct === false) showMessage("The statue cracks and falls silent.", 150);
 }
 
@@ -2266,4 +2313,68 @@ function playedEmote(emote) {
 function keyReleased() {
     if (key.toLowerCase() === "q" && emoteWheel.isOpen) playedEmote(emoteWheel.release());
     return false;
+}
+
+/**
+ * Opens the Battle Pass screen, which sits on the pause menu so the game is paused.
+ * @param {boolean} fromHotkey - Opened with B; closing it goes back to the game.
+ */
+function openBattlePass(fromHotkey) {
+    if (!menu.isOpen) toggleGameMenu("escape");
+    battlePassFromHotkey = fromHotkey;
+    menu.battlePass.open();
+}
+
+/** After the Battle Pass closes, leaves the pause menu too if it was opened with B. */
+function closedBattlePass() {
+    if (battlePassFromHotkey && menu.isOpen) toggleGameMenu("escape");
+    battlePassFromHotkey = false;
+}
+
+/** Adds Battle Pass XP and announces any tier reached. */
+function earnBattlePassXp(amount) {
+    if (spellTest || !battlePass) return;
+    const reached = battlePass.addXp(amount);
+    if (!reached.length) return;
+    const tier = reached[reached.length - 1];
+    showMessage("BATTLE PASS TIER " + tier + " REACHED!  Press B to claim your rewards", 200);
+}
+
+/** Gives the player rewards claimed from the Battle Pass. */
+function grantBattlePassRewards(rewards) {
+    for (const reward of rewards) {
+        if (reward.kind === "gold") inventory.addGold(reward.amount);
+        else if (reward.kind === "xp") player.stats.gainExperience(reward.amount);
+        else if (reward.kind === "item" && inventory.add(reward.id, reward.amount)) {
+            const item = inventory.getItem(reward.id);
+            if (item) itemToasts.push(item);
+        }
+    }
+}
+
+/**
+ * Acts on a choice made in the pause menu, by key or by click.
+ * @param {string|null} action - From Menu.activeAction() or Menu.handleClick().
+ */
+function runMenuAction(action) {
+    if (action === "travel" && !travelBlocked()) {
+        toggleGameMenu("escape");
+        travelFromMenu();
+    }
+    else if (action === "battlepass") openBattlePass(false);
+    else if (action === "store") menu.store.open();
+    else if (action === "controls") menu.showTab("Controls");
+    else if (action === "close") toggleGameMenu("escape");
+}
+
+/** Gives the pause menu what its cards and tabs show about the player. */
+function updatePauseMenuInfo() {
+    menu.inTown = inTown;
+    menu.teleportBlocked = travelBlocked();
+    menu.dungeonLevel = dungeonLevel;
+    menu.playerLevel = player?.stats?.level ?? 1;
+    menu.gold = inventory?.gold ?? 0;
+    menu.stats = selectedClass === null ? null : player.stats;
+    menu.bossesDefeated = bossesDefeated;
+    menu.hover(mouseX, mouseY);
 }

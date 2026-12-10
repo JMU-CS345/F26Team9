@@ -231,7 +231,8 @@ export class Inventory {
     }
 
     /** Swap two slots atomically, rejecting incompatible destinations. */
-    swapSlots(from, to) {
+    /** Whether swapSlots(from, to) would succeed, without changing anything. */
+    canSwap(from, to) {
         if (!this.allSlots().includes(from) || !this.allSlots().includes(to)) return false;
         const first = this.readSlot(from), second = this.readSlot(to);
         if (!this.canPlace(to, first) || !this.canPlace(from, second)) return false;
@@ -239,7 +240,12 @@ export class Inventory {
         if (from.startsWith("gear:")) nextGear[Number(from.slice(5))] = second;
         if (to.startsWith("gear:")) nextGear[Number(to.slice(5))] = first;
         const families = nextGear.map(id => this.getItem(id)?.family).filter(Boolean);
-        if (new Set(families).size !== families.length) return false;
+        return new Set(families).size === families.length;
+    }
+
+    swapSlots(from, to) {
+        if (!this.canSwap(from, to)) return false;
+        const first = this.readSlot(from), second = this.readSlot(to);
         this.writeSlot(from, second);
         this.writeSlot(to, first);
         this.save();

@@ -1,4 +1,4 @@
-import { Shop, buyItem, merchantOffers, MERCHANT_STOCK } from "../src/ui/shop.js";
+import { Shop, buyItem, merchantOffers, MERCHANT_STOCK, KEEPER_LINES, FOUNTAIN_LINES } from "../src/ui/shop.js";
 import { Inventory } from "../src/ui/inventory.js";
 
 function newInventory(gold = 0) {
@@ -72,5 +72,27 @@ describe("Town shop", function () {
             });
             expect(shop.offerAt(0, 0, w, h)).toBe(-1);
         }
+    });
+});
+
+describe("Town shop themes", function () {
+    it("has the shopkeeper react to how a purchase went", function () {
+        const inventory = newInventory(25);
+        const shop = new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
+            merchantOffers(inventory), null, { kind: "market", keeper: { name: "Pip" } });
+        expect(shop.speech).toBe(KEEPER_LINES.welcome);
+        shop.purchase(0);
+        expect(KEEPER_LINES.bought).toContain(shop.speech);
+        shop.purchase(0);
+        expect(shop.speech).toBe(KEEPER_LINES.poor);
+    });
+
+    it("gives the fountain its own lines", function () {
+        const shop = new Shop("Wishing Fountain", { name: "XP", balance: () => 0 },
+            [{ name: "Vitality", detail: () => "", price: () => 30, buy: () => ({ ok: false, message: "Not enough XP" }) }],
+            null, { kind: "fountain" });
+        expect(shop.speech).toBe(FOUNTAIN_LINES.welcome);
+        shop.purchase(0);
+        expect(shop.speech).toBe(FOUNTAIN_LINES.poor);
     });
 });
