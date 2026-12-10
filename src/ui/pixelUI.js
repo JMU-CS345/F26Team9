@@ -67,6 +67,21 @@ export function fitMenu(w, h) {
     translate(-width / 2, -height / 2);
 }
 
+/**
+ * Undoes fitMenu(w, h) for a mouse position, so clicks can be tested against
+ * the coordinates a panel was drawn with.
+ * @returns {{x: number, y: number}} The point in unscaled menu coordinates.
+ */
+export function menuPoint(mx, my, w, h) {
+    const fit = Math.min(1, width / (w + 24), height / (h + 24));
+    return { x: (mx - width / 2) / fit + width / 2, y: (my - height / 2) / fit + height / 2 };
+}
+
+/** Whether point p lies inside the rectangle x, y, w, h. */
+export function inRect(p, x, y, w, h) {
+    return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+}
+
 /** Marks the focused button, without changing the slider highlights. */
 export function selectionArrow(x, y) {
     push();

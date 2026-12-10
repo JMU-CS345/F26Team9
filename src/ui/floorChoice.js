@@ -122,7 +122,7 @@ export class FloorChoice {
 
         fill(UI.muted);
         textSize(11);
-        text("W / S to choose    SPACE to confirm", width / 2, panel.y + panel.h - 16);
+        text("W / S to choose    SPACE or click to confirm", width / 2, panel.y + panel.h - 16);
         pop();
     }
 }

@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { PremiumStore } from "./premiumStore.js";
 
 /**
@@ -13,7 +13,11 @@ export class Menu {
         this.isOpen = false;
 
         // Settings displayed from top to bottom.
-        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls", "Premium Store"];
+        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls", "Premium Store", "Teleport to Town"];
+
+        // Why Teleport to Town can't be used right now, or null when it can.
+        // The game sets this before drawing, since only it knows where the player is.
+        this.teleportBlocked = null;
 
         // Joke real-money store opened from the last row.
         this.store = new PremiumStore();
@@ -238,6 +242,61 @@ export class Menu {
     }
 
     /**
+     * Handles a mouse click on the pause menu. Clicking a row selects it, a
+     * slider jumps to the clicked spot, a text size button picks that size.
+     *
+     * @returns {string|null} "controls", "store" or "teleport" when a row's
+     * button was clicked and the game should act on it, otherwise null.
+     */
+    handleClick(mx, my) {
+        if (!this.isOpen || this.store.isOpen) return null;
+        const p = menuPoint(mx, my, 580, 580);
+        this.draggingSlider = null;
+        for (let i = 0; i < this.settings.length; i++) {
+            const rowY = height / 2 - 180 + i * 70;
+            if (!inRect(p, width / 2 - 265, rowY - 30, 530, 60)) continue;
+            this.selectedSetting = i;
+            if (i <= 1 && inRect(p, width / 2 - 75, rowY - 20, 240, 40)) {
+                this.draggingSlider = i;
+                this.dragSlider(mx);
+            }
+            if (i === 2) {
+                for (let j = 0; j < this.textSizes.length; j++) {
+                    if (inRect(p, width / 2 - 65 + j * 100, rowY - 20, 90, 40)) {
+                        this.textSizeIndex = j;
+                        this.applySettings();
+                        this.saveSettings();
+                    }
+                }
+            }
+            if (i >= 3 && inRect(p, width / 2 + 45, rowY - 20, 185, 40)) {
+                return ["controls", "store", "teleport"][i - 3];
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /** Moves the slider grabbed by handleClick to the mouse's x position. */
+    dragSlider(mx) {
+        if (!this.isOpen || this.draggingSlider == null) return;
+        const p = menuPoint(mx, 0, 580, 580);
+        const t = Math.max(0, Math.min(1, (p.x - (width / 2 - 65)) / 220));
+        const [min, max] = this.draggingSlider === 0 ? [0, 100] : [50, 150];
+        const value = Math.round((min + t * (max - min)) / 5) * 5;
+        if (this.draggingSlider === 0) this.sound = value;
+        else this.brightness = value;
+        this.applySettings();
+    }
+
+    /** Lets go of a dragged slider and saves its value. */
+    releaseSlider() {
+        if (this.draggingSlider == null) return;
+        this.draggingSlider = null;
+        this.saveSettings();
+    }
+
+    /**
      * Draws the settings menu.
      * All menu text uses the currently selected font size.
      */
@@ -257,19 +316,19 @@ export class Menu {
         fill(0, 0, 0, 150);
         rect(0, 0, width, height);
 
-        fitMenu(580, 504);
-        pixelPanel(width / 2 - 290, height / 2 - 252, 580, 504, false);
+        fitMenu(580, 580);
+        pixelPanel(width / 2 - 290, height / 2 - 290, 580, 580, false);
 
         // Draw the title.
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(fontSize + 8);
-        text("Game Paused", width / 2, height / 2 - 211);
+        text("Game Paused", width / 2, height / 2 - 249);
 
         // Draw each setting.
         for (let i = 0; i < this.settings.length; i++) {
-            const rowY = height / 2 - 142 + i * 74;
+            const rowY = height / 2 - 180 + i * 70;
 
             // Every row has an outline; the focused row uses gold.
             fill(i === this.selectedSetting ? UI.selected : UI.inner);
@@ -311,6 +370,13 @@ export class Menu {
                 text("SPACE: Shop $$$",width/2+137,rowY);
             }
 
+            if (i === 5) {
+                const ready = !this.teleportBlocked;
+                pixelBox(width/2+45,rowY-20,185,40,ready && i===this.selectedSetting,4, ready ? UI.button : UI.inner);
+                noStroke(); fill(ready ? 255 : UI.muted); textAlign(CENTER,CENTER); textSize(ready ? 17 : 13);
+                text(ready ? "SPACE: Go" : this.teleportBlocked,width/2+137,rowY);
+            }
+
             // Draw the Text Size buttons.
             if (i === 2) {
                 for (let j = 0; j < this.textSizes.length; j++) {
@@ -339,8 +405,8 @@ export class Menu {
         fill(UI.muted);
         textSize(Math.min(fontSize, 15));
         text(
-            "W/S: Navigate    A/D: Adjust    SPACE: Select    TAB: Close",
-            width / 2, height / 2 + 225
+            "W/S or click: Navigate    A/D or drag: Adjust    SPACE: Select    TAB: Close",
+            width / 2, height / 2 + 255
         );
 
         pop();

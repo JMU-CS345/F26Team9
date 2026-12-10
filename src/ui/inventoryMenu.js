@@ -1,4 +1,4 @@
-import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu, instructionBox } from "./pixelUI.js";
+import { UI, pixelBox, pixelPanel, selectionArrow, fitMenu, instructionBox, menuPoint, inRect } from "./pixelUI.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
 
@@ -215,6 +215,53 @@ export class InventoryMenu {
         pop();
     }
 
+    /** Panel size, the visible backpack rows and every slot's top-left corner. */
+    layout(guide = null) {
+        const totalRows = this.inventory.bagRows();
+        const rows = Math.min(4, totalRows);
+        const firstRow = Math.max(0, Math.min(totalRows - rows, this.row - rows));
+        const panelWidth = 788;
+        const panelHeight = Math.max(guide ? 670 : 560, 350 + rows * 108 + (guide ? 70 : 0));
+        const left = width / 2 - panelWidth / 2;
+        const top = height / 2 - panelHeight / 2;
+        const startX = left + 22, gap = 18;
+        const hotbarY = top + 78, inventoryY = top + 210;
+        const gearX = left + 656;
+        const slots = [];
+        this.inventory.keys.forEach((key, i) =>
+            slots.push({ slot: key, x: startX + i * (94 + gap), y: hotbarY, row: 0, index: i }));
+        for (let i = 0; i < rows * 4; i++) {
+            const index = firstRow * 4 + i;
+            slots.push({ slot: "bag:" + index, x: startX + (i % 4) * (94 + gap),
+                y: inventoryY + Math.floor(i / 4) * 108, row: Math.floor(index / 4) + 1, index });
+        }
+        for (let i = 0; i < 3; i++) slots.push({ slot: "gear:" + i, x: gearX, y: hotbarY + i * 108, gear: true, index: i });
+        return { rows, firstRow, panelWidth, panelHeight, left, top, startX, hotbarY, inventoryY, gearX, slots };
+    }
+
+    /** Moves the highlight onto a slot from layout(). */
+    focus(s) {
+        if (this.deleteSlot) this.clearSelection();
+        this.inEquipment = Boolean(s.gear);
+        if (s.gear) this.equipmentIndex = s.index;
+        else if (s.row === 0) { this.row = 0; this.hotkeyIndex = s.index; }
+        else { this.row = s.row; this.inventoryIndex = s.index; }
+    }
+
+    /**
+     * Clicking a slot moves the highlight there and acts like Space: the first
+     * click picks an item up, a second click places or swaps it.
+     */
+    handleClick(mx, my, guide = null) {
+        if (!this.isOpen || guide?.complete) return;
+        const l = this.layout(guide);
+        const p = menuPoint(mx, my, l.panelWidth, l.panelHeight);
+        const hit = l.slots.find(s => inRect(p, s.x, s.y, 94, 90));
+        if (!hit) return;
+        this.focus(hit);
+        this.handleSpace(guide);
+    }
+
     /** Draws the layout from the provided sketch, centered on the canvas. */
     display(guide = null) {
         if (!this.isOpen) return;
@@ -223,14 +270,8 @@ export class InventoryMenu {
         fill(0, 0, 0, 160);
         rect(0, 0, width, height);
 
-        const totalRows = this.inventory.bagRows();
-        const rows = Math.min(4, totalRows);
-        const firstRow = Math.max(0, Math.min(totalRows - rows, this.row - rows));
-        const panelWidth = 788;
-        const panelHeight = Math.max(guide ? 670 : 560, 350 + rows * 108 + (guide ? 70 : 0));
+        const { rows, firstRow, panelWidth, panelHeight, left, top, startX, hotbarY, inventoryY, gearX } = this.layout(guide);
         fitMenu(panelWidth, panelHeight);
-        const left = width / 2 - panelWidth / 2;
-        const top = height / 2 - panelHeight / 2;
         pixelPanel(left, top, panelWidth, panelHeight);
 
         noStroke();
@@ -243,9 +284,7 @@ export class InventoryMenu {
         textAlign(RIGHT, CENTER);
         text("Gold: " + this.inventory.gold, left + panelWidth - 18, top + 27);
 
-        const startX = left + 22, gap = 18;
-        const hotbarY = top + 78, inventoryY = top + 210;
-        const gearX = left + 656;
+        const gap = 18;
         const draw = (slot, x, y, label) => {
             const item = this.inventory.getItem(this.inventory.readSlot(slot));
             this.drawSlot(x, y, item, label, this.focusedSlot() === slot,
@@ -282,7 +321,7 @@ export class InventoryMenu {
             textAlign(CENTER, CENTER);
             textSize(13);
             text(this.message || (selected ? "Selected: " + selected.shortName + " — Space to place or swap"
-                : "Space: pick up an item    WASD: move    Y: delete"), width / 2, descriptionY + 108);
+                : "Space/click: pick up an item    WASD: move    Y: delete"), width / 2, descriptionY + 108);
             fill(UI.muted);
             text("TAB: Close    Gear only in equipment; spells and consumables in hotbar", width / 2, descriptionY + 129);
         }

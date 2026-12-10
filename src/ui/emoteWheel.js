@@ -79,6 +79,18 @@ export class EmoteWheel {
     }
 
     /**
+     * Highlights the slot in the direction of the mouse, measured from the
+     * wheel's center. Near the center nothing changes.
+     * @param {number} dx - Mouse x minus the wheel's center x.
+     * @param {number} dy - Mouse y minus the wheel's center y.
+     */
+    pointAt(dx, dy) {
+        if (!this.isOpen || Math.hypot(dx, dy) < 40) return;
+        const angle = Math.atan2(dx, -dy);
+        this.selected = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
+    }
+
+    /**
      * Closes the wheel and plays the selected emote, if any.
      * @returns {Object|null} The emote that was played.
      */
@@ -199,12 +211,12 @@ export class EmoteWheel {
         });
 
         // Hub with the controls hint.
-        pixelBox(cx - 34, cy - 20, 68, 40, false, 6, UI.button);
+        pixelBox(cx - 42, cy - 20, 84, 40, false, 6, UI.button);
         noStroke();
         fill(255);
         textAlign(CENTER, CENTER);
         textSize(11);
-        text("WASD", cx, cy - 7);
+        text("WASD/mouse", cx, cy - 7);
         fill(UI.muted);
         text("release Q", cx, cy + 8);
         pop();
