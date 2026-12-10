@@ -178,9 +178,17 @@ export class Shop {
         return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     }
 
+    /** @returns {boolean} True if a screen point is on the panel. */
+    insidePanel(x, y, screenWidth, screenHeight) {
+        const p = this.layout(screenWidth, screenHeight).panel;
+        [x, y] = this.unscale(x, y, screenWidth, screenHeight);
+        return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
+    }
+
     /**
      * Selects and buys the offer under a click.
-     * @returns {boolean} True if the click hit an offer.
+     * @returns {boolean|string} True if the click hit an offer, "close" if it
+     * was outside the panel (which leaves the shop), otherwise false.
      */
     handleClick(x, y, screenWidth, screenHeight) {
         if (this.linkAt(x, y, screenWidth, screenHeight)) {
@@ -188,7 +196,7 @@ export class Shop {
             return true;
         }
         const index = this.offerAt(x, y, screenWidth, screenHeight);
-        if (index < 0) return false;
+        if (index < 0) return this.insidePanel(x, y, screenWidth, screenHeight) ? false : "close";
         this.selected = index;
         this.purchase(index);
         return true;
@@ -260,7 +268,7 @@ export class Shop {
         }
         fill(UI.muted);
         textSize(13);
-        text("W/S: Navigate    SPACE: Buy    TAB: Close", width / 2, panel.y + panel.h - 24);
+        text("W/S: Navigate    SPACE or click: Buy    TAB or click outside: Close", width / 2, panel.y + panel.h - 24);
         pop();
     }
 }

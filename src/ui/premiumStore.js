@@ -1,4 +1,4 @@
-import { UI, pixelPanel, pixelBox, selectionArrow, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelBox, selectionArrow, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 
 /**
  * A joke real-money store, opened from the Settings menu. Nothing can ever be
@@ -72,6 +72,27 @@ export class PremiumStore {
         else if (key === " " || key === "enter") this.purchase(this.selected);
         else if (["tab", "escape", "x"].includes(key)) this.isOpen = false;
         return true;
+    }
+
+    /** Panel rectangle and each offer's row, in unscaled menu coordinates. */
+    layout() {
+        const rowsHeight = PREMIUM_OFFERS.length * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP);
+        const w = PremiumStore.PANEL_WIDTH;
+        const h = PremiumStore.TOP + rowsHeight + PremiumStore.BOTTOM;
+        const x = (width - w) / 2, y = (height - h) / 2;
+        const rows = PREMIUM_OFFERS.map((offer, i) => ({ x: x + 24, w: w - 48, h: PremiumStore.ROW_HEIGHT,
+            y: y + PremiumStore.TOP + i * (PremiumStore.ROW_HEIGHT + PremiumStore.ROW_GAP) }));
+        return { x, y, w, h, rows };
+    }
+
+    /** Clicking an offer tries to buy it; clicking outside the panel goes back. */
+    handleClick(mx, my) {
+        if (!this.isOpen) return;
+        const l = this.layout();
+        const p = menuPoint(mx, my, l.w, l.h);
+        if (!inRect(p, l.x, l.y, l.w, l.h)) { this.isOpen = false; return; }
+        const index = l.rows.findIndex(r => inRect(p, r.x, r.y, r.w, r.h));
+        if (index >= 0) { this.selected = index; this.purchase(index); }
     }
 
     /** Seconds left on the fake sale, which loops forever. */
@@ -153,7 +174,7 @@ export class PremiumStore {
         }
         fill(UI.muted);
         textSize(13);
-        text("W/S: Navigate    SPACE: Buy    TAB: Back", width / 2, y + h - 24);
+        text("W/S: Navigate    SPACE or click: Buy    TAB or click outside: Back", width / 2, y + h - 24);
         pop();
     }
 

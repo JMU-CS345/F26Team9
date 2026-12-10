@@ -1,9 +1,9 @@
 import { drawArt } from "../rendering/spriteArt.js";
 import { PlayerStats } from "../entities/player.js";
 import { drawItemIcon } from "./itemIcons.js";
-import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu } from "./pixelUI.js";
+import { UI, pixelPanel, pixelBox, selectionArrow, keycap, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 
-/** Keyboard-only starting class selection. */
+/** Starting class selection, by keyboard or mouse. */
 export class ClassChoice {
     static CONTINUE = "continue";
 
@@ -25,6 +25,24 @@ export class ClassChoice {
         return key === " " ? this.classes[this.selected] : null;
     }
 
+    /**
+     * Picks the clicked class, or continues the save when its line is clicked.
+     * @returns {string|null} Same as handleKey: a class name, CONTINUE, or null.
+     */
+    handleClick(mx, my) {
+        const panelHeight = this.saved ? 365 : 335;
+        const top = height / 2 - Math.floor(panelHeight / 2);
+        const p = menuPoint(mx, my, 420, panelHeight);
+        for (let i = 0; i < this.classes.length; i++) {
+            if (inRect(p, width / 2 - 180 + i * 123, top + 91, 114, 98)) {
+                this.selected = i;
+                return this.classes[i];
+            }
+        }
+        if (this.saved && inRect(p, width / 2 - 200, top + 323, 400, 30)) return ClassChoice.CONTINUE;
+        return null;
+    }
+
     /** Draws the class buttons and their original starting spell icons. */
     display(inventory) {
         push();
@@ -44,6 +62,15 @@ export class ClassChoice {
         textSize(14);
         text("Select your starting spell", width / 2, top + 62);
 
+        // Hovering a class shows its description, once the mouse has moved.
+        const moved = this.lastMouse && (this.lastMouse.x !== mouseX || this.lastMouse.y !== mouseY);
+        this.lastMouse = { x: mouseX, y: mouseY };
+        if (moved) {
+            const p = menuPoint(mouseX, mouseY, 420, panelHeight);
+            for (let i = 0; i < this.classes.length; i++) {
+                if (inRect(p, width / 2 - 180 + i * 123, top + 91, 114, 98)) this.selected = i;
+            }
+        }
         for (let i = 0; i < this.classes.length; i++) {
             const name = this.classes[i];
             const x = width / 2 - 180 + i * 123;

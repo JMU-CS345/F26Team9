@@ -1,5 +1,5 @@
 import "../config/dungeonSettings.js";
-import { UI } from "./pixelUI.js";
+import { UI, pixelBox } from "./pixelUI.js";
 import { ITEM_CATALOG } from "./inventory.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { downloadDefaults, saveGlobalDefaults } from "../config/gameSettings.js";
@@ -398,6 +398,80 @@ export class DeveloperMenu {
         }
     }
 
+    /** Height of the current page's custom header, or 0 when it doesn't fit. */
+    headerHeight() {
+        const header = this.path.length ? this.pageHeaders.get(this.pageKey) : null;
+        const available = Math.min(header?.height ?? 0, Math.max(0, height - 207));
+        return available >= 45 ? available : 0;
+    }
+
+    /** Where the rows are drawn, and which of them are scrolled into view. */
+    rowLayout(headerHeight = this.headerHeight()) {
+        const pageRows = this.path.length ? this.pageRows : null;
+        const contentTop = 72 + headerHeight + (headerHeight ? 8 : 0);
+        const count = pageRows ? pageRows.length : this.category ? this.category.count : this.categories.length;
+        const selected = pageRows ? this.selectedSetting : this.category ? this.selectedSetting - this.category.start : this.categoryIndex;
+        const compact = pageRows ? pageRows.every(row => !row.value) : !this.category;
+        const rowHeight = compact ? 30 : 40;
+        const visible = Math.max(1, Math.floor((height - contentTop - 78) / rowHeight));
+        const start = Math.max(0, selected - visible + 1);
+        return { contentTop, count, selected, rowHeight, visible, start };
+    }
+
+    /** The clickable Back and Close buttons in the title row. */
+    titleButtons(left) {
+        const close = { x: width - 34, y: 16, w: 24, h: 24, label: "X" };
+        const back = this.path.length || this.category
+            ? { x: width - 96, y: 16, w: 56, h: 24, label: "< Back" } : null;
+        return { close, back };
+    }
+
+    /**
+     * Handles a mouse click inside the sidebar. Clicking a row opens it or runs
+     * it (actions that need confirming take a second click). Clicking the left or right half of a value box lowers
+     * or raises it.
+     * @param {number} left - The sidebar's left edge, as passed to display().
+     * @returns {boolean} True if the click was inside the sidebar.
+     */
+    handleClick(mx, my, left) {
+        if (!this.isOpen || mx < left) return false;
+        const inside = (b) => b && mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h;
+        const buttons = this.titleButtons(left);
+        if (inside(buttons.close)) { this.toggle(); return true; }
+        if (inside(buttons.back)) { this.handleInput("shiftright"); return true; }
+        const { contentTop, count, selected, rowHeight, visible, start } = this.rowLayout();
+        const i = start + Math.floor((my - contentTop) / rowHeight);
+        if (my < contentTop || i >= Math.min(count, start + visible)) return true;
+        const w = width - left, x = left + 20;
+        const row = this.path.length ? this.pageRows[i] : null;
+        const valueRow = row ? Boolean(row.value && row.change) : Boolean(this.category);
+        const wasSelected = i === selected;
+        // Select the row the same way the arrow keys would.
+        if (this.path.length) { this.selectedSetting = i; if (!wasSelected) this.pendingAction = null; }
+        else if (this.category) this.selectedSetting = this.category.start + i;
+        else this.categoryIndex = i;
+        if (valueRow) {
+            const isItem = this.category && this.category.start + i >= this.settings.length;
+            const rowX = isItem ? x + 24 : x, rowW = isItem ? w - 69 : w - 45;
+            const boxWidth = Math.min(120, rowW * 0.38);
+            const boxX = rowX + rowW - boxWidth - 11;
+            if (mx >= boxX - 20 && mx <= boxX + boxWidth + 20) {
+                this.handleInput(mx < boxX + boxWidth / 2 ? "arrowleft" : "arrowright");
+            }
+            return true;
+        }
+        // A click opens a category or page, or runs an action.
+        this.handleInput("enter");
+        if (row?.confirm && this.pendingAction === row.label) this.status = "Click again to confirm";
+        return true;
+    }
+
+    /** The mouse wheel scrolls the selection up or down. */
+    handleWheel(deltaY) {
+        if (!this.isOpen || !deltaY) return;
+        this.handleInput(deltaY < 0 ? "arrowup" : "arrowdown");
+    }
+
     /** Draw only inside the reserved right-hand sidebar. */
     display(left = Math.floor(width * 2 / 3)) {
         if (!this.isOpen) return;
@@ -418,20 +492,22 @@ export class DeveloperMenu {
         text(this.path.length ? this.path.at(-1) : this.category ? this.category.label : "Categories", x, 55);
         const pageRows = this.path.length ? this.pageRows : null;
         const header = pageRows ? this.pageHeaders.get(this.pageKey) : null;
-        const availableHeader = Math.min(header?.height ?? 0, Math.max(0, height - 207));
-        const headerHeight = availableHeader >= 45 ? availableHeader : 0;
+        const headerHeight = this.headerHeight();
+        // Mouse buttons in the title row: Back (when inside a page) and Close.
+        const buttons = this.titleButtons(left);
+        for (const b of [buttons.back, buttons.close]) {
+            if (!b) continue;
+            pixelBox(b.x, b.y, b.w, b.h, false, 3);
+            noStroke(); fill(255); textAlign(CENTER, CENTER); textSize(Math.min(fontSize, 13));
+            text(b.label, b.x + b.w / 2, b.y + b.h / 2);
+        }
+        textAlign(LEFT, CENTER); textSize(fontSize);
         if (header?.draw && headerHeight >= 45) {
             push();
             header.draw({ left, x, y: 72, width: w - 30, height: headerHeight, fontSize });
             pop();
         }
-        const contentTop = 72 + headerHeight + (headerHeight ? 8 : 0);
-        const count = pageRows ? pageRows.length : this.category ? this.category.count : this.categories.length;
-        const selected = pageRows ? this.selectedSetting : this.category ? this.selectedSetting - this.category.start : this.categoryIndex;
-        const compact = pageRows ? pageRows.every(row => !row.value) : !this.category;
-        const rowHeight = compact ? 30 : 40;
-        const visible = Math.max(1, Math.floor((height - contentTop - 78) / rowHeight));
-        const start = Math.max(0, selected - visible + 1);
+        const { contentTop, count, selected, rowHeight, visible, start } = this.rowLayout(headerHeight);
         for (let i = start; i < Math.min(count, start + visible); i++) {
             const y = contentTop + (i - start) * rowHeight;
             const active = i === selected;
@@ -473,7 +549,7 @@ export class DeveloperMenu {
         if (this.status) text(this.status, x, height - 72, w - 40, 30);
         text(`${selected + 1}/${count}  ↑↓ Select  ←→ Adjust`, x, height - 49);
         textSize(Math.max(8, Math.min(fontSize, 13, (w - 40) / 24)));
-        text("Enter Open   R Shift Back   P Close", x, height - 29);
+        text("Enter/click Open   R Shift Back   P Close", x, height - 29);
         pop();
     }
 }

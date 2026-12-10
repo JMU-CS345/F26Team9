@@ -1,6 +1,11 @@
 import { drawArt, drawArtRegion } from "../rendering/spriteArt.js";
+import { drawCursor } from "./cursor.js";
 
-/** Keyboard-only fictional ad; no action authorizes a real payment. */
+/**
+ * Fictional ad shown between some screens; no action authorizes a real payment.
+ * Its pointer follows the mouse (click to press buttons), or moves with WASD
+ * and clicks with SPACE.
+ */
 export class ParodyAd {
     constructor(index, continuation) {
         this.index = index % 3;
@@ -9,12 +14,39 @@ export class ParodyAd {
         this.x = 0.5;
         this.y = 0.5;
         this.done = false;
+        // Last mouse position seen, so the pointer only jumps to the mouse when it moves.
+        this.lastMouse = null;
+    }
+    /** Where the ad sits on screen, in pixels. */
+    layout() {
+        const h=Math.min(height-54, width*16/9-16, 850), w=h*9/16;
+        return { x:(width-w)/2, y:(height-h)/2-6, w, h };
+    }
+    /** Puts the pointer at a screen position (clamped to the ad). */
+    pointAt(mx, my) {
+        const { x, y, w, h } = this.layout();
+        this.x = Math.max(0, Math.min(1, (mx - x) / w));
+        this.y = Math.max(0, Math.min(1, (my - y) / h));
+    }
+    /**
+     * A mouse click at a screen position.
+     * @returns {boolean} Whether the ad is finished.
+     */
+    clickAt(mx, my) {
+        this.pointAt(mx, my);
+        return this.click();
     }
     move(dx, dy) {
         this.x = Math.max(0, Math.min(1, this.x + dx));
         this.y = Math.max(0, Math.min(1, this.y + dy));
     }
     update(frames) {
+        // Moving the mouse takes the pointer there; WASD still nudges it.
+        if (typeof mouseX === "number") {
+            const moved = this.lastMouse && (this.lastMouse[0] !== mouseX || this.lastMouse[1] !== mouseY);
+            if (moved) this.pointAt(mouseX, mouseY);
+            this.lastMouse = [mouseX, mouseY];
+        }
         this.move((Number(keyIsDown(68))-Number(keyIsDown(65)))*0.012*frames,
             (Number(keyIsDown(83))-Number(keyIsDown(87)))*0.012*frames);
     }
@@ -30,8 +62,7 @@ export class ParodyAd {
         return this.done;
     }
     display() {
-        const h=Math.min(height-54, width*16/9-16, 850), w=h*9/16;
-        const x=(width-w)/2, y=(height-h)/2-6;
+        const { x, y, w, h } = this.layout();
         push(); noStroke(); fill(0,0,0,235); rect(0,0,width,height);
         const page = this.stage===0 ? this.index : this.stage+2;
         drawArt(`v12/ad-${page}.png`,0,0,1,1,x,y,w,h);
@@ -45,10 +76,9 @@ export class ParodyAd {
             fill(69,24,18); textAlign(CENTER,CENTER); textSize(Math.max(10,w*.035));
             text("Click X to remove ads",x+w*.5,y+h*.568);
         }
-        const px=x+w*this.x, py=y+h*this.y;
-        const cursorSize=Math.max(22,w*.072);
-        drawArt("v12/ad-cursor.png",0,0,1,1,px-cursorSize*.24,py-cursorSize*.13,cursorSize,cursorSize);
         noStroke(); fill(255); textAlign(CENTER,CENTER); textSize(14);
-        text("WASD: move cursor   SPACE: click",width/2,Math.min(height-10,y+h+17)); pop();
+        text("Click to press   (or WASD to move, SPACE to click)",width/2,Math.min(height-10,y+h+17)); pop();
+        // The game's own pointer, tip on the spot a click would press.
+        drawCursor(x+w*this.x, y+h*this.y);
     }
 }
