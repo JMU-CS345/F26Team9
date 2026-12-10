@@ -32,3 +32,20 @@ describe("PremiumStore", () => {
         expect(formatPrice(9999.99)).toBe("$9,999.99");
     });
 });
+
+describe("PremiumStore grid", () => {
+    it("steps through offers with A/D and moves a row with W/S", () => {
+        const store = new PremiumStore();
+        store.open();
+        store.handleKey("d");
+        expect(store.selected).toBe(1);
+        store.handleKey("a");
+        store.handleKey("a");
+        expect(store.selected).toBe(PREMIUM_OFFERS.length - 1);
+        store.selected = 1;
+        store.handleKey("s");
+        expect(store.selected).toBe(1 + PremiumStore.COLS);
+        store.handleKey("w");
+        expect(store.selected).toBe(1);
+    });
+});

@@ -377,3 +377,76 @@ describe("Developer menu inventory testing controls", function () {
         expect(player.acceleration).toBe(0.75);
     });
 });
+
+describe("TAB menu mouse drag and drop", function () {
+    let saved;
+    beforeEach(function () {
+        saved = { width: window.width, height: window.height };
+        window.width = 1280;
+        window.height = 800;
+    });
+    afterEach(function () {
+        window.width = saved.width;
+        window.height = saved.height;
+    });
+
+    function fixture() {
+        const data = {};
+        const storage = { getItem: key => data[key] || null, setItem: (key, value) => { data[key] = value; } };
+        const inventory = new Inventory(storage);
+        inventory.setQuantity("healing_potion", 2);
+        inventory.setQuantity("mana_charm", 1);
+        const menu = new InventoryMenu(inventory, {});
+        menu.toggle();
+        return { inventory, menu };
+    }
+    const center = (menu, slot) => {
+        const s = menu.layout().slots.find(s => s.slot === slot);
+        return [s.x + InventoryMenu.SLOT_W / 2, s.y + InventoryMenu.SLOT_H / 2];
+    };
+    const drag = (menu, from, to) => {
+        const [fx, fy] = center(menu, from), [tx, ty] = center(menu, to);
+        menu.press(fx, fy);
+        menu.dragTo(fx + 20, fy + 20);
+        menu.release(tx, ty);
+    };
+
+    it("drags a potion from the backpack onto a hotkey", function () {
+        const { inventory, menu } = fixture();
+        const from = inventory.findSlot("healing_potion");
+        drag(menu, from, "k");
+        expect(inventory.readSlot("k")).toBe("healing_potion");
+        expect(menu.focusedSlot()).toBe("k");
+    });
+
+    it("refuses to drop gear on the hotbar and keeps it where it was", function () {
+        const { inventory, menu } = fixture();
+        const from = inventory.findSlot("mana_charm");
+        drag(menu, from, "k");
+        expect(inventory.readSlot(from)).toBe("mana_charm");
+        expect(inventory.readSlot("k")).toBe(null);
+        expect(menu.message).toContain("cannot");
+        expect(inventory.canSwap(from, "gear:0")).toBe(true);
+        drag(menu, from, "gear:0");
+        expect(inventory.readSlot("gear:0")).toBe("mana_charm");
+    });
+
+    it("treats a press and release without moving as a click", function () {
+        const { inventory, menu } = fixture();
+        const from = inventory.findSlot("healing_potion");
+        const [x, y] = center(menu, from);
+        menu.press(x, y);
+        menu.release(x, y);
+        expect(menu.selectedSlot).toBe(from);
+        const [kx, ky] = center(menu, "k");
+        menu.press(kx, ky);
+        menu.release(kx, ky);
+        expect(inventory.readSlot("k")).toBe("healing_potion");
+    });
+
+    it("closes from the Close button", function () {
+        const { menu } = fixture();
+        const b = menu.layout().back;
+        expect(menu.press(b.x + 5, b.y + 5)).toBe("close");
+    });
+});

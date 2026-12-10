@@ -88,7 +88,7 @@ console.log(`PASS: 300 extended layouts (fallback ${fallback}); class order, pot
 const store={}; const canvas={style:{}};
 globalThis.document={querySelectorAll:()=>[],querySelector:()=>canvas};
 globalThis.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=v};
-const settings=new Menu();settings.toggle();settings.handleInput("s");
+const settings=new Menu();settings.toggle();settings.showTab("Settings");settings.handleInput("s");
 for(let i=0;i<20;i++)settings.changeSetting(1);assert.equal(settings.brightness,150);
 settings.displayBrightness();assert.equal(canvas.style.filter,"brightness(150%)");
 assert.equal(new Menu().brightness,150);
