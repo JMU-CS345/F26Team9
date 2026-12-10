@@ -34,12 +34,15 @@ export class BattlePassScreen {
      * @param {Object} hooks
      * @param {function(string): Object|null} hooks.lookup - Finds a catalog item by ID.
      * @param {function(Object[]): void} hooks.onClaim - Gives claimed rewards to the player.
+     * @param {function(Object): boolean} hooks.canReceive - Whether the player has room for
+     *     a reward (an item stack can't go past its limit); rewards without room stay unclaimed.
      * @param {Object} hooks.wallet - Has gold and spendGold(amount), such as the inventory.
      */
-    constructor(pass, { lookup = () => null, onClaim = () => {}, wallet = null } = {}) {
+    constructor(pass, { lookup = () => null, onClaim = () => {}, canReceive = () => true, wallet = null } = {}) {
         this.pass = pass;
         this.lookup = lookup;
         this.onClaim = onClaim;
+        this.canReceive = canReceive;
         this.wallet = wallet;
         this.isOpen = false;
         this.selectedTier = 1;
@@ -166,10 +169,12 @@ export class BattlePassScreen {
     /** Claims the selected reward. @returns {Object|null} The reward. */
     claimSelected() {
         const tier = this.selectedTier, track = this.selectedTrack;
-        const reward = this.pass.claim(tier, track);
+        const reward = this.pass.claim(tier, track, r => this.canReceive(r));
         if (reward) {
             this.onClaim([reward]);
             this.flash("CLAIMED: " + rewardLabel(reward, this.lookup).toUpperCase());
+        } else if (this.pass.canClaim(tier, track)) {
+            this.flash("NO ROOM FOR " + rewardLabel(TIERS[tier - 1][track], this.lookup).toUpperCase() + ": USE SOME FIRST");
         } else if (this.pass.isClaimed(tier, track)) this.flash("ALREADY CLAIMED");
         else if (!this.pass.isUnlocked(tier)) this.flash("REACH TIER " + tier + " TO UNLOCK");
         else this.flash("PURCHASE THE BATTLE PASS TO CLAIM");
@@ -178,11 +183,18 @@ export class BattlePassScreen {
 
     /** Claims everything that is ready. @returns {Object[]} The rewards. */
     claimAll() {
-        const rewards = this.pass.claimAll();
+        // Rewards are given one at a time, so each room check sees the ones before it.
+        const rewards = this.pass.claimAll(r => {
+            if (!this.canReceive(r)) return false;
+            this.onClaim([r]);
+            return true;
+        });
+        const left = this.pass.unclaimedCount();
         if (rewards.length) {
-            this.onClaim(rewards);
-            this.flash(rewards.length + " REWARD" + (rewards.length > 1 ? "S" : "") + " CLAIMED!");
-        } else this.flash("NOTHING TO CLAIM YET");
+            this.flash(rewards.length + " REWARD" + (rewards.length > 1 ? "S" : "") + " CLAIMED!"
+                + (left ? "  " + left + " WAITING FOR ROOM" : ""));
+        } else if (left) this.flash("NO ROOM: USE SOME ITEMS FIRST");
+        else this.flash("NOTHING TO CLAIM YET");
         return rewards;
     }
 

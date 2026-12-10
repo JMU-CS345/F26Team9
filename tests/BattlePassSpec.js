@@ -132,3 +132,43 @@ describe("BattlePassScreen", () => {
         expect(pass.premium).toBe(true);
     });
 });
+
+describe("Battle Pass rewards when there is no room", () => {
+    // Tier 3's free reward is a Healing Potion; tier 1's and 2's are not items.
+    const potionTier = TIERS.findIndex(t => t.free.kind === "item" && t.free.id === "healing_potion") + 1;
+    const full = r => r.kind !== "item" || r.id !== "healing_potion";
+
+    it("leaves a reward unclaimed when the player has no room for it", () => {
+        const pass = new BattlePass(memoryStorage());
+        pass.addXp(potionTier * XP_PER_TIER);
+        expect(pass.claim(potionTier, "free", full)).toBe(null);
+        expect(pass.isClaimed(potionTier, "free")).toBe(false);
+        expect(pass.claim(potionTier, "free")).toEqual(TIERS[potionTier - 1].free);
+    });
+
+    it("Claim All skips only the rewards without room", () => {
+        const pass = new BattlePass(memoryStorage());
+        pass.addXp(potionTier * XP_PER_TIER);
+        const given = [];
+        const screen = new BattlePassScreen(pass, { canReceive: full, onClaim: r => given.push(...r) });
+        screen.flash = () => {};
+        screen.claimAll();
+        expect(pass.isClaimed(potionTier, "free")).toBe(false);
+        expect(given.length).toBe(potionTier - 1);
+        expect(pass.unclaimedCount()).toBe(1);
+    });
+
+    it("does not give the selected reward when there is no room", () => {
+        const pass = new BattlePass(memoryStorage());
+        pass.addXp(potionTier * XP_PER_TIER);
+        const given = [];
+        const screen = new BattlePassScreen(pass, { canReceive: full, onClaim: r => given.push(...r) });
+        let banner = "";
+        screen.flash = text => { banner = text; };
+        screen.selectedTier = potionTier;
+        screen.selectedTrack = "free";
+        expect(screen.claimSelected()).toBe(null);
+        expect(given.length).toBe(0);
+        expect(banner).toContain("NO ROOM");
+    });
+});

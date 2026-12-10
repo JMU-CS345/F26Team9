@@ -124,21 +124,28 @@ export class BattlePass {
 
     /**
      * Claims one reward.
+     * @param {function(Object): boolean} canTake - Whether the player has room for the
+     *     reward; when it says no, the reward stays unclaimed so it isn't lost.
      * @returns {Object|null} The reward, or null if it can't be claimed.
      */
-    claim(tier, track) {
-        if (!this.canClaim(tier, track)) return null;
+    claim(tier, track, canTake = () => true) {
+        if (!this.canClaim(tier, track) || !canTake(TIERS[tier - 1][track])) return null;
         (track === "premium" ? this.claimedPremium : this.claimedFree).push(tier);
         this.save();
         return TIERS[tier - 1][track];
     }
 
-    /** Claims every reward that is ready. @returns {Object[]} The rewards. */
-    claimAll() {
+    /**
+     * Claims every reward that is ready and that the player has room for.
+     * @param {function(Object): boolean} canTake - As for claim(); it is asked again
+     *     for each reward, so it can see what earlier rewards in this call added.
+     * @returns {Object[]} The rewards.
+     */
+    claimAll(canTake = () => true) {
         const rewards = [];
         for (let t = 1; t <= this.tier; t++) {
             for (const track of ["free", "premium"]) {
-                const reward = this.claim(t, track);
+                const reward = this.claim(t, track, canTake);
                 if (reward) rewards.push(reward);
             }
         }

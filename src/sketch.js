@@ -6,7 +6,7 @@ import { loadArt, drawArt } from "./rendering/spriteArt.js";
 import { Player, PlayerStats, StatBars } from "./entities/player.js";
 import { Enemy, ENEMY_TYPES, ENEMY_SPRITE_PATH, ENEMY_ITEM_PATH, createEnemySprites, createEnemyItemSprites, spawnEnemies } from "./entities/enemy.js";
 import { Menu } from "./ui/menu.js";
-import { Inventory, ITEM_CATALOG } from "./ui/inventory.js";
+import { Inventory, ITEM_CATALOG, MAX_ITEMS } from "./ui/inventory.js";
 import { InventoryMenu } from "./ui/inventoryMenu.js";
 import { loadItemIcons, drawItemIcon } from "./ui/itemIcons.js";
 import { ItemToasts } from "./ui/itemToast.js";
@@ -55,6 +55,7 @@ import { SaveGame } from "./progression/saveGame.js";
 import { BattlePass } from "./progression/battlePass.js";
 import { installTextScale } from "./ui/textScale.js";
 import { BattlePassScreen } from "./ui/battlePassScreen.js";
+import { LoadingScreen } from "./ui/loadingScreen.js";
 import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
 import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
@@ -161,6 +162,8 @@ let saveGame;
 // (so closing it returns to the game rather than the pause menu).
 let battlePass;
 let battlePassFromHotkey = false;
+// The loading screen shown while travelling between places, or null.
+let loadingScreen = null;
 
 // The town hub: its layout, its art, and the files they load from.
 let town;
@@ -187,7 +190,13 @@ let lavaRoom = null;
 // A statue that asks a riddle, answered with an emote; null on most floors.
 let riddleStatue = null;
 let lastSafePosition = null;
+// Parody ads before the dungeon (after the tutorial, at the entrance, from the
+// pause menu, and after dying on floor 1). Set to true to bring them back.
+const SHOW_PARODY_ADS = false;
+
 function showParodyAd(continuation = null) {
+    // With the ads turned off, go straight on to whatever the ad was in front of.
+    if (!SHOW_PARODY_ADS) { continuation?.(); return; }
     if (!parodyAd) { player.stop(); parodyAd = new ParodyAd(adIndex++, continuation); }
 }
 function finishParodyAd() {
@@ -308,7 +317,8 @@ function setup() {
     upgrades = new Upgrades();
     battlePass = new BattlePass();
     menu.battlePass = new BattlePassScreen(battlePass, {
-        lookup: id => inventory.getItem(id), onClaim: grantBattlePassRewards, wallet: inventory
+        lookup: id => inventory.getItem(id), onClaim: grantBattlePassRewards,
+        canReceive: hasRoomFor, wallet: inventory
     });
     saveGame = new SaveGame();
     classChoice.saved = saveGame.load();
@@ -560,8 +570,13 @@ function teleportToTown() {
     showMessage("Teleported to town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
 }
 
-/** Takes the stairs down from town to the current dungeon level. */
+/** Takes the stairs down to the current dungeon level, behind a loading screen. */
 function enterDungeon() {
+    startLoading("dungeon", loadDungeon);
+}
+
+/** Builds the current dungeon level and puts the player at its start. */
+function loadDungeon() {
     sodaBubbles.clear();
     hidingBarrels.reset();
     createWorld();
@@ -675,8 +690,8 @@ function updateGates(frameScale) {
     gateTimer = Math.max(0, gateTimer - frameScale);
     if (gateTimer === 0) {
         // Going deeper goes straight to the next floor, without an ad in between.
-        if (gateDestination === FloorChoice.TOWN) returnToTown();
-        else goToNextLevel();
+        if (gateDestination === FloorChoice.TOWN) startLoading("town", returnToTown);
+        else startLoading("dungeon", goToNextLevel, { floor: dungeonLevel + 1 });
     }
 }
 
@@ -754,16 +769,17 @@ function respawnAfterDeath() {
     // Keep boss difficulty in step with the floor the player is sent back to.
     bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
     gameOver = null;
+    // Fresh bars, so the refill and lost XP don't animate as a hit or a drain.
+    statBars = new StatBars(player.stats);
     if (restart) {
         inventory.restoreFirstFloorPotions();
         bossOrder = shuffleBossOrder();
         spellCaster.cooldowns = {};
         enterDungeon();
-    } else enterTown();
-    // Fresh bars, so the refill and lost XP don't animate as a hit or a drain.
-    statBars = new StatBars(player.stats);
-    arriveTimer = ARRIVE_FRAMES;
-    if (!restart) showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+    } else startLoading("town", () => {
+        enterTown();
+        showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+    }, { label: "WAKING UP IN" });
 }
 
 /** @returns {Chest|null} The closest unopened chest within reach of the player. */
@@ -1374,9 +1390,10 @@ function continueGame(saved) {
     bossesDefeated = saved.bossesDefeated;
     if (saved.bossOrder) bossOrder = saved.bossOrder;
     statBars = new StatBars(player.stats);
-    enterTown();
-    arriveTimer = ARRIVE_FRAMES;
-    showMessage("Welcome back! The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+    startLoading("town", () => {
+        enterTown();
+        showMessage("Welcome back! The dungeon entrance leads to level " + dungeonLevel + ".", 240);
+    }, { label: "WELCOME BACK TO" });
 }
 
 /** Applies the class and sets up the new player's starting kit. */
@@ -1398,6 +1415,10 @@ function chooseClass(name) {
 
 /** Clicks work for the intro, Game Over and floor choice, not class selection. */
 function mousePressed() {
+    if (loadingScreen) {
+        loadingScreen.skip();
+        return false;
+    }
     if (parodyAd) {
         if (parodyAd.clickAt(mouseX, mouseY)) finishParodyAd();
         return false;
@@ -1524,7 +1545,8 @@ function travelBlocked() {
  */
 function travelFromMenu() {
     if (inTown) showParodyAd(enterDungeon);
-    else teleportToTown();
+    else if (spellTest) teleportToTown();
+    else startLoading("town", teleportToTown);
 }
 
 /** Screen rectangle of the Skip Tutorial button, in the bottom-right corner. */
@@ -1682,7 +1704,19 @@ function drawFrame() {
     updateTabTitle();
     if (performanceMonitor.isOpen) performanceMonitor.record(deltaTime, performance.now());
     if (parodyAd) { parodyAd.update(deltaTime > 0 ? Math.min(deltaTime/(1000/60),3) : 1); parodyAd.display(); return; }
-    const paused = selectedClass === null || gameplayControls.isOpen
+    if (loadingScreen) {
+        syncViewport();
+        if (loadingScreen.update(deltaTime)) {
+            loadingScreen = null;
+            arriveTimer = ARRIVE_FRAMES;
+        } else if (!loadingScreen.needsSnapshot()) {
+            loadingScreen.display();
+            menu.displayBrightness();
+            return;
+        }
+        // Otherwise the new area is drawn once below, paused, for the screen's background.
+    }
+    const paused = loadingScreen !== null || selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || inventoryMenu.isOpen
         || floorChoice !== null || gameOver !== null || shop !== null || sodaAd !== null;
     syncViewport();
@@ -1963,6 +1997,13 @@ function drawFrame() {
 
     drawingContext.restore();
 
+    if (loadingScreen) {
+        loadingScreen.capture(gameplayWidth(), height);
+        loadingScreen.display();
+        menu.displayBrightness();
+        return;
+    }
+
     // The startup popup takes precedence over the gameplay HUD.
     if (gameplayControls.isOpen) {
         gameplayControls.display(player, inventory);
@@ -2113,6 +2154,10 @@ function keyPressed(event) {
     }
 
     const pressedKey = key.toLowerCase();
+    if (loadingScreen) {
+        if (!event?.repeat) loadingScreen.skip();
+        return false;
+    }
     if (parodyAd) { if ((pressedKey === " " || event?.code === "Space") && !event?.repeat && parodyAd.click()) finishParodyAd(); return false; }
     // The Game Over screen takes every key until the player heads back to town.
     if (gameOver) {
@@ -2316,6 +2361,18 @@ function keyReleased() {
 }
 
 /**
+ * Shows the loading screen, which runs the travel (building the new area)
+ * while it is up, then fades into the game.
+ * @param {string} kind - "dungeon" or "town", for the screen's look.
+ * @param {Function} action - Moves the player to the new place.
+ * @param {Object} options - floor (defaults to the current level) and label.
+ */
+function startLoading(kind, action, { floor = dungeonLevel, label = null } = {}) {
+    if (loadingScreen) return;
+    loadingScreen = new LoadingScreen({ kind, floor, label, action, mage: playerSpriteSheet });
+}
+
+/**
  * Opens the Battle Pass screen, which sits on the pause menu so the game is paused.
  * @param {boolean} fromHotkey - Opened with B; closing it goes back to the game.
  */
@@ -2338,6 +2395,11 @@ function earnBattlePassXp(amount) {
     if (!reached.length) return;
     const tier = reached[reached.length - 1];
     showMessage("BATTLE PASS TIER " + tier + " REACHED!  Press B to claim your rewards", 200);
+}
+
+/** Whether a Battle Pass reward fits: item stacks stop at MAX_ITEMS. */
+function hasRoomFor(reward) {
+    return reward.kind !== "item" || inventory.getQuantity(reward.id) + reward.amount <= MAX_ITEMS;
 }
 
 /** Gives the player rewards claimed from the Battle Pass. */
