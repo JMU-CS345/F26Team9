@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 /**
  * Small town wildlife that makes the overworld feel alive: ducks paddling on
  * the pond, birds pecking about that scatter when the player comes close, and
@@ -252,8 +253,8 @@ export class Duck {
         strokeWeight(0.75);
         for (const ripple of this.ripples) {
             const t = ripple.age / 50;
-            stroke(220, 240, 245, 140 * (1 - t));
-            ellipse(ripple.x, ripple.y + 1, 6 + 14 * t, 3 + 6 * t);
+            const w = 6 + 14 * t, h = 3 + 6 * t;
+            drawArt("standard/bubble.png", 0, 0, 1, 1, ripple.x - w / 2, ripple.y + 1 - h / 2, w, h, 140 * (1 - t));
         }
         noStroke();
         const diving = this.diveFrames > 0;
@@ -387,7 +388,7 @@ class Bird {
             const s = 1 - this.height / (BIRD_CRUISE_HEIGHT * 1.6);
             noStroke();
             fill(0, 0, 0, 60 * s);
-            ellipse(this.x, this.y, 6 * s, 2.5 * s);
+            drawArt("standard/shadow.png", 0, 0, 1, 1, this.x - 3 * s, this.y - 1.25 * s, 6 * s, 2.5 * s, 60 * s);
             const col = Math.floor(this.age / 4) % 2 ? BIRD.WINGS_UP : BIRD.WINGS_DOWN;
             drawFrame(sheet, "bird", col, this.variant, this.x, this.y - this.height, this.facingWest);
         } else {
@@ -551,7 +552,7 @@ export class Cat {
             : CAT.SIT;
         noStroke();
         fill(0, 0, 0, 50);
-        ellipse(this.x, this.y, 12, 3);
+        drawArt("standard/shadow.png", 0, 0, 1, 1, this.x - 6, this.y - 1.5, 12, 3, 80);
         drawFrame(sheet, "cat", col, 0, this.x, this.y + 1, moving && this.facingWest);
         if (this.state === "sleep") {
             // Drifting z's.
@@ -683,13 +684,11 @@ export class Critters {
                 noFill();
                 stroke(220, 240, 245, 160 * (1 - t));
                 strokeWeight(0.75);
-                ellipse(x, y + 0.5, 3 + 10 * t, 1.5 + 5 * t);
+                const w = 3 + 10 * t, h = 1.5 + 5 * t;
+                drawArt("standard/bubble.png", 0, 0, 1, 1, x - w / 2, y + 0.5 - h / 2, w, h, 160 * (1 - t));
             }
             noStroke();
-            fill(120, 80, 40);
-            rect(x - 1, y - 1, 3, 2);
-            fill(222, 178, 110);
-            rect(x - 1, y - 1, 2, 1.5);
+            drawArt("standard/crumb.png", 0, 0, 1, 1, x - 1.5, y - 1, 3, 2);
         }
         pop();
     }

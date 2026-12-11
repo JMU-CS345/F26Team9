@@ -100,33 +100,9 @@ export class EnemyBomb {
             const drawn=drawArt("bosses/fire.png",frame,0,2,1,this.x-size/2,this.y-size/2,size,size);
             ctx.restore(); if(drawn)return;
         }
-        push();
-        fill(150, 45, 12, 75);
-        stroke(255, 130, 42, 220);
-        strokeWeight(1.5);
-        if (this.fireBoundary) {
-            beginShape();
-            for (let i = 0; i < this.fireBoundary.length; i++) {
-                const angle = i * Math.PI / 16;
-                vertex(this.x + Math.cos(angle) * this.fireBoundary[i],
-                    this.y + Math.sin(angle) * this.fireBoundary[i]);
-            }
-            endShape(CLOSE);
-        } else circle(this.x, this.y, this.fireRadius * 2);
-        noStroke();
-        const age = this.fireDuration - this.fireFrames;
-        for (let i = 0; i < 10; i++) {
-            const angle = i * Math.PI * 0.764;
-            const sector = Math.round(angle * 16 / Math.PI) % 32;
-            const reach = this.fireBoundary?.[sector] ?? this.fireRadius;
-            const distance = reach * (0.2 + (i % 4) * 0.17);
-            const height = 3 + Math.floor((age + i * 9) / 5) % 5;
-            const x = this.x + Math.cos(angle) * distance;
-            const y = this.y + Math.sin(angle) * distance;
-            fill(225, 75, 15, 180); rect(x - 2, y - height, 4, height);
-            fill(255, 195, 70, 220); rect(x - 1, y - height / 2, 2, height / 2);
-        }
-        pop();
+        const size = this.fireRadius * 2;
+        const frame = Math.floor((this.fireDuration - this.fireFrames) / 10) % 2;
+        drawArt("bosses/fire.png", frame, 0, 2, 1, this.x - size / 2, this.y - size / 2, size, size);
     }
 
     display(items = {}) {

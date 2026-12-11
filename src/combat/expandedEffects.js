@@ -4,7 +4,7 @@ import { findPath } from "../world/pathfinding.js";
 import { boxInRoom } from "../world/roomEncounter.js";
 
 const ART = {
-    fireball: ["effects/fireball-pixel.png",14], mind: ["effects/mind-projectile.png",16],
+    fireball: ["effects/fireball-pixel.png",14], mind: ["effects/mind-projectile.png",12],
     stone: ["effects/stone-projectile.png",14], electric: ["effects/expansion-electric.png",4],
     smoke: ["effects/expansion-smoke.png",4], purple: ["effects/expansion-purple.png",4],
     barrier: ["effects/shield-aura.png",3], blast: ["effects/fire-bomb-blast.png",6],

@@ -39,22 +39,12 @@ export class DungeonEntrance {
     display() {
         const t = this.t, w = t * (2*this.halfWidth+1), x = this.center - w/2;
         push(); noStroke();
-        if (!drawArt("v12/stairs-down.png",0,0,1,1,x,this.top,w,t*4)) {
-        fill(35, 30, 39); rect(x, this.top, w, t * 4);
-        const step = this.wide ? 9 : 12;
-        for (let y = this.top; y < this.bottom; y += step) {
-            fill(this.wide ? 102 : 89, 89, 94); rect(x + 4, y, w - 8, Math.min(step - 2, this.bottom - y));
-            fill(153, 131, 112); rect(x + 4, y, w - 8, 2);
-        }
-        fill(75, 59, 60); rect(x, this.top, 4, t * 4); rect(x + w - 4, this.top, 4, t * 4);
-        }
+        drawArt("v12/stairs-down.png", 0, 0, 1, 1, x, this.top, w, t * 4);
         if (this.closure > 0) {
             // Slide the two halves together across the stair opening.
             const length = w * this.closure / 2, y = this.bottom - t;
             for (const left of [x, x + w - length]) {
-                fill(43, 34, 41); rect(left, y + 6, length, t - 10);
-                fill(161, 111, 70); rect(left, y + 6, length, 3);
-                for (let i = 2; i < length - 1; i += 5) rect(left + i, y + 9, 2, t - 13);
+                drawArt("standard/door-leaf.png", 0, 0, 1, 1, left, y + 6, length, t - 10);
             }
         }
         pop();
