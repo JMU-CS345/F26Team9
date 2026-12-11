@@ -18,6 +18,15 @@ describe("Town map", function () {
             .some(d => d.id === "ducks")).toBe(false);
     });
 
+    it("marks the fishing spot on the pond's south shore, with or without ducks", function () {
+        const found = townDestinations({ ...town, critters: { ducks: 0,
+            ponds: [{ x: 100, y: 100, rx: 50, ry: 40 }, { x: 180, y: 110, rx: 30, ry: 50 }] } });
+        const spot = found.find(d => d.id === "fishing");
+        expect(spot.icon).toBe("ui/waypoint-fishing.png");
+        expect([spot.x, spot.y]).toEqual([180, 160]);
+        expect(townDestinations(town).some(d => d.id === "fishing")).toBe(false);
+    });
+
     it("spreads out icons stuck on the same edge so none overlap", function () {
         const box = { left: 10, top: 10, right: 200, bottom: 200 };
         const spots = [

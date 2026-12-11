@@ -607,6 +607,16 @@ export class Critters {
     }
 
     /**
+     * @param {Entity} player - The player.
+     * @returns {boolean} True if the player is at the water's edge, where they can fish.
+     */
+    canFish(player) {
+        if (!this.lake || !player?.getHitbox) return false;
+        const box = player.getHitbox();
+        return this.lake.nearShore(box.x + box.w / 2, box.y + box.h / 2);
+    }
+
+    /**
      * Tosses a handful of bread crumbs from the player onto the nearest water.
      * @param {Entity} player - The player, standing at the water's edge.
      * @returns {number} How many crumbs were thrown (0 if the pond is already full of bread).
