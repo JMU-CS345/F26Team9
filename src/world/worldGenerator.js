@@ -352,7 +352,7 @@ function vaultFits(world, vault) {
  * Puts a wall on every empty tile that touches floor, including diagonally,
  * so the walls form closed outlines. Walls around wooden floors are wooden.
  */
-function buildWalls(world) {
+export function buildWalls(world) {
     for (let row = 0; row < world.rows; row++) {
         for (let col = 0; col < world.cols; col++) {
             if (world.isFloor(col, row)) continue;
@@ -412,12 +412,12 @@ export function generateTemplateWorld(seed, options = {}) {
     let random = createRandom(seed);
     const count = options.roomCount ?? 12;
     const tier = options.bossArena ?? options.bossTier ?? 1;
-    let layout = generateTemplateLayout(count, random, tier, options.chestCount, options.chestScale);
+    let layout = generateTemplateLayout(count, random, tier, options.chestCount, options.chestScale, options.extended);
     let layoutSeed=seed;
     if (!layout) {
         layoutSeed=42;
         random=createRandom(layoutSeed);
-        layout=generateTemplateLayout(count,random,tier,options.chestCount,options.chestScale);
+        layout=generateTemplateLayout(count,random,tier,options.chestCount,options.chestScale,options.extended);
     }
     if (!layout) return null;
     const world = new World(layout.cols, layout.rows);

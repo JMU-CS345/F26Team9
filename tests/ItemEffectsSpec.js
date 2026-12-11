@@ -34,7 +34,7 @@ describe("Using items", function () {
         inventory.setQuantity("mana_potion", 2);
         player.stats.spendMana(40);
         useItem("mana_potion", { player, inventory });
-        expect(player.stats.mana).toBe(40);
+        expect(player.stats.mana).toBe(player.stats.maxMana);
         expect(inventory.getQuantity("mana_potion")).toBe(1);
     });
 
@@ -80,18 +80,18 @@ describe("Using items", function () {
         const { inventory, player } = setup();
         applyGear(player, inventory);
         expect(player.spellPower).toBe(0);
-        inventory.setQuantity("arcane_staff", 1);
+        inventory.setQuantity("arcane_ring", 1);
         inventory.setQuantity("swift_boots", 1);
         applyGear(player, inventory);
         expect(player.spellPower).toBe(0);
         expect(player.speedMultiplier()).toBe(1);
-        inventory.swapSlots(inventory.findSlot("arcane_staff"), "gear:0");
+        inventory.swapSlots(inventory.findSlot("arcane_ring"), "gear:0");
         inventory.swapSlots(inventory.findSlot("swift_boots"), "gear:1");
         applyGear(player, inventory);
-        expect(player.spellPower).toBe(1);
+        expect(player.gearManaCost).toBe(.15);
         expect(player.speedMultiplier()).toBeCloseTo(1.2);
-        expect(useItem("arcane_staff", { player, inventory }).used).toBe(false);
-        expect(inventory.getQuantity("arcane_staff")).toBe(1);
+        expect(useItem("arcane_ring", { player, inventory }).used).toBe(false);
+        expect(inventory.getQuantity("arcane_ring")).toBe(1);
         inventory.swapSlots("gear:0", "bag:0");
         applyGear(player, inventory);
         expect(player.spellPower).toBe(0);
@@ -99,21 +99,21 @@ describe("Using items", function () {
 
     it("applies live passive-effect settings only while equipped", function () {
         const { inventory, player } = setup();
-        const staff = "Inventory.Passive equipment.staffPower";
+        const staff = "Inventory.Items.arcane_ring.value";
         const boots = "Inventory.Passive equipment.bootsSpeed";
         const before = gameSettings.snapshot();
         try {
-            inventory.add("arcane_staff");
+            inventory.add("arcane_ring");
             inventory.add("swift_boots");
-            inventory.swapSlots(inventory.findSlot("arcane_staff"), "gear:0");
+            inventory.swapSlots(inventory.findSlot("arcane_ring"), "gear:0");
             inventory.swapSlots(inventory.findSlot("swift_boots"), "gear:1");
-            expect(gameSettings.import({ [staff]: 2.5, [boots]: 0.35 })).toBe(true);
+            expect(gameSettings.import({ [staff]: .25, [boots]: 0.35 })).toBe(true);
             applyGear(player, inventory);
-            expect(player.spellPower).toBe(2.5);
+            expect(player.gearManaCost).toBe(.25);
             expect(player.speedMultiplier()).toBeCloseTo(1.35);
-            gameSettings.reset("Inventory.Passive equipment");
+            gameSettings.reset("Inventory.Passive equipment");gameSettings.reset(staff);
             applyGear(player, inventory);
-            expect(player.spellPower).toBe(1);
+            expect(player.gearManaCost).toBe(.15);
             expect(player.speedMultiplier()).toBeCloseTo(1.2);
         } finally { gameSettings.import(before); }
     });
