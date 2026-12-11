@@ -1,3 +1,4 @@
+import { ITEM_CATALOG, MAX_ITEMS } from "../ui/inventory.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { drawArt } from "../rendering/spriteArt.js";
 import { drawItemIcon } from "../ui/itemIcons.js";
@@ -22,35 +23,12 @@ export const GOLD_MAX = 40;
 // Extra gold in a vault chest, on top of its item.
 export const VAULT_BONUS_GOLD = 25;
 
-const POTIONS = ["healing_potion", "mana_potion", "speed_potion", "shield_potion"];
-const GEAR = ["arcane_staff", "swift_boots"];
-// Every spell, including the other classes' starting spells.
-const WEAPON_SPELLS = ["fire_bolt", "ice_shard", "lightning", "heal_spell", "mind_spike", "stone_shot"];
-
-/**
- * Loot table. Healing potions are listed on their own, on top of the general
- * potion roll, because they no longer come in the starting kit.
- * Rolls that would give something the player cannot use (a second copy of
- * gear or a spell they already know, or a 10th potion) turn into gold instead.
- */
-export const LOOT_TABLE = [
-    { kind: "gold", weight: 25 },
-    { kind: "item", ids: ["healing_potion"], weight: 20 },
-    { kind: "item", ids: POTIONS, weight: 20 },
-    { kind: "item", ids: ["fire_bomb"], weight: 15 },
-    { kind: "gear", ids: GEAR, weight: 10 },
-    { kind: "gear", ids: WEAPON_SPELLS, weight: 10 }
-];
-
 const chestPrefix = "Drops & objects.";
-const lootLabels = ["Gold", "Healing potion", "Any potion", "Fire bomb", "Equipment", "Spell"];
-gameSettings.define(chestPrefix + "chestSize", "Chest size", 20, 10, 40, 2, { priority: 1 });
-gameSettings.define(chestPrefix + "chestRange", "Chest interaction distance", OPEN_RANGE, 8, 80, 2);
-gameSettings.define(chestPrefix + "goldMin", "Chest gold minimum", GOLD_MIN, 0, 500, 5);
-gameSettings.define(chestPrefix + "goldMax", "Chest gold maximum", GOLD_MAX, 0, 500, 5);
-gameSettings.define(chestPrefix + "vaultGold", "Vault bonus gold", VAULT_BONUS_GOLD, 0, 500, 5);
-LOOT_TABLE.forEach((entry, i) => gameSettings.define(chestPrefix + "Loot weights." + i,
-    lootLabels[i] + " weight", entry.weight, 0, 100, 5));
+gameSettings.define(chestPrefix + "chestSize", "Chest size", 20, 10, 40, 2, { priority: 1, integer: false });
+gameSettings.define(chestPrefix + "chestRange", "Chest interaction distance", OPEN_RANGE, 8, 120, 2, { integer: false });
+gameSettings.define(chestPrefix + "goldMin", "Chest gold minimum", GOLD_MIN, 0, 5000, 5);
+gameSettings.define(chestPrefix + "goldMax", "Chest gold maximum", GOLD_MAX, 0, 5000, 5);
+gameSettings.define(chestPrefix + "vaultGold", "Vault bonus gold", VAULT_BONUS_GOLD, 0, 5000, 5);
 const chestSetting = key => gameSettings.get(chestPrefix + key);
 
 /**
@@ -60,30 +38,43 @@ const chestSetting = key => gameSettings.get(chestPrefix + key);
  * @param {boolean} rich - Vault chests never roll plain gold; they always hold an item.
  * @returns {Object} {type: "gold", amount} or {type: "item", id}.
  */
-export function rollChestLoot(random, inventory, rich = false) {
-    const min = Math.min(chestSetting("goldMin"), chestSetting("goldMax"));
-    const max = Math.max(chestSetting("goldMin"), chestSetting("goldMax"));
-    const gold = () => ({ type: "gold", amount: min + Math.floor(random() * (max - min + 1)) });
-    const pick = list => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
-
-    const table = LOOT_TABLE.map((entry, i) => ({ ...entry, weight: chestSetting("Loot weights." + i) }))
-        .filter(entry => entry.weight > 0 && (!rich || entry.kind !== "gold"));
-    if (!table.length) return gold();
-    const total = table.reduce((sum, entry) => sum + entry.weight, 0);
-    let roll = random() * total;
-    let entry = table[table.length - 1];
-    for (const candidate of table) {
-        if (roll < candidate.weight) { entry = candidate; break; }
-        roll -= candidate.weight;
-    }
-
-    if (entry.kind === "gold") return gold();
-    if (entry.kind === "gear") {
-        const missing = entry.ids.filter(id => !inventory.has(id));
-        return missing.length ? { type: "item", id: pick(missing) } : gold();
-    }
-    const id = pick(entry.ids);
-    return inventory.getQuantity(id) < 9 ? { type: "item", id } : gold();
+const rarityNames=["brown","blue","gold"];
+const rewardTypes=["gold","potion","tool","spell","gear"];
+const categoryWeights=[[15,30,10,30,15],[0,15,5,45,35],[0,0,0,45,55]];
+const qualityWeights=[[75,23,2,0],[15,50,30,5],[0,10,50,40]];
+for(let i=0;i<rarityNames.length;i++){
+    const name=rarityNames[i],prefix=chestPrefix+"Chest rarity."+name+".";
+    gameSettings.define(prefix+"spawn","Normal spawn weight",[65,27,8][i],0,100,1);
+    gameSettings.define(prefix+"vault","Vault spawn weight",[15,60,25][i],0,100,1);
+    rewardTypes.forEach((type,j)=>gameSettings.define(prefix+"Reward."+type,type+" weight",categoryWeights[i][j],0,100,1));
+    qualityWeights[i].forEach((value,j)=>gameSettings.define(prefix+"Quality."+j,["Common","Uncommon","Rare","Legendary"][j]+" weight",value,0,100,1));
+}
+gameSettings.define(chestPrefix+"Chest rarity.classWeight","Class spell weight multiplier",4,1,20,.5);
+function weighted(entries,random){
+    const sum=entries.reduce((total,e)=>total+e.weight,0);
+    if(sum<=0)return null;
+    let value=random()*sum;
+    for(const entry of entries){if(value<entry.weight)return entry;value-=entry.weight;}
+    return entries.findLast(e=>e.weight>0);
+}
+export function chooseChestRarity(rich=false,random=Math.random){
+    return weighted(rarityNames.map(name=>({name,weight:chestSetting("Chest rarity."+name+"."+(rich?"vault":"spawn"))})),random)?.name??"brown";
+}
+export function rollChestLoot(random, inventory, rich = false, rarity = rich?"blue":"brown") {
+    const min=Math.min(chestSetting("goldMin"),chestSetting("goldMax")),max=Math.max(chestSetting("goldMin"),chestSetting("goldMax"));
+    const gold=()=>({type:"gold",amount:min+Math.floor(random()*(max-min+1))});
+    const prefix="Chest rarity."+rarity+".";
+    const eligible=ITEM_CATALOG.filter(item=>!item.retired&&(!item.school||!inventory.school||item.school===inventory.school)&&
+        (["gear","spell"].includes(item.type)?!inventory.has(item.id):inventory.getQuantity(item.id)<MAX_ITEMS));
+    const itemsFor=type=>eligible.filter(item=>item.type===type&&chestSetting(prefix+"Quality."+item.rarity)>0);
+    const categories=rewardTypes.filter(type=>type==="gold"?!rich:itemsFor(type).length>0).map(type=>({type,weight:chestSetting(prefix+"Reward."+type)}));
+    const category=weighted(categories,random)?.type;
+    if(!category||category==="gold")return gold();
+    const pool=itemsFor(category);
+    const qualities=[0,1,2,3].filter(r=>pool.some(item=>item.rarity===r)).map(r=>({r,weight:chestSetting(prefix+"Quality."+r)}));
+    const quality=weighted(qualities,random)?.r;
+    const item=weighted(pool.filter(item=>item.rarity===quality).map(item=>({item,weight:item.school&&item.school===inventory.school?chestSetting("Chest rarity.classWeight"):1})),random)?.item;
+    return item?{type:"item",id:item.id}:gold();
 }
 
 /** A chest on the dungeon floor. Model plus drawing; it holds no p5 state. */
@@ -93,10 +84,11 @@ export class Chest {
      * @param {number} y - Center y in world pixels.
      * @param {boolean} rich - True for a vault chest: always an item, plus bonus gold.
      */
-    constructor(x, y, rich = false) {
+    constructor(x, y, rich = false, random = Math.random) {
         this.x = x;
         this.y = y;
         this.rich = rich;
+        this.rarity=chooseChestRarity(rich,random);
         this.opened = false;
         this.reward = null;
         this.openAge = 0; // Frames since opening, for the lid and reward animation.
@@ -120,10 +112,14 @@ export class Chest {
      * @returns {Object|null} The reward ({type, id} or {type, amount}, plus a
      *   name for display), or null if the chest was already open.
      */
-    open(inventory, random = Math.random) {
+    open(inventory, random = Math.random, floor = null) {
         if (this.opened) return null;
         this.opened = true;
-        const reward = rollChestLoot(random, inventory, this.rich);
+        let reward = rollChestLoot(random, inventory, this.rich, this.rarity);
+        const missingClass=ITEM_CATALOG.filter(item=>item.school===inventory.school&&item.type==="spell"&&item.rarity<2&&!inventory.has(item.id));
+        if(floor===2&&this.rarity!=="gold"&&inventory.school&&!inventory.ownedItems().some(item=>item.school===inventory.school&&item.type==="spell"&&item.rarity!==3&&!['fire_bolt','mind_spike','stone_shot'].includes(item.id))&&missingClass.length){
+            reward={type:"item",id:missingClass[Math.floor(random()*missingClass.length)].id};
+        }
         if (reward.type === "item" && inventory.add(reward.id)) {
             reward.name = inventory.getItem(reward.id).name;
             reward.item = inventory.getItem(reward.id);
@@ -150,11 +146,11 @@ export class Chest {
         if (this.opened) this.openAge += frameScale;
     }
 
-    get size() { return chestSetting("chestSize"); }
+    get size() { return chestSetting("chestSize") * (1+.2*Math.max(0,rarityNames.indexOf(this.rarity))); }
 
     /** Draws a 16 x 12 pixel-art chest; open chests show an empty, dark inside. */
     display() {
-        if (drawArt("dungeon/chest.png", this.opened ? 1 : 0, 0, 2, 1,
+        if (drawArt(this.rarity==="brown"?"dungeon/chest.png":`dungeon/chest-${this.rarity}.png`, this.opened ? 1 : 0, 0, 2, 1,
             Math.round(this.x - this.size / 2), Math.round(this.y - this.size / 2), this.size, this.size)) return;
         const left = Math.round(this.x - 8);
         const top = Math.round(this.y - 6);
@@ -264,7 +260,7 @@ export function spawnChests(world, tileSize, random = Math.random, count = null,
                 const key = `${col},${row}`;
                 if (used.has(key) || world.roomIds.get(col, row) !== room.id) continue;
                 used.add(key);
-                chests.push(new Chest((col + 0.5) * tileSize, (row + 0.5) * tileSize));
+                chests.push(new Chest((col + 0.5) * tileSize, (row + 0.5) * tileSize,false,random));
                 break;
             }
         }
@@ -305,7 +301,7 @@ export function spawnChests(world, tileSize, random = Math.random, count = null,
         taken.add(col + "," + row);
         // Keep the tiles next to a chest free too, so nothing else crowds it.
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) taken.add((col + dc) + "," + (row + dr));
-        chests.push(new Chest((col + 0.5) * tileSize, (row + 0.5) * tileSize));
+        chests.push(new Chest((col + 0.5) * tileSize, (row + 0.5) * tileSize,false,random));
     }
     return chests;
 }

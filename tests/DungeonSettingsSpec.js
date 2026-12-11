@@ -21,18 +21,19 @@ describe("Dungeon settings integration", () => {
         expect(menu.categoryIndex).toBeGreaterThanOrEqual(0);
         menu.handleInput("enter");
         expect(menu.pageKey).toBe("Dungeon");
-        expect(menu.pageRows.length).toBe([...settings.definitions.keys()].filter(key => key.startsWith("Dungeon.")).length + 1);
+        expect(menu.pageRows.length).toBe([...settings.definitions.values()].filter(definition =>
+            definition.key.startsWith("Dungeon.") && !definition.hidden).length + 1);
         menu.handleInput("arrowright");
         expect(settings.get("Dungeon.roomCount")).toBe(13);
         expect(JSON.parse(data[settings.storageKey])["Dungeon.roomCount"]).toBe(13);
         menu.handleInput("arrowdown");
         menu.handleInput("arrowright");
-        expect(settings.get("Dungeon.roomGrowth")).toBe(1.15);
+        expect(settings.get("Dungeon.roomGrowth")).toBe(1.105);
         const restored = new GameSettings({});
         registerDungeonSettings(restored);
         restored.load(storage);
         expect(restored.get("Dungeon.roomCount")).toBe(13);
-        expect(restored.get("Dungeon.roomGrowth")).toBe(1.15);
+        expect(restored.get("Dungeon.roomGrowth")).toBe(1.105);
         expect(settings.import({ "Dungeon.roomCount": 30, "Enemies.skeleton.health": 9 })).toBeTrue();
         expect(settings.get("Dungeon.roomCount")).toBe(20);
         menu.selectedSetting = menu.pageRows.length - 1;

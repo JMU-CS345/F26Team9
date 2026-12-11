@@ -67,6 +67,21 @@ export function fitMenu(w, h) {
     translate(-width / 2, -height / 2);
 }
 
+/**
+ * Undoes fitMenu(w, h) for a mouse position, so clicks can be tested against
+ * the coordinates a panel was drawn with.
+ * @returns {{x: number, y: number}} The point in unscaled menu coordinates.
+ */
+export function menuPoint(mx, my, w, h) {
+    const fit = Math.min(1, width / (w + 24), height / (h + 24));
+    return { x: (mx - width / 2) / fit + width / 2, y: (my - height / 2) / fit + height / 2 };
+}
+
+/** Whether point p lies inside the rectangle x, y, w, h. */
+export function inRect(p, x, y, w, h) {
+    return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+}
+
 /** Marks the focused button, without changing the slider highlights. */
 export function selectionArrow(x, y) {
     push();
@@ -90,5 +105,26 @@ export function keycap(label, x, y, w = 30) {
     textAlign(CENTER, CENTER);
     textSize(14);
     text(label, x, y - 1);
+    pop();
+}
+
+
+/** Draw a centered, wrapped gameplay instruction above the specified bottom edge. */
+export function instructionBox(message, centerX, bottom, maxWidth, fontSize) {
+    push();
+    textSize(fontSize);
+    const w = Math.min(maxWidth, Math.max(220, textWidth(message) + 32));
+    const lines = [];
+    let line = "";
+    for (const word of message.split(" ")) {
+        if (line && textWidth(line + " " + word) > w - 32) { lines.push(line); line = word; }
+        else line += (line ? " " : "") + word;
+    }
+    if (line) lines.push(line);
+    const h = Math.max(44, lines.length * (fontSize + 4) + 20);
+    const x = centerX - w / 2, y = bottom - h;
+    pixelBox(x, y, w, h, false, 4, UI.inner);
+    noStroke(); fill(235); textAlign(CENTER, CENTER);
+    lines.forEach((value, i) => text(value, centerX, y + h/2 + (i-(lines.length-1)/2)*(fontSize+4)));
     pop();
 }

@@ -1,10 +1,80 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <title>MageQuest tests</title>
-    <!-- Keep one canonical spec list so local runs and CI cannot drift. -->
-    <meta http-equiv="refresh" content="0; url=tests/SpecRunner.html">
+    <meta charset="UTF-8">
+    <title>MageQuest Tests</title>
+    <!-- Jasmine 5.1.0 browser runner. -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/jasmine/5.1.0/jasmine.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jasmine/5.1.0/jasmine.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jasmine/5.1.0/jasmine-html.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jasmine/5.1.0/boot0.js"></script>
+
+    <!-- Specs are modules that import the code they test. -->
+    <script type="module" src="DirectionalMovementSpec.js"></script>
+    <script type="module" src="InventorySpec.js"></script>
+    <script type="module" src="LightingSpec.js"></script>
+    <script type="module" src="SpellSpec.js"></script>
+    <script type="module" src="LightOrbSpec.js"></script>
+    <script type="module" src="PathfindingSpec.js"></script>
+    <script type="module" src="WorldGeneratorSpec.js"></script>
+    <script type="module" src="RoomTemplateSpec.js"></script>
+    <script type="module" src="TemplatePlacementSpec.js"></script>
+    <script type="module" src="TemplateGeneratorSpec.js"></script>
+    <script type="module" src="TemplateWorldSpec.js"></script>
+    <script type="module" src="RoomEncounterSpec.js"></script>
+    <script type="module" src="TemplateRenderingSpec.js"></script>
+    <script type="module" src="DungeonSettingsSpec.js"></script>
+    <script type="module" src="NextStageSpec.js"></script>
+    <script type="module" src="DungeonVisualPerformanceSpec.js"></script>
+    <script type="module" src="CameraSpec.js"></script>
+    <script type="module" src="TorchSpec.js"></script>
+    <script type="module" src="EnemySpec.js"></script>
+    <script type="module" src="EnemyItemsSpec.js"></script>
+    <script type="module" src="EnemySpawnSpec.js"></script>
+    <script type="module" src="EnemyWanderSpec.js"></script>
+    <script type="module" src="EnemyProjectileSpec.js"></script>
+    <script type="module" src="SkeletonAttackSpec.js"></script>
+    <script type="module" src="EnemyProjectileHitSpec.js"></script>
+    <script type="module" src="SlimeAttackSpec.js"></script>
+    <script type="module" src="BatSwoopSpec.js"></script>
+    <script type="module" src="GoblinKnifeSpec.js"></script>
+    <script type="module" src="GoblinRushSpec.js"></script>
+    <script type="module" src="BombExplosionSpec.js"></script>
+    <script type="module" src="FireballCombatSpec.js"></script>
+    <script type="module" src="XpDropSpec.js"></script>
+    <script type="module" src="IntroSpec.js"></script>
+    <script type="module" src="WallColliderSpec.js"></script>
+    <script type="module" src="ChestSpec.js"></script>
+    <script type="module" src="ItemEffectsSpec.js"></script>
+    <script type="module" src="VaultSpec.js"></script>
+    <script type="module" src="ItemIconsSpec.js"></script>
+    <script type="module" src="ItemToastSpec.js"></script>
+    <script type="module" src="PixelUISpec.js"></script>
+    <script type="module" src="ClassChoiceSpec.js"></script>
+    <script type="module" src="GameplayControlsSpec.js"></script>
+    <script type="module" src="GameOverSpec.js"></script>
+    <script type="module" src="MinibossSpec.js"></script>
+    <script type="module" src="FloorBossSpec.js"></script>
+    <script type="module" src="example.spec.js"></script>
+    <script type="module" src="TownSpec.js"></script>
+    <script type="module" src="VillagerSpec.js"></script>
+    <script type="module" src="CritterSpec.js"></script>
+    <script type="module" src="TownMapSpec.js"></script>
+    <script type="module" src="FloorChoiceSpec.js"></script>
+    <script type="module" src="OptimizationRegressionSpec.js"></script>
+    <script type="module" src="ShopSpec.js"></script>
+    <script type="module" src="UpgradesSpec.js"></script>
+    <script type="module" src="SaveGameSpec.js"></script>
+    <script type="module" src="DeveloperSettingsSpec.js"></script>
+    <script type="module" src="DeveloperStatsSpec.js"></script>
+    <script type="module" src="EnemyBalanceSpec.js"></script>
+    <script type="module" src="SpellBalanceSpec.js"></script>
+    <script type="module" src="MinibossBalanceSpec.js"></script>
+    <script type="module" src="LightingBalanceSpec.js"></script>
+    <script type="module" src="WorldBalanceSpec.js"></script>
+    <script type="module" src="DebugSettingsSpec.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jasmine/5.1.0/boot1.js"></script>
 </head>
-<body><a href="tests/SpecRunner.html">Open Jasmine tests</a></body>
+<body></body>
 </html>

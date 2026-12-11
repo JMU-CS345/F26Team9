@@ -55,17 +55,21 @@ const ENRAGE_AT = 0.5;
 for (const type of MINIBOSS_TYPES) {
     const prefix = "Minibosses." + type;
     const define = (key, label, initial, min, max, step, priority = 10) =>
-        gameSettings.define(prefix + "." + key, label, initial, min, max, step, { priority });
-    define("health", "Health (x tier)", 1, 0.25, 5, 0.25, 0);
-    define("damage", "Attack damage (x tier)", 1, 0, 5, 0.25, 1);
+        gameSettings.define(prefix + "." + key, label, initial, min, max, step, {
+            priority, integer: /\.(life|cooldown|fuse|duration|bounces|count)$/.test(key)
+        });
+    define("health", "Health (x tier)", 1, 0.1, 20, 0.25, 0);
+    define("damage", "Attack damage (x tier)", 1, 0, 20, 0.25, 1);
     define("size", "Physical size (x)", 1, 0.5, 1.5, 0.1, 2);
-    define("brightness", "Sprite brightness (x)", 1, 0, 1.5, 0.05, 3);
-    define("spellDamage", "Spell damage (x tier)", 1, 0, 5, 0.25, 4);
+    define("visualScale", "Sprite scale (x)", 1, 0.25, 3, 0.05);
+    define("fireResistance", "Fire resistance", 0.2, 0, 0.9, 0.05);
+    define("brightness", "Sprite brightness (x)", 1, 0, 3, 0.05, 3);
+    define("spellDamage", "Spell damage (x tier)", 1, 0, 20, 0.25, 4);
     define("speed", "Movement speed (x tier)", 1, 0.25, 3, 0.25, 5);
-    define("xp", "XP reward (x tier)", 1, 0, 5, 0.25, 6);
-    define("gold", "Gold reward (x tier)", 1, 0, 5, 0.25, 7);
+    define("xp", "XP reward (x tier)", 1, 0, 20, 0.25, 6);
+    define("gold", "Gold reward (x tier)", 1, 0, 20, 0.25, 7);
     define("spellCooldown", "Spell interval (x tier)", 1, 0.25, 3, 0.25);
-    define("spellRange", "Spell cast range", SPELL_RANGE, 25, 600, 10);
+    define("spellRange", "Spell cast range", SPELL_RANGE, 5, 1200, 10);
     define("enrage", "Enrage health fraction", ENRAGE_AT, 0, 1, 0.05);
     if (MINIBOSS_SPELLS[type].includes("heal_spell")) define("heal", "Heal fraction", 0.25, 0, 1, 0.05);
     const attackPrefix = "Enemies." + type + ".";
@@ -87,9 +91,8 @@ for (const type of MINIBOSS_TYPES) {
  * @returns {Object} {type, health, damage, spellPower, speed, attackRate, volley,
  *   spellCooldown, spells}.
  */
-export function minibossStats(tier) {
+export function minibossStats(tier, type = MINIBOSS_TYPES[(Math.max(1, Math.floor(tier)) - 1) % MINIBOSS_TYPES.length]) {
     const t = Math.max(1, Math.floor(tier));
-    const type = MINIBOSS_TYPES[(t - 1) % MINIBOSS_TYPES.length];
     return {
         type,
         health: 14 + 6 * (t - 1),
@@ -116,8 +119,8 @@ export class Miniboss extends Enemy {
      * @param {number} tier - Difficulty tier, 1 or higher.
      * @param {function(): number} random - Random number source.
      */
-    constructor(x, y, sprites = {}, tier = 1, random = Math.random, balance = null) {
-        const stats = minibossStats(tier);
+    constructor(x, y, sprites = {}, tier = 1, random = Math.random, balance = null, type) {
+        const stats = minibossStats(tier, type);
         super(x, y, sprites, { ...stats, random, balance });
         this.isBoss = true;
         this.balancePrefix = "Minibosses." + this.type;

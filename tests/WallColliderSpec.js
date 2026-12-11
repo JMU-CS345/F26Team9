@@ -207,8 +207,9 @@ describe("Wall collision", function () {
             spells.walls = verticalWall();
             spells.cast("lightning", { x: 84, y: 84, size: 32, direction: "east" });
             const strike = spells.effects[0];
-            expect(strike.x2).toBeLessThanOrEqual(WALL_LEFT);
-            expect(strike.x2).toBeGreaterThan(WALL_LEFT - 3);
+            spells.update(1, 1000, 1000);
+            expect(strike.end[0]).toBeLessThanOrEqual(WALL_LEFT);
+            expect(strike.end[0]).toBeGreaterThan(WALL_LEFT - 3);
         });
 
         it("stops a bolt cast north by a player whose head overlaps the wall", function () {

@@ -1,3 +1,5 @@
+import { sodaMachineBoxes } from "./sodaMachine.js";
+
 /**
  * Hub level where the player starts, walks around, and
  * finds the dungeon entrance.
@@ -22,13 +24,74 @@ export class Town {
         this.villagers = data.villagers || [];
         // Ducks, birds, and cats: see Critters in critters.js.
         this.critters = data.critters || {};
+        // The soda machine in the library: {x, y, w, h} of its art, or null. See sodaMachine.js.
+        this.sodaMachine = data.sodaMachine || null;
+        // Centers of the store's barrels, [x, y]. The town map marks these. See hidingBarrels.js.
+        this.barrels = data.barrels || [];
+        // Centers of the barrels around town, [x, y], outside the store.
+        this.outdoorBarrels = data.outdoorBarrels || [];
+        // Every barrel the player can hide in: the store's and the ones around town.
+        this.hidingSpots = [...this.barrels, ...this.outdoorBarrels];
 
         const cellSize = data.cellSize;
+        // Lantern posts are thin and stand at the edges of streets; let the player walk past
+        // them, behind or in front, instead of snagging on their bases.
+        solidCells = Town.withoutLanternPosts(solidCells, Math.floor(data.width / cellSize),
+            cellSize, (data.lanterns || []).filter(([, , kind]) => kind !== "f"));
+        if (this.sodaMachine) {
+            solidCells = Town.withSolidBox(solidCells, Math.floor(data.width / cellSize),
+                cellSize, sodaMachineBoxes(this.sodaMachine).solid);
+        }
         this.collider = new TownCollider(solidCells,
             Math.floor(data.width / cellSize), Math.floor(data.height / cellSize), cellSize);
 
         // Lantern posts and fires, out of sync so they do not flicker together and act natural.
         this.lanterns = (data.lanterns || []).map(([x, y, kind], i) => new Lantern(x, y, kind, i * 37));
+    }
+
+    /**
+     * Marks every cell a box touches as solid, for props that are drawn on top
+     * of the town art instead of being part of it.
+     * @param {Uint8Array|boolean[]} cells - Collision cells, row by row; left unchanged.
+     * @param {number} cols - Cells per row.
+     * @param {number} cellSize - Size of one cell in world pixels.
+     * @param {{x: number, y: number, w: number, h: number}} box - Solid area in world pixels.
+     * @returns {Uint8Array} A copy of the cells with the box filled in.
+     */
+    static withSolidBox(cells, cols, cellSize, box) {
+        const copy = Uint8Array.from(cells, cell => (cell ? 1 : 0));
+        const rows = Math.floor(copy.length / cols);
+        const left = Math.max(0, Math.floor(box.x / cellSize));
+        const top = Math.max(0, Math.floor(box.y / cellSize));
+        const right = Math.min(cols - 1, Math.ceil((box.x + box.w) / cellSize) - 1);
+        const bottom = Math.min(rows - 1, Math.ceil((box.y + box.h) / cellSize) - 1);
+        for (let row = top; row <= bottom; row++) {
+            for (let col = left; col <= right; col++) copy[row * cols + col] = 1;
+        }
+        return copy;
+    }
+
+    /**
+     * Clears the solid cells under each lantern post's base, so the post never blocks the player.
+     * @param {Uint8Array|boolean[]} cells - Collision cells, row by row; left unchanged.
+     * @param {number} cols - Cells per row.
+     * @param {number} cellSize - Size of one cell in world pixels.
+     * @param {number[][]} posts - Lantern flames as [x, y]; the post's base is just below.
+     * @returns {Uint8Array} A copy of the cells with the post bases cleared.
+     */
+    static withoutLanternPosts(cells, cols, cellSize, posts) {
+        const copy = Uint8Array.from(cells, cell => (cell ? 1 : 0));
+        const rows = Math.floor(copy.length / cols);
+        for (const [x, y] of posts) {
+            const left = Math.max(0, Math.floor((x - 2) / cellSize));
+            const right = Math.min(cols - 1, Math.floor((x + 2) / cellSize));
+            const top = Math.max(0, Math.floor((y + Lantern.BASE_TOP) / cellSize));
+            const bottom = Math.min(rows - 1, Math.floor((y + Lantern.BASE_BOTTOM) / cellSize));
+            for (let row = top; row <= bottom; row++) {
+                for (let col = left; col <= right; col++) copy[row * cols + col] = 0;
+            }
+        }
+        return copy;
     }
 
     /**
@@ -211,8 +274,13 @@ export class TownCollider {
  * A lantern on a post, or an open fire, already painted into the town art.
  * It only adds a flickering light, so its display() draws nothing.
  * Works anywhere a Torch does (update, getLights, display).
+ * A post is also redrawn over the player while they stand behind it: see TownRenderer.displayLanternPost().
  */
 export class Lantern {
+    // Rows of a post's base below its flame, in world pixels; the post stands on these.
+    static BASE_TOP = 19;
+    static BASE_BOTTOM = 24;
+
     static LIGHTS = {
         l: { radius: 75, color: [1.0, 0.78, 0.45] },   // lantern post
         f: { radius: 105, color: [1.0, 0.6, 0.25] }    // brazier, forge, or hearth
@@ -244,6 +312,16 @@ export class Lantern {
         const { radius, color } = Lantern.LIGHTS[this.kind];
         const flicker = 1 + 0.05 * Math.sin(this.age * 0.09) + 0.03 * Math.sin(this.age * 0.31);
         return [{ x: this.x, y: this.y, radius: radius * flicker, color }];
+    }
+
+    /** @returns {boolean} True for a lantern on a post, false for an open fire. */
+    get isPost() {
+        return this.kind === "l";
+    }
+
+    /** @returns {number} World y-coordinate where the post meets the ground, for depth sorting. */
+    get footY() {
+        return this.y + Lantern.BASE_BOTTOM;
     }
 
     /** Nothing to draw: the lantern is part of the town art. */

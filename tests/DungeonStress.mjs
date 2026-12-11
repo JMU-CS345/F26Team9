@@ -4,7 +4,9 @@ import { generateTemplateWorld, createRandom } from '../src/world/worldGenerator
 import { roomsSeparated, minimumNormalRooms } from '../src/world/templateGenerator.js';
 import { WallCollider } from '../src/world/wallCollider.js';
 import { spawnEnemies } from '../src/entities/enemy.js';
-import { chooseBossRoom, spawnMiniboss } from '../src/entities/miniboss.js';
+import { chooseBossRoom, MINIBOSS_TYPES } from '../src/entities/miniboss.js';
+import { shuffleBossOrder, bossArenaForTier, floorBossRoom } from '../src/world/floorBossRooms.js';
+import { spawnFloorBosses } from '../src/entities/floorBoss.js';
 import { createVaults } from '../src/world/vault.js';
 import { spawnChests } from '../src/world/chest.js';
 import { RoomEncounter, boxInRoom, allocateRoomXp } from '../src/world/roomEncounter.js';
@@ -49,9 +51,10 @@ function physicalConnections(world) {
     return edges;
 }
 for(let seed=0;seed<count;seed++) {
-    const roomCount=8+seed%13, bossTier=seed%4+1;
+    const roomCount=8+seed%13, bossTier=seed%10+1;
     const chestCount=2+Math.floor(seed/3)%2;
-    const world=generateTemplateWorld(seed,{roomCount,bossTier,chestCount});
+    const bossArena=bossArenaForTier(shuffleBossOrder(createRandom(seed*7919)),bossTier);
+    const world=generateTemplateWorld(seed,{roomCount,bossTier,bossArena,chestCount});
     assert.ok(world,`Generation failed: ${seed}`);
     assert.equal(world.rooms.length,roomCount);
     if(world.seed!==seed) fallback++;
@@ -91,8 +94,14 @@ for(let seed=0;seed<count;seed++) {
     }
     const walls=new WallCollider(world,25), random=createRandom(seed);
     const enemies=spawnEnemies(world,25,{},random,null,seed%3===0?2:1);
-    const boss=spawnMiniboss(world,chooseBossRoom(world),25,{},bossTier,random);
-    enemies.push(boss);
+    const bossRoom=chooseBossRoom(world);
+    const bosses=spawnFloorBosses(world,bossRoom,25,{},bossTier,random);
+    const boss=bosses[0];
+    assert.equal(bossRoom.templateId,floorBossRoom(bossArena).id);
+    if(bossArena<=8)assert.equal(boss.type,MINIBOSS_TYPES[(bossArena-1)%4]);
+    else assert.equal(bosses.length,bossArena===11?1:2);
+    assert.equal(boss.tier,bossTier);
+    enemies.push(...bosses);
     for(const e of enemies) {
         const box={x:e.x,y:e.y,w:e.size,h:e.size};
         assert.ok(boxInRoom(world,e.roomId,box,25));
@@ -137,7 +146,7 @@ for(let seed=0;seed<count;seed++) {
         assert.equal(encounter.enter(player),room);
         assert.ok(room.gates.every(g=>g.closed));
         assert.ok(encounter.targets(enemies).length>0);
-        for(const e of encounter.targets(enemies))e.takeDamage(1e6);
+        for(const e of encounter.targets(enemies))e.takeDamage(1e6,{debugKill:true});
         assert.ok(encounter.clearIfEmpty(enemies));
         assert.ok(room.gates.every(g=>!g.closed));
         assert.equal(encounter.enter(player),null);

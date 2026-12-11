@@ -3,6 +3,7 @@ import { Entity } from "../src/entities/entity.js";
 import { Player, PlayerStats, StatBars } from "../src/entities/player.js";
 import { DeveloperMenu } from "../src/ui/developerMenu.js";
 import { createPlayerSprites } from "../src/sketch.js";
+import { tickBuffs } from "../src/combat/expandedEffects.js";
 import { SpellCaster } from "../src/combat/spellCaster.js";
 import { Inventory, ITEM_CATALOG } from "../src/ui/inventory.js";
 
@@ -766,21 +767,33 @@ describe("Player stats", function () {
 
         it("levels up when experience fills the bar, carrying the rest over", function () {
             const stats = new PlayerStats({ maxHealth: 100, maxMana: 50 });
-            stats.takeDamage(40);
+            stats.takeDamage(55);
+            stats.spendMana(20);
             expect(stats.gainExperience(130)).toBe(1);
             expect(stats.level).toBe(2);
             expect(stats.experience).toBe(30);
             expect(stats.maxHealth).toBe(110);
-            expect(stats.health).toBe(110);
+            expect(stats.health).toBe(55);
             expect(stats.maxMana).toBe(60);
+            expect(stats.mana).toBe(60);
         });
 
         it("can gain several levels at once", function () {
             const stats = new PlayerStats();
+            stats.takeDamage(55);
             // 100 for level 2, then 200 for level 3.
             expect(stats.gainExperience(310)).toBe(2);
             expect(stats.level).toBe(3);
             expect(stats.experience).toBe(10);
+            expect(stats.maxHealth).toBe(120);
+            expect(stats.health).toBe(65);
+        });
+
+        it("stays at full health when levelling up without damage", function () {
+            const stats = new PlayerStats();
+            stats.gainExperience(100);
+            expect(stats.health).toBe(110);
+            expect(stats.maxHealth).toBe(110);
         });
 
         it("changes level directly, never going below 1", function () {
@@ -789,7 +802,7 @@ describe("Player stats", function () {
             expect(stats.changeLevel(5)).toBe(5);
             expect(stats.level).toBe(6);
             expect(stats.maxHealth).toBe(150);
-            expect(stats.health).toBe(150);
+            expect(stats.health).toBe(110);
             expect(stats.maxMana).toBe(100);
             expect(stats.changeLevel(-10)).toBe(-5);
             expect(stats.level).toBe(1);
@@ -905,8 +918,14 @@ describe("Player stats", function () {
         it("restores health with the heal spell", function () {
             const player = new Player(0, 0);
             player.takeDamage(50);
-            new SpellCaster(art).cast("heal_spell", player);
-            expect(player.stats.health).toBeGreaterThan(player.stats.maxHealth - 50);
+            const spells = new SpellCaster(art);
+            expect(spells.cast("heal_spell", player)).toBeTrue();
+            expect(player.stats.health).toBe(player.stats.maxHealth - 50);
+            for (let i = 0; i < 480; i++) {
+                spells.update(1, 1000, 1000);
+                tickBuffs(player, 1);
+            }
+            expect(player.stats.health).toBeCloseTo(player.stats.maxHealth - 20, 5);
         });
 
         it("does not expose the old health, mana and level test controls", function () {
@@ -974,9 +993,9 @@ describe("Live developer sidebar", function () {
         dev.handleInput("enter");
         dev.handleInput("arrowright");
         dev.beginRepeat("arrowright", 0);
-        dev.updateRepeat(249, () => true);
+        dev.updateRepeat(149, () => true);
         expect(player.friction).toBe(0.3);
-        dev.updateRepeat(250, () => true);
+        dev.updateRepeat(150, () => true);
         expect(player.friction).toBe(0.35);
         dev.updateRepeat(1000, () => false);
         expect(player.friction).toBe(0.35);
@@ -985,7 +1004,7 @@ describe("Live developer sidebar", function () {
 });
 
 
-describe("Developer menu shortcuts", function () {
+describe("Developer menu playtesting shortcuts", function () {
     it("runs a registered shortcut only with Enter, not movement or slider keys", function () {
         const storage = { getItem: () => null, setItem: () => {} };
         const dev = new DeveloperMenu({ stats: null }, { getTextSize: () => 18 }, storage,
@@ -993,7 +1012,7 @@ describe("Developer menu shortcuts", function () {
         let calls = 0;
         dev.addAction("Teleport to town", () => calls++);
         dev.toggle();
-        dev.categoryIndex = dev.categories.findIndex(category => category.label === "Shortcuts");
+        dev.categoryIndex = dev.categories.findIndex(category => category.label === "Playtesting");
         dev.handleInput("enter");
         dev.handleInput("d");
         dev.handleInput("arrowright");

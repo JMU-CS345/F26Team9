@@ -5,7 +5,7 @@
  *    cursor fades out as flickering torchlight fills the background.
  * 2. Opening: three lines of lore fade in and out over the flickering light.
  * 3. Title: the light orb appears, MAGEQUEST fades up, and
- *    "press any key" pulses until the player presses a key.
+ *    "press any key or click to start" pulses until the player presses a key or clicks.
  *
  * Any key (or click) before the title is fully shown skips straight to it.
  * A key on the title fades to black and ends the intro.
@@ -39,7 +39,7 @@ export const INTRO_TIMES = {
     loreEnd: 14000,       // all lore lines are gone
     titleStart: 13800,    // the orb and title start fading in
     titleReady: 15800,    // the title is fully shown; skipping lands here
-    promptAt: 16800,      // "press any key" appears
+    promptAt: 16800,      // "press any key or click to start" appears
     exit: 600             // fade to black after the player presses a key
 };
 

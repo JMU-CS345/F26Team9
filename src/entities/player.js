@@ -1,16 +1,22 @@
+import { buff } from "../combat/expandedEffects.js";
 import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
+import { shakeScreen } from "../rendering/camera.js";
 
 // -1 means use the selected class's default starting mana; 0 means empty.
 for (const [key, label, initial, min, max, step, priority] of [
-    ["maxHealth", "Base max health (0 = class)", 0, 0, 1000, 5, 0],
-    ["maxMana", "Base max mana (0 = class)", 0, 0, 500, 5, 2],
-    ["startingMana", "Starting mana (-1 = full)", -1, -1, 500, 1, 4],
-    ["regen", "Mana regen / second", 3, 0, 30, 0.5, 5]
-]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority });
-gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20 });
-gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21 });
+    ["maxHealth", "Base max health (0 = class)", 0, 0, 10000, 5, 0],
+    ["maxMana", "Base max mana (0 = class)", 0, 0, 5000, 5, 2],
+    ["startingMana", "Starting mana (-1 = full)", -1, -1, 5000, 1, 4],
+    ["regen", "Mana regen / second", 3, 0, 300, 0.5, 5]
+]) gameSettings.define("Player." + key, label, initial, min, max, step, { priority, integer: key === "startingMana" });
+gameSettings.define("Player.visualScale", "Sprite scale (x)", 1, 0.25, 3, 0.05);
+gameSettings.define("Player.hitboxWidth", "Wall hitbox width", 14, 2, 32, 1);
+gameSettings.define("Player.hitboxHeight", "Wall hitbox height", 8, 2, 25, 1);
+gameSettings.define("Player.combatRadius", "Combat hit radius", 11.2, 2, 30, 0.5);
+gameSettings.define("Player.invincible", "Invincibility (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 20, hidden: true });
+gameSettings.define("Player.infiniteMana", "Infinite mana (0/1)", 0, 0, 1, 1, { sessionOnly: true, priority: 21, hidden: true });
 
 /**
  * The player's health, mana, and experience. Model only: no drawing.
@@ -84,10 +90,10 @@ export class PlayerStats {
     syncBalance() {
         if (!this.balance) return;
         const health = (this.balance.get("Player.maxHealth") || this.initialMaxHealth)
-            + this.upgradeHealth
+            + this.upgradeHealth + (this.gearHealth??0)
             + (this.level - 1) * PlayerStats.HEALTH_PER_LEVEL;
         const mana = (this.balance.get("Player.maxMana") || this.initialMaxMana)
-            + this.upgradeMana
+            + this.upgradeMana + (this.gearMana??0)
             + (this.level - 1) * PlayerStats.MANA_PER_LEVEL;
         if (health !== this.maxHealth) {
             this.health = Math.min(health, this.health * health / this.maxHealth);
@@ -148,7 +154,7 @@ export class PlayerStats {
 
     /**
      * Adds experience, levelling up as many times as it covers. Each level up
-     * raises max health and mana and refills both.
+     * raises max health and mana, grants the extra health, and refills mana.
      * @param {number} amount - Experience gained; zero or negative does nothing.
      * @returns {number} How many levels were gained.
      */
@@ -162,7 +168,7 @@ export class PlayerStats {
             levels++;
             this.maxHealth += PlayerStats.HEALTH_PER_LEVEL;
             this.maxMana += PlayerStats.MANA_PER_LEVEL;
-            this.health = this.maxHealth;
+            this.heal(PlayerStats.HEALTH_PER_LEVEL);
             this.mana = this.maxMana;
         }
         return levels;
@@ -170,8 +176,8 @@ export class PlayerStats {
 
     /**
      * Raises or lowers the level directly, never below 1, growing or shrinking max
-     * health and mana the same way levelling up does. Gaining levels refills health
-     * and mana; losing them only caps both at the new maximums. For testing.
+     * health and mana the same way levelling up does. Gaining levels grants the
+     * extra health and refills mana; losing them only caps both at the new maximums. For testing.
      * @param {number} amount - Levels to add; negative removes levels.
      * @returns {number} How many levels actually changed (negative if lowered).
      */
@@ -181,7 +187,7 @@ export class PlayerStats {
         this.maxHealth += change * PlayerStats.HEALTH_PER_LEVEL;
         this.maxMana += change * PlayerStats.MANA_PER_LEVEL;
         if (change > 0) {
-            this.health = this.maxHealth;
+            this.heal(change * PlayerStats.HEALTH_PER_LEVEL);
             this.mana = this.maxMana;
         } else {
             this.health = Math.min(this.health, this.maxHealth);
@@ -197,7 +203,7 @@ export class PlayerStats {
      */
     update(frameScale) {
         const rate = this.balance ? this.balance.get("Player.regen") / 60 : PlayerStats.MANA_REGEN;
-        if (this.isAlive()) this.restoreMana(rate * frameScale);
+        if (this.isAlive()) this.restoreMana(rate * frameScale * (1 + (this.gearManaRegen ?? 0)));
     }
 }
 
@@ -226,6 +232,7 @@ export class Player extends Entity {
         // Potion effects, counted down in 60 FPS frames.
         this.speedBoostFrames = 0;
         this.shieldFrames = 0;
+        this.clearKnockback();
 
         // Passive gear bonuses, kept in sync with the inventory by the game.
         this.spellPower = 0;      // Extra damage for every damaging spell.
@@ -233,7 +240,7 @@ export class Player extends Entity {
     }
 
     // How much a speed potion multiplies movement speed.
-    static SPEED_BOOST = 1.6;
+    static SPEED_BOOST = 1.75;
 
     /**
      * Hurts the player. Enemies, traps, and anything else that deals damage
@@ -243,12 +250,70 @@ export class Player extends Entity {
      */
     takeDamage(amount) {
         if (this.shieldFrames > 0) return;
-        this.stats.takeDamage(amount);
+        this.stats.takeDamage(amount*(1-Math.min(.8,this.gearDamageReduction??0))*(1-(buff(this,"tank_form")?.reduction??0)));
     }
 
     /** @returns {number} Multiplier applied to the base speed by potions and gear. */
     speedMultiplier() {
-        return (this.speedBoostFrames > 0 ? Player.SPEED_BOOST : 1) * (1 + this.gearSpeedBonus);
+        return (1+Math.max(this.speedBoostFrames>0?(this.potionSpeed??Player.SPEED_BOOST-1):0,buff(this,"energy")?.strength??0)) * (1 + this.gearSpeedBonus) * (1-(buff(this,"tank_form")?.slow??0))
+            * (this.disruptionFrames > 0 ? this.disruptionControl : 1);
+    }
+
+    clearKnockback() {
+        this.knockbackX = 0;
+        this.knockbackY = 0;
+        this.disruptionFrames = 0;
+        this.disruptionControl = 1;
+        this.disruptionDirection = [0, 0];
+        this.disruptionSway = 0;
+        this.disruptionAge = 0;
+    }
+
+    /** Apply an external impulse without letting ordinary movement cancel it. */
+    applyKnockback(dx, dy, strength, disruption = 0, control = 1, sway = 0) {
+        const length = Math.hypot(dx, dy);
+        if (!length || !this.stats.isAlive()) return;
+        this.knockbackX = dx / length * strength;
+        this.knockbackY = dy / length * strength;
+        if (disruption > 0) {
+            this.disruptionFrames = Math.max(this.disruptionFrames, disruption);
+            this.disruptionControl = control;
+            this.disruptionDirection = [-dy / length, dx / length];
+            this.disruptionSway = sway;
+            this.disruptionAge = 0;
+        }
+    }
+
+    /** Move the impulse in small steps so walls and sealed gates still stop it. */
+    updateKnockback(canvasWidth, canvasHeight, frameScale, walls) {
+        const time = Math.max(0, Math.min(3, frameScale));
+        if (!time) return;
+        let sway = 0;
+        if (this.disruptionFrames > 0) {
+            sway = this.disruptionSway * Math.sin(this.disruptionAge * 0.35);
+            this.disruptionAge += time;
+            this.disruptionFrames = Math.max(0, this.disruptionFrames - time);
+        }
+        const dx = (this.knockbackX + this.disruptionDirection[0] * sway) * time;
+        const dy = (this.knockbackY + this.disruptionDirection[1] * sway) * time;
+        if (Math.hypot(dx, dy) < 0.01) return;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 2));
+        for (let i = 0; i < steps; i++) {
+            for (const [axis, delta, limit] of [["x", dx, canvasWidth], ["y", dy, canvasHeight]]) {
+                const old = this[axis];
+                this[axis] = Math.max(0, Math.min(limit - this.size, old + delta / steps));
+                if (walls?.overlaps(this.getHitbox())) {
+                    this[axis] = old;
+                    if (axis === "x") this.knockbackX = 0;
+                    else this.knockbackY = 0;
+                }
+            }
+        }
+        this.knockbackX *= Math.pow(0.88, time);
+        this.knockbackY *= Math.pow(0.88, time);
+        if (Math.hypot(this.knockbackX, this.knockbackY) < 0.05) {
+            this.knockbackX = 0; this.knockbackY = 0;
+        }
     }
 
     /**
@@ -260,9 +325,18 @@ export class Player extends Entity {
         this.shieldFrames = Math.max(0, this.shieldFrames - frameScale);
     }
 
+    getCurrentSprite() {
+        const frames=this.hatSprites?.[this.equippedHat]?.[this.direction];
+        return frames?.[this.walkFrame]??frames?.[0]??super.getCurrentSprite();
+    }
+
     /** Draws the player, plus a bubble while shielded and a trail while hasted. */
     display() {
+        if (typeof push !== "function") return;
+        push();
+        if(buff(this,"invisibility")) tint(255,255*buff(this,"invisibility").opacity);
         super.display();
+        pop();
         if (typeof push !== "function") return;
         const cx = this.x + this.size / 2;
         const cy = this.y + this.size / 2;
@@ -328,6 +402,7 @@ export class Player extends Entity {
             this.moveSmooth(dx, dy, canvasWidth, canvasHeight, frameScale, walls);
         }
         this.speed = baseSpeed;
+        this.updateKnockback(canvasWidth, canvasHeight, frameScale, walls);
     }
 }
 
@@ -352,8 +427,13 @@ export class StatBars {
     static TRAIL_SPEED = 0.06;
 
     // 60 FPS frames the hit flash lasts, and how far the health bar shakes.
-    static HURT_TIME = 24;
+    static HURT_TIME = 30;
     static SHAKE = 4;
+    // Frames at the start of a hit when the whole screen flashes red.
+    static FLASH_TIME = 5;
+    // Screen shake when hurt: a small hit shakes MIN, losing a quarter of max health or more shakes MAX.
+    static HURT_SHAKE_MIN = 2.5;
+    static HURT_SHAKE_MAX = 7;
 
     // Each bar: what it reads from the stats, its label, and its colors.
     static BARS = [
@@ -412,7 +492,13 @@ export class StatBars {
      */
     update(frameScale) {
         this.hurtTime = Math.max(0, this.hurtTime - frameScale);
-        if (this.stats.health < this.lastHealth) this.hurtTime = StatBars.HURT_TIME;
+        if (this.stats.health < this.lastHealth) {
+            this.hurtTime = StatBars.HURT_TIME;
+            // Bigger hits shake the screen harder.
+            const lost = (this.lastHealth - this.stats.health) / Math.max(1, this.stats.maxHealth);
+            const size = Math.min(1, lost / 0.25);
+            shakeScreen(StatBars.HURT_SHAKE_MIN + (StatBars.HURT_SHAKE_MAX - StatBars.HURT_SHAKE_MIN) * size, 16 + size * 8);
+        }
         this.lastHealth = this.stats.health;
         // A level up empties the XP bar, but nothing was lost, so skip the trail.
         if (this.stats.level !== this.lastLevel) this.fills.experience = this.trails.experience = this.fraction("experience");
@@ -482,17 +568,44 @@ export class StatBars {
         pop();
     }
 
-    /** Flashes the edges of the screen red just after the player is hurt. */
+    /**
+     * Just after the player is hurt, the whole screen flashes red for a moment,
+     * then a red glow around the edges fades out. Call outside camera.apply().
+     * @param {number} viewWidth - Width of the play area in screen pixels.
+     */
     displayHurtFlash(viewWidth = width) {
         if (this.hurt <= 0) return;
-        push();
-        noFill();
-        const depth = 60;
-        for (let i = 0; i < depth; i += 4) {
-            stroke(200, 20, 30, 150 * this.hurt * (1 - i / depth));
-            strokeWeight(4);
-            rect(i, i, viewWidth - 2 * i, height - 2 * i);
+        const w = viewWidth;
+        const h = height;
+        const elapsed = StatBars.HURT_TIME - this.hurtTime;
+        // Eases out, so the edges are strongest right after the hit.
+        const edge = Math.pow(this.hurt, 1.5);
+        // A quick throb on top of the fade, like a heartbeat.
+        const throb = 0.85 + 0.15 * Math.cos(elapsed * 0.45);
+        const strength = edge * throb;
+
+        const ctx = drawingContext;
+        ctx.save();
+        // Scale the circle into an ellipse so the glow is even on all four sides.
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(1, h / w);
+        const outer = (w / 2) * Math.SQRT2;
+        const glow = ctx.createRadialGradient(0, 0, outer * 0.5, 0, 0, outer);
+        glow.addColorStop(0, "rgba(200, 0, 15, 0)");
+        glow.addColorStop(0.45, `rgba(200, 10, 25, ${0.25 * strength})`);
+        glow.addColorStop(0.75, `rgba(170, 0, 15, ${0.6 * strength})`);
+        glow.addColorStop(1, `rgba(110, 0, 0, ${0.9 * strength})`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(-w / 2, -w / 2, w, w);
+        ctx.restore();
+
+        // The first few frames tint the whole screen for the "hit" flash.
+        if (elapsed < StatBars.FLASH_TIME) {
+            const flash = 1 - elapsed / StatBars.FLASH_TIME;
+            ctx.save();
+            ctx.fillStyle = `rgba(255, 30, 30, ${0.22 * flash})`;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
         }
-        pop();
     }
 }

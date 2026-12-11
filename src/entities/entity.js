@@ -259,8 +259,8 @@ export class Entity {
         push();
 
         if (sprite && sprite.width > 0 && sprite.height > 0) {
-            const scale = Math.min(this.size / sprite.width,
-                                   this.size / sprite.height);
+            const visual = this.size * (this.visualScale ?? 1);
+            const scale = Math.min(visual / sprite.width, visual / sprite.height);
             const drawWidth = sprite.width * scale;
             const drawHeight = sprite.height * scale;
             const drawX = this.x + (this.size - drawWidth) / 2;
