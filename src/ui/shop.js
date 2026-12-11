@@ -2,6 +2,7 @@ import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.
 import { fitText } from "./textScale.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { describeItem } from "./itemInfo.js";
+import { VenmoCheckout } from "./venmoCheckout.js";
 
 /**
  * What the town merchant sells, and for how much gold.
@@ -112,6 +113,8 @@ export class Shop {
         this.currency = currency;
         this.offers = offers;
         this.link = link;
+        // The header link "pays" through a fake Venmo checkout that always fails.
+        this.checkout = new VenmoCheckout({ onFail: message => { this.message = message; } });
         this.theme = { kind: "market", ...theme };
         this.selected = 0;
         this.message = "";
@@ -168,7 +171,12 @@ export class Shop {
      * @returns {boolean} True if the key closes the shop.
      */
     handleKey(key) {
-        if (["w", "arrowup"].includes(key)) this.move(-1);
+        if (this.checkout.isActive) {
+            this.checkout.handleKey(key);
+            return false;
+        }
+        if (key === "v" && this.link) this.checkout.start(this.link.url);
+        else if (["w", "arrowup"].includes(key)) this.move(-1);
         else if (["s", "arrowdown"].includes(key)) this.move(1);
         else if (key === " " || key === "enter") this.purchase(this.selected);
         else if (key === "tab" || key === "escape" || key === "x") return true;
@@ -245,8 +253,9 @@ export class Shop {
      * was on Back or outside the panel (which leaves the shop), otherwise false.
      */
     handleClick(x, y, screenWidth, screenHeight) {
+        if (this.checkout.isActive) return this.checkout.handleClick();
         if (this.linkAt(x, y, screenWidth, screenHeight)) {
-            if (typeof window !== "undefined") window.open(this.link.url, "_blank", "noopener");
+            this.checkout.start(this.link.url);
             return true;
         }
         if (this.backAt(x, y, screenWidth, screenHeight)) return "close";
@@ -276,6 +285,7 @@ export class Shop {
         this.drawNote(l);
         this.drawFooter(l);
         pop();
+        this.checkout.display();
     }
 
     /** Header bar: an icon and the title, the link or a tagline, and the balance. */
@@ -641,7 +651,8 @@ export class Shop {
         textAlign(CENTER, CENTER);
         fitText("ESC  Back", b.w - 16, 14);
         text("ESC  Back", b.x + b.w / 2, b.y + b.h / 2);
-        const hints = "W/S or arrows: Choose    SPACE or click: Buy    ESC, TAB or click outside: Leave";
+        const hints = "W/S or arrows: Choose    SPACE or click: Buy" + (this.link ? "    V: Venmo" : "")
+            + "    ESC, TAB or click outside: Leave";
         fill(UI.muted);
         textAlign(RIGHT, CENTER);
         fitText(hints, l.panel.w - b.w - 80, 14);
