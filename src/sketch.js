@@ -65,6 +65,7 @@ import { SodaAd } from "./ui/sodaAd.js";
 import { ParodyAd } from "./ui/parodyAd.js";
 import { SpecialRooms, V12_ART } from "./world/specialRooms.js";
 import { HidingBarrels } from "./world/hidingBarrels.js";
+import { loadSounds, playSound } from "./sounds/sounds.js";
 import { rollFloorHazards } from "./world/floorHazards.js";
 import { placeRiddleStatue } from "./world/riddleStatue.js";
 import { createTutorialWorld, Tutorial, TutorialCoin } from "./world/tutorial.js";
@@ -159,6 +160,12 @@ let gameOver = null;
 let shop = null;
 // Permanent upgrades, bought with XP and kept through death and between runs.
 let upgrades;
+let soundMap = {
+    fire_bolt: "fireball",
+    mind_spike: "mind",
+    stone_shot: "boulder",
+    heal_spell: "heal"
+};
 // The run's class, stats, and dungeon level, saved at checkpoints and resumed in town.
 let saveGame;
 let checkpointStorage;
@@ -242,6 +249,7 @@ function preload() {
     for(const id of ["goblin_crown","bat_hat","skull_cap","slime_head"])hatSheets[id]=loadImage(`src/assets/player/mage-${id}.png`);
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
     spellImages = loadSpellImages();
+    loadSounds();
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png"),
@@ -2388,6 +2396,7 @@ function keyPressed(event) {
             applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
+                playSound(soundMap[item.id]);
                 if (!spellTest && (item.retired || (spellSchool(item.id) && spellSchool(item.id)!==selectedClass))) {
                     showMessage("This spell is not available to your class",100);return false;
                 }

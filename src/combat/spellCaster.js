@@ -12,6 +12,7 @@ export const HEAL_AMOUNT = 30;
 // How far lightning reaches from the caster.
 const LIGHTNING_RANGE = 140;
 
+
 // Numeric spell defaults; the same entries generate the developer controls.
 export const SPELL_PARAMETERS = {
     fire_bolt: { damage: 1.5, speed: 7, range: 520, lightRadius: 85, manaCost: 8, cooldown: 30 },
