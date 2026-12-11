@@ -646,6 +646,7 @@ function showMessage(message, frames = 120) {
 
 /** Adds XP pickups where an enemy was defeated. */
 function dropXp(dead) {
+    playSound("pickup");
     if (dead.rewarded) return;
     if (spellTest && spellTest.bossSlot === undefined) {dead.rewarded=true;return;}
     // The boss reward is delayed until every surviving reinforcement is defeated.
@@ -872,6 +873,7 @@ function interact() {
     const chest = nearbyChest();
     if (chest) {
         const reward = chest.open(inventory,Math.random,dungeonLevel);
+        playSound("pickup");
         if (reward.item) {
             // The item gets a pop-up saying what it does; gold just gets a line of text.
             itemToasts.push(reward.item);
@@ -2465,7 +2467,10 @@ function keyPressed(event) {
             });
             // Fire bombs in town catch villagers, not enemies.
             if (inTown) result.message = result.message.replace("enemies", "villagers").replace("enemy", "villager");
-            if (result.used && item.id === "healing_potion") tutorial?.potionUsed();
+            if (result.used && item.id === "healing_potion") {
+                tutorial?.potionUsed();
+                playSound("heal");
+            }
             showMessage(result.message, 100);
         }
         return false;
