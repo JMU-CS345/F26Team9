@@ -230,21 +230,11 @@ export class Tutorial {
         const cx = enemy.x + enemy.size / 2;
         const cy = enemy.y + enemy.size / 2;
         const pulse = 18 + 3 * Math.sin(frameCount / 10);
-        const points = [];
-        const pixel = 4;
-        for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
-            const x = Math.round((cx + Math.cos(angle) * pulse) / pixel) * pixel;
-            const y = Math.round((cy + Math.sin(angle) * pulse) / pixel) * pixel;
-            const key = `${x},${y}`;
-            if (!points.some(point => point.key === key)) points.push({ x, y, key });
-        }
-        push();
-        noStroke();
-        fill(245, 204, 77, 180);
-        rectMode(CENTER);
-        for (const point of points) rect(point.x, point.y, pixel, pixel);
-        pop();
+        const size = pulse * 2 + 4;
+        drawArt("standard/warning-ring.png", Math.floor(frameCount / 10) % 3, 0, 3, 1,
+            cx - size / 2, cy - size / 2, size, size, 180);
     }
+
     display() {
         const t = this.t;
         for (const enemy of this.enemies) this.drawPulse(enemy);
@@ -253,8 +243,7 @@ export class Tutorial {
             drawArt("dungeon/vault-gates.png",1,0,2,1,x*t,y*t,t,t);
         }
         if (this.stage === "hall" || this.stage === "aim") {
-            push(); noFill(); stroke(240,210,100); strokeWeight(2);
-            rect(this.aim[0]-t/2,this.aim[1]-t/2,t,t); pop();
+            drawArt("standard/target.png", 0, 0, 1, 1, this.aim[0] - t / 2, this.aim[1] - t / 2, t, t);
         }
         drawArt("v12/stairs-down.png",0,0,1,1,this.exit[0]-t,this.exit[1]-t,2*t,2*t);
     }

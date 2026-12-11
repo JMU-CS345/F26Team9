@@ -289,6 +289,19 @@ function preload() {
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/tutorial-forcefield.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
+        "standard/alert.png", "standard/backpack.png", "standard/barrel-eyes.png",
+        "standard/barrel-lid.png", "standard/bubble.png", "standard/check.png",
+        "standard/coin-bag.png", "standard/crumb.png", "standard/cursor.png",
+        "standard/door-leaf.png", "standard/door-post.png", "standard/door-trim.png",
+        "standard/droplet.png", "standard/fountain.png", "standard/gem.png",
+        "standard/heart.png", "standard/ice-block.png", "standard/keeper.png",
+        "standard/lava.png", "standard/lightning.png", "standard/loading-rune.png",
+        "standard/mage.png", "standard/market-awning.png", "standard/market-counter.png",
+        "standard/market-posts.png", "standard/map-chest.png", "standard/map-camp.png",
+        "standard/map-boss.png", "standard/map-exit.png", "standard/rock.png", "standard/shadow.png",
+        "standard/shield-lock.png", "standard/spark.png", "standard/star.png",
+        "standard/statue.png", "standard/target.png", "standard/town.png",
+        "standard/warm-tile.png", "standard/warning-ring.png",
         ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
 }
 

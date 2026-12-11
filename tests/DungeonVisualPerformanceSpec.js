@@ -3,6 +3,7 @@ import { WallCollider } from "../src/world/wallCollider.js";
 import { LightingRenderer } from "../src/lighting/lightingRenderer.js";
 import { DungeonMap } from "../src/ui/dungeonMap.js";
 import { HallwayDoors } from "../src/world/hallwayDoors.js";
+import { loadArt } from "../src/rendering/spriteArt.js";
 import { RoomEncounter } from "../src/world/roomEncounter.js";
 import { Player } from "../src/entities/player.js";
 
@@ -113,10 +114,15 @@ describe("Dungeon visual performance follow-up", () => {
         new RoomEncounter(world,25,walls);
         const doors=new HallwayDoors(world,25,walls), door=doors.doors.find(d=>d.combatGate&&!d.locked);
         doors.doors=[door]; door.progress=1; door.opened=true; door.gate.closed=false;
-        const names=["push","pop","noStroke","fill","rect","translate","rotate"], old=names.map(n=>globalThis[n]);
+        const names=["push","pop","noStroke","translate","rotate","scale","loadImage","imageMode","noTint","image","CORNER"], old=names.map(n=>globalThis[n]);
+        const leaf={width:24,height:8};
         let leaves=0;
         try {
-            names.forEach(n=>globalThis[n]=()=>{}); globalThis.fill=(r,g,b)=>{if(r===56&&g===39&&b===36) leaves++;};
+            names.forEach(n=>globalThis[n]=()=>{});
+            globalThis.CORNER="corner";
+            globalThis.loadImage=(path,success)=>success(leaf);
+            loadArt("standard/door-leaf.png");
+            globalThis.image=img=>{if(img===leaf) leaves++;};
             const draw=()=>{leaves=0; doors.display({left:0,top:0,right:Infinity,bottom:Infinity}); return leaves;};
             expect(draw()).toBe(2); door.combatGate.closed=true; expect(draw()).toBe(0);
             door.combatGate.closed=false; expect(draw()).toBe(2); expect(door.progress).toBe(1);

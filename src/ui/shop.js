@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
 import { drawItemIcon } from "./itemIcons.js";
@@ -371,13 +372,7 @@ export class Shop {
             fill(lerp(52, 33, t), lerp(42, 30, t), lerp(70, 43, t));
             rect(sc.x, sc.y + sc.h * i / 10, sc.w, sc.h / 10 + 1);
         }
-        // Wooden posts.
-        fill(110, 72, 45);
-        rect(sc.x + 14, sc.y + 40, 12, sc.h - 40);
-        rect(sc.x + sc.w - 26, sc.y + 40, 12, sc.h - 40);
-        fill(85, 54, 34);
-        rect(sc.x + 22, sc.y + 40, 4, sc.h - 40);
-        rect(sc.x + sc.w - 18, sc.y + 40, 4, sc.h - 40);
+        drawArt("standard/market-posts.png", 0, 0, 1, 1, sc.x, sc.y, sc.w, sc.h);
 
         // Shopkeeper, gently bobbing, behind the counter.
         const keeper = this.theme.keeper;
@@ -392,15 +387,7 @@ export class Shop {
 
         // Counter with goods on it.
         const cy = sc.y + 280;
-        fill(130, 86, 52);
-        rect(sc.x + 8, cy, sc.w - 16, 22);
-        fill(150, 102, 64);
-        rect(sc.x + 8, cy, sc.w - 16, 6);
-        fill(98, 62, 38);
-        rect(sc.x + 16, cy + 22, sc.w - 32, sc.h - (cy - sc.y) - 22);
-        stroke(80, 50, 30);
-        strokeWeight(1);
-        for (let x = sc.x + 16 + 36; x < sc.x + sc.w - 16; x += 36) line(x, cy + 22, x, sc.y + sc.h);
+        drawArt("standard/market-counter.png", 0, 0, 1, 1, sc.x + 8, cy, sc.w - 16, sc.y + sc.h - cy);
         noStroke();
         const goods = this.offers.filter(o => o.icon).slice(0, 5);
         goods.forEach((offer, i) => {
@@ -408,16 +395,7 @@ export class Shop {
             drawItemIcon(offer.icon, gx, cy - 22, 24);
         });
 
-        // Striped, scalloped awning.
-        const stripes = 8, sw = (sc.w + 16) / stripes;
-        for (let i = 0; i < stripes; i++) {
-            fill(i % 2 ? [236, 222, 194] : [178, 64, 62]);
-            const x = sc.x - 8 + i * sw;
-            rect(x, sc.y - 4, sw, 40);
-            arc(x + sw / 2, sc.y + 36, sw, 18, 0, PI);
-        }
-        fill(0, 0, 0, 40);
-        rect(sc.x - 8, sc.y + 30, sc.w + 16, 6);
+        drawArt("standard/market-awning.png", 0, 0, 1, 1, sc.x - 8, sc.y - 4, sc.w + 16, 49);
 
         // Name plate on the counter.
         const name = keeper?.name ?? "Shopkeeper";
@@ -448,69 +426,21 @@ export class Shop {
         }
         for (let i = 0; i < 14; i++) {
             const tw = (Math.sin(now / 300 + i * 1.7) + 1) / 2;
-            fill(255, 255, 255, 60 + tw * 150);
-            rect(sc.x + 12 + (i * 53) % (sc.w - 24), sc.y + 12 + (i * 37) % 110, 2, 2);
+            drawArt("standard/spark.png", 0, 0, 1, 1, sc.x + 12 + (i * 53) % (sc.w - 24),
+                sc.y + 12 + (i * 37) % 110, 3, 3, 60 + tw * 150);
         }
 
         const cx = sc.x + sc.w / 2, baseY = sc.y + 300;
-        // Lower basin, water, ripples and coins.
-        fill(120, 116, 132);
-        ellipse(cx, baseY + 8, 236, 60);
-        fill(70, 130, 190);
-        ellipse(cx, baseY, 212, 44);
-        for (let i = 0; i < 3; i++) {
-            const t = ((now / 1600) + i / 3) % 1;
-            noFill();
-            stroke(200, 230, 255, 160 * (1 - t));
-            strokeWeight(1.5);
-            ellipse(cx, baseY, 40 + t * 160, 8 + t * 32);
-        }
-        noStroke();
+        drawArt("standard/fountain.png", 0, 0, 1, 1, cx - 128, baseY - 212, 256, 256);
         for (const [dx, dy] of [[-60, 4], [-24, 10], [30, 6], [70, -2], [5, -6]]) this.drawCoin(cx + dx, baseY + dy, 4);
-        fill(140, 136, 152);
-        rect(cx - 118, baseY + 8, 236, 24, 0, 0, 10, 10);
-        fill(105, 101, 117);
-        rect(cx - 118, baseY + 26, 236, 6, 0, 0, 10, 10);
-
-        // Pillar and upper bowl.
-        fill(130, 126, 142);
-        rect(cx - 12, baseY - 120, 24, 120);
-        fill(110, 106, 122);
-        rect(cx + 4, baseY - 120, 8, 120);
-        fill(140, 136, 152);
-        ellipse(cx, baseY - 120, 110, 26);
-        fill(80, 145, 205);
-        ellipse(cx, baseY - 123, 92, 16);
-
-        // Water arcing from the top spout down to the basin, both sides.
-        noFill();
-        for (const dir of [-1, 1]) {
-            for (let k = 0; k < 3; k++) {
-                stroke(160, 210, 250, 150 - k * 40);
-                strokeWeight(3 - k * 0.7);
-                const spread = 40 + k * 14;
-                bezier(cx, baseY - 150, cx + dir * spread * 0.4, baseY - 200, cx + dir * spread, baseY - 160, cx + dir * (spread + 20), baseY - 118);
-                bezier(cx + dir * 46, baseY - 118, cx + dir * 70, baseY - 120, cx + dir * 84, baseY - 60, cx + dir * (86 + k * 6), baseY - 4);
-            }
-        }
-        // Falling droplets.
-        noStroke();
         for (let i = 0; i < 10; i++) {
-            const t = ((now / 900) + i / 10) % 1;
-            const dir = i % 2 ? 1 : -1;
-            fill(200, 235, 255, 220 * (1 - t));
-            circle(cx + dir * (50 + t * 38), baseY - 118 + t * 112, 3);
+            const t = ((now / 900) + i / 10) % 1, dir = i % 2 ? 1 : -1;
+            drawArt("standard/droplet.png", 0, 0, 1, 1, cx + dir * (50 + t * 38), baseY - 118 + t * 112, 4, 5, 220 * (1 - t));
         }
-        // Spout cap.
-        fill(150, 146, 162);
-        rect(cx - 6, baseY - 158, 12, 14, 3);
-
-        // Sparkles over the water, the fountain's "magic".
         for (let i = 0; i < 6; i++) {
             const t = ((now / 1200) + i / 6) % 1;
-            fill(GOLD[0], GOLD[1], GOLD[2], 255 * Math.sin(t * PI));
             const sx = cx - 80 + (i * 37) % 160, sy = baseY - 20 - t * 60;
-            quad(sx, sy - 4, sx + 3, sy, sx, sy + 4, sx - 3, sy);
+            drawArt("standard/spark.png", 0, 0, 1, 1, sx - 4, sy - 4, 8, 8, 255 * Math.sin(t * PI), GOLD);
         }
 
         // Carved plaque.
@@ -713,94 +643,34 @@ export class Shop {
 
     // ------------------------------------------------------------ small art
 
-    /** A plain shopkeeper, drawn when no villager sprite was given. */
+    /** Use the existing villager sprite when no specific merchant was provided. */
     drawKeeperFallback(cx, cy) {
-        noStroke();
-        fill(120, 80, 140);
-        rect(cx - 28, cy - 10, 56, 70, 10);
-        fill(236, 200, 170);
-        circle(cx, cy - 34, 44);
-        fill(90, 60, 40);
-        arc(cx, cy - 40, 48, 40, PI, TWO_PI);
-        fill(40);
-        circle(cx - 8, cy - 32, 4);
-        circle(cx + 8, cy - 32, 4);
+        drawArt("standard/keeper.png", 0, 0, 1, 1, cx - 80, cy - 80, 160, 160);
     }
 
-    /** Icons for the fountain's upgrades, matched by name. */
     drawUpgradeGlyph(name, cx, cy) {
-        push();
-        noStroke();
-        if (/vital/i.test(name)) {
-            // Heart.
-            fill(220, 80, 95);
-            circle(cx - 6, cy - 4, 14);
-            circle(cx + 6, cy - 4, 14);
-            triangle(cx - 13, cy - 1, cx + 13, cy - 1, cx, cy + 13);
-        } else if (/wisdom/i.test(name)) {
-            // Mana star.
-            fill(90, 150, 240);
-            beginShape();
-            for (let i = 0; i < 10; i++) {
-                const rr = i % 2 ? 6 : 14, a = -HALF_PI + i * PI / 5;
-                vertex(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-            }
-            endShape(CLOSE);
-        } else if (/inherit/i.test(name)) {
+        if (/vital/i.test(name)) drawArt("standard/heart.png", 0, 0, 1, 1, cx - 14, cy - 14, 28, 28);
+        else if (/wisdom/i.test(name)) drawArt("standard/star.png", 0, 0, 1, 1, cx - 14, cy - 14, 28, 28, 255, [100, 170, 255]);
+        else if (/inherit/i.test(name)) {
             for (let i = 0; i < 3; i++) this.drawCoin(cx - 6 + i * 6, cy + 6 - i * 6, 7);
         } else this.drawCrystal(cx, cy, 1);
-        pop();
     }
 
     drawCoin(cx, cy, r) {
-        push();
-        stroke(150, 100, 10);
-        strokeWeight(1);
-        fill(250, 200, 50);
-        circle(cx, cy, r * 2);
-        noStroke();
-        fill(255, 235, 130);
-        circle(cx - r * 0.25, cy - r * 0.25, r * 0.9);
-        pop();
+        drawArt("pickups/gold-coin.png", 0, 0, 1, 1, cx - r, cy - r, r * 2, r * 2);
     }
 
     drawCoinBag(cx, cy) {
-        push();
-        noStroke();
-        fill(150, 105, 60);
-        ellipse(cx, cy + 3, 26, 22);
-        rect(cx - 6, cy - 12, 12, 8, 2);
-        fill(GOLD);
-        rect(cx - 8, cy - 6, 16, 3);
-        textAlign(CENTER, CENTER);
-        fill(70, 45, 20);
-        textSize(12);
-        text("$", cx, cy + 4);
-        pop();
+        drawArt("standard/coin-bag.png", 0, 0, 1, 1, cx - 15, cy - 15, 30, 30);
     }
 
     drawDroplet(cx, cy, s) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noStroke();
-        fill(110, 180, 240);
-        triangle(-9, 2, 9, 2, 0, -15);
-        circle(0, 4, 19);
-        fill(255, 255, 255, 160);
-        ellipse(-3, 3, 4, 7);
-        pop();
+        const size = 30 * s;
+        drawArt("standard/droplet.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size);
     }
 
     drawCrystal(cx, cy, s) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noStroke();
-        fill(130, 200, 240);
-        quad(0, -12, 8, 0, 0, 12, -8, 0);
-        fill(255, 255, 255, 140);
-        triangle(0, -12, 0, 0, -8, 0);
-        pop();
+        const size = 26 * s;
+        drawArt("pickups/xp-crystal.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size);
     }
 }

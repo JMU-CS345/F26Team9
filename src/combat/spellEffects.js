@@ -1,6 +1,6 @@
 import { gameSettings } from "../config/gameSettings.js";
 import "../config/lightingSettings.js";
-import { brightSprite } from "../rendering/spriteArt.js";
+import { brightSprite, drawArt } from "../rendering/spriteArt.js";
 import { Camera } from "../rendering/camera.js";
 
 /**
@@ -457,9 +457,9 @@ export class Projectile {
         const brightness = this.exploding ? this.style.effectBrightness ?? 1 : this.style.spriteBrightness ?? 1;
         if (this.style.sheet) this.style.sheet.drawFrame(this.spriteFrame(frame), w, h, brightness);
         else {
-            noStroke();
-            fill(...scaleColor(this.style.sparkColor || [255, 190, 90], brightness));
-            circle(0, 0, 8 * (this.style.sizeScale ?? 1));
+            const size = 8 * (this.style.sizeScale ?? 1);
+            drawArt("standard/spark.png", 0, 0, 1, 1, -size / 2, -size / 2, size, size,
+                255, scaleColor(this.style.sparkColor || [255, 190, 90], brightness));
         }
         pop();
     }
@@ -475,8 +475,8 @@ export class Projectile {
         for (const spark of this.sparks) {
             if (view && !Camera.visible(view, spark.x - 2, spark.y - 2, 4, 4)) continue;
             const fade = 1 - spark.age / spark.life;
-            fill(r, g, b, 255 * fade);
-            circle(spark.x, spark.y, spark.size * (0.5 + 0.5 * fade));
+            const size = spark.size * (0.5 + 0.5 * fade);
+            drawArt("standard/spark.png", 0, 0, 1, 1, spark.x - size / 2, spark.y - size / 2, size, size, 255 * fade, [r, g, b]);
         }
         blendMode(BLEND);
         pop();
@@ -605,28 +605,20 @@ export class LightningStrike {
     display() {
         const alpha = 255 * this.intensity;
         push();
-        noFill();
-        strokeJoin(ROUND);
-
-        stroke(...scaleColor([170, 180, 255], this.brightness), alpha * 0.5);
-        strokeWeight(3);
-        this.drawPath();
-
-        stroke(...scaleColor([255, 255, 240], this.brightness), alpha);
-        strokeWeight(1);
-        this.drawPath();
-
+        // Stretch a native bolt segment along each existing jagged path segment.
+        for (let i = 1; i < this.points.length; i++) {
+            const [x1, y1] = this.points[i - 1], [x2, y2] = this.points[i];
+            const dx = x2 - x1, dy = y2 - y1;
+            push(); translate(x1, y1); rotate(Math.atan2(dy, dx));
+            drawArt("standard/lightning.png", 0, 0, 1, 1, 0, -4, Math.hypot(dx, dy), 8, alpha, null, this.brightness);
+            pop();
+        }
         translate(this.x2, this.y2);
         if (gameSettings.get("Lighting.particles")) this.sparkle?.drawFrame(this.age / 2, 22, 22, this.brightness);
         pop();
     }
 
-    /** Draws the bolt's current path as one connected line. */
-    drawPath() {
-        beginShape();
-        for (const [px, py] of this.points) vertex(px, py);
-        endShape();
-    }
+
 }
 
 /**

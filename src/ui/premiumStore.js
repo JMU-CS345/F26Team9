@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
 import { VenmoCheckout, VENMO_URL } from "./venmoCheckout.js";
@@ -338,25 +339,8 @@ export class PremiumStore {
 
     /** Draws a pixel gem, tinted per offer. */
     drawGem(cx, cy, index, s = 1) {
-        const [r, g, b] = GEM_COLORS[index % GEM_COLORS.length];
-        push();
-        translate(cx, cy);
-        scale(s);
-        stroke(UI.edge);
-        strokeWeight(1 / s);
-        fill(r, g, b);
-        beginShape();
-        vertex(-10, -4);
-        vertex(-5, -10);
-        vertex(5, -10);
-        vertex(10, -4);
-        vertex(0, 11);
-        endShape(CLOSE);
-        noStroke();
-        fill(255, 255, 255, 170);
-        rect(-5, -7, 4, 3);
-        fill(0, 0, 0, 40);
-        triangle(10, -4, 0, 11, 0, -4);
-        pop();
+        const color = GEM_COLORS[index % GEM_COLORS.length];
+        const size = 24 * s;
+        drawArt("standard/gem.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size, 255, color);
     }
 }
