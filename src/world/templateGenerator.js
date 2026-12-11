@@ -162,12 +162,14 @@ function bounds(rooms) {
 
 function propose(parent, door, template, random, shape) {
     const first = doorAnchor(parent,door);
+    const bossApproach = parent.category === 'Boss entrance' && template.category === 'Miniboss';
+    if (bossApproach) shape = 0;
     const sides = [door.side];
     if(shape>=0.25) sides.push(pick(perpendicular(door.side),random));
     if(shape>=0.65) sides.push(door.side);
     const points=[first];
     for(const side of sides) {
-        const length = sides.length===2 ? 3+Math.floor(random()*9) : 2+Math.floor(random()*4);
+        const length = bossApproach ? 8+Math.floor(random()*5) : sides.length===2 ? 3+Math.floor(random()*9) : 2+Math.floor(random()*4);
         points.push(shift(points.at(-1),DIRECTIONS[side],length));
     }
     const child=orientRoom(template,Math.floor(random()*4),random()<0.5);
@@ -214,7 +216,7 @@ export function minimumNormalRooms(rooms, corridors) {
 }
 
 function tryLoop(rooms,corridors,occupied,random) {
-    const options=rooms.filter(r=>r.id!==0 && !['Miniboss','Treasure / utility'].includes(r.category));
+    const options=rooms.filter(r=>r.id!==0 && !['Miniboss','Treasure / utility','Boss entrance','Dungeon exit','Abandoned camp'].includes(r.category));
     for(let attempt=0;attempt<100;attempt++) {
         const parent=pick(options,random), child=pick(options,random);
         if(!parent || !child || parent===child || corridors.some(c=>
@@ -250,18 +252,46 @@ function tryLoop(rooms,corridors,occupied,random) {
 }
 
 // Attach one room at a time to a free doorway. Reject a whole candidate before committing it.
-export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chestScale=0.75) {
+// Small utility rooms have no enemy markers and cannot become combat encounters.
+function specialTemplate(category, doors) {
+    const w = 9, h = 9;
+    const layout = Array.from({length:h}, (_,y)=>Array.from({length:w}, (_,x)=>
+        x===0||y===0||x===w-1||y===h-1 ? '#' : '.'));
+    for (const side of doors) for (const i of [3,4]) {
+        if(side==='N') layout[0][i]='D';
+        if(side==='S') layout[h-1][i]='D';
+        if(side==='W') layout[i][0]='D';
+        if(side==='E') layout[i][w-1]='D';
+    }
+    layout[0][2]='T'; layout[0][6]='T';
+    return {id:category, name:category, category, width:w,height:h,
+        focus:[4,4], recommendedEnemyCount:0, layout:layout.map(row=>row.join(''))};
+}
+
+// Add a second opening only on extended floors, leaving the original arenas intact.
+function bossWithExit(template) {
+    const layout = template.layout.map(row => [...row]);
+    const mid = Math.floor(template.width / 2);
+    layout[0][mid-1] = layout[0][mid] = 'D';
+    return {...template, layout: layout.map(row => row.join(''))};
+}
+
+export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chestScale=0.75,extended=false) {
     const plan=roomPlan(count,random,bossTier,chestCount,chestScale);
     // Keep the staircase facing south in both entrance variants.
     const start={...orientRoom(plan[0]),x:0,y:0,id:0,depth:0};
     const rooms=[start], corridors=[], occupied=new Set();
     // Build the mandatory combat chain first, then attach the remaining branches.
-    const sequence = [...plan.slice(1, 1 + REQUIRED_NORMAL_ROOMS), plan.at(-1),
+    const sequence = [...plan.slice(1, 1 + REQUIRED_NORMAL_ROOMS),
+        ...(extended ? [specialTemplate('Boss entrance',['N','S','E','W'])] : []),
+        extended ? bossWithExit(plan.at(-1)) : plan.at(-1),
+        ...(extended ? [specialTemplate('Dungeon exit',['N']), specialTemplate('Abandoned camp',['N'])] : []),
         ...plan.slice(1 + REQUIRED_NORMAL_ROOMS, -1)];
     for(let index=0; index<sequence.length; index++) {
         const template=sequence[index];
-        const parents=index<=REQUIRED_NORMAL_ROOMS ? [rooms.at(-1)] : rooms.filter(r=>
-            !['Treasure / utility','Miniboss'].includes(r.category)&&r.id!==0&&r.doors.some(d=>!d.used));
+        const parents = index <= REQUIRED_NORMAL_ROOMS + Number(extended) ? [rooms.at(-1)] :
+            template.category === 'Dungeon exit' ? rooms.filter(r=>r.category==='Miniboss') : rooms.filter(r=>
+            !['Treasure / utility','Miniboss','Dungeon exit','Abandoned camp','Boss entrance'].includes(r.category)&&r.id!==0&&r.doors.some(d=>!d.used));
         if(!parents.length || !parents.some(r=>r.doors.some(d=>!d.used))) return null;
         // Sample several legal positions; prefer a compact bounding rectangle.
         let best=null, bestScore=Infinity, valid=0;
@@ -269,7 +299,7 @@ export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chest
         for(let attempt=0;attempt<500 && valid<8;attempt++) {
             const parent=pick(parents,random);
             const door=pick(parent.doors.filter(d=>!d.used),random);
-            const c=propose(parent,door,template,random,attempt<180 ? desiredShape : random());
+            const c=propose(parent,door,template,random,template.category === "Dungeon exit" ? 0 : attempt<180 ? desiredShape : random());
             if(!c || rooms.some(r=>!roomsSeparated(r,c.child))) continue;
             if(corridors.some(route=>route.cells.some(([x,y])=>inside(c.child,x,y)))) continue;
             if(!corridorClear(c.cells,[...rooms,c.child],occupied)) continue;
@@ -277,7 +307,7 @@ export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chest
             const width=r-l+4, height=b-t+4;
             const area=width*height;
             // Prefer compact floors, and cap the bounds before allocating graphics.
-            if (width>220 || height>220 || area>plan.length*900) continue;
+            if (width>220 || height>220 || area>sequence.length*900) continue;
             const score=area+Math.max(width,height)*35+c.cells.length*2+random()*120;
             valid++;
             if(score<bestScore){best=c;bestScore=score;}
@@ -296,9 +326,9 @@ export function placeTemplateFloor(count,random,bossTier=1,chestCount=null,chest
 }
 
 // A bounded retry budget keeps an unlucky seed from hanging the game.
-export function generateTemplateLayout(count,random,bossTier=1,chestCount=null,chestScale=0.75) {
+export function generateTemplateLayout(count,random,bossTier=1,chestCount=null,chestScale=0.75,extended=false) {
     for(let attempt=0;attempt<12;attempt++) {
-        const layout=placeTemplateFloor(count,random,bossTier,chestCount,chestScale);
+        const layout=placeTemplateFloor(count,random,bossTier,chestCount,chestScale,extended);
         if(layout) return layout;
     }
     return null;

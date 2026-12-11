@@ -15,13 +15,18 @@ export class EnemyProjectile {
         this.size = options.size ?? 16;
         this.brightness = options.brightness ?? 1;
         this.maxBounces = options.bounces ?? 2;
-        this.radius = (kind === "slime" ? 4 : 3) * this.size / 16;
+        this.radius = options.radius ?? (kind === "slime" ? 4 : 3) * this.size / 16;
         this.bounces = 0;
         this.distance = 0;
+        this.maxDistance = options.maxDistance ?? (kind === "slime" ? Infinity : 220);
         this.life = options.life ?? (kind === "slime" ? 200 : 80);
         this.frame = 0;
         this.spinRate = options.spinRate ?? 18;
         this.done = false;
+        this.knockback = options.knockback ?? 0;
+        this.disruption = options.disruption ?? 0;
+        this.control = options.control ?? 1;
+        this.sway = options.sway ?? 0;
     }
 
     /** A hit counts if any corner leaves the floor or touches a solid wall. */
@@ -43,11 +48,11 @@ export class EnemyProjectile {
         const centerX = player.x + player.size / 2;
         const centerY = player.y + player.size / 2;
         return Math.hypot(this.x - centerX, this.y - centerY)
-            <= this.radius + player.size * 0.35;
+            <= this.radius + (player.combatRadius ?? player.size * 0.35);
     }
 
     /** Small substeps prevent fast throws from passing through thin walls. */
-    update(frameScale, walls, world, tileSize, player = null) {
+    update(frameScale, walls, world, tileSize, player = null, enemies = [], onDefeat = null) {
         if (this.done) return;
         const time = Number.isFinite(frameScale) ? Math.max(0, Math.min(frameScale, 3)) : 1;
         if (!time) return;
@@ -73,13 +78,18 @@ export class EnemyProjectile {
             } else {
                 this.x = nextX;
                 this.y = nextY;
-                if (this.hitsPlayer(player)) {
+                const victim=enemies.find(e=>e.isAlive()&&((this.friendly&&!e.friendly)||(!this.friendly&&e.friendly)||this.alternateTarget===e)&&
+                    Math.hypot(this.x-e.x-e.size/2,this.y-e.y-e.size/2)<=this.radius+e.size*.35);
+                if(victim){victim.takeDamage(this.damage,{x:this.x,y:this.y});if(!victim.isAlive())onDefeat?.(victim);this.done=true;}
+                if (!this.done && !this.friendly && this.hitsPlayer(player)) {
                     player.takeDamage(this.damage);
+                    if (this.knockback || this.disruption) player.applyKnockback?.(this.dx, this.dy,
+                        this.knockback, this.disruption, this.control, this.sway);
                     this.done = true; // Only one hit per projectile.
                 }
             }
             this.distance += step;
-            if (this.kind !== "slime" && this.distance >= 220) this.done = true;
+            if (this.distance >= this.maxDistance) this.done = true;
         }
     }
 
@@ -91,7 +101,7 @@ export class EnemyProjectile {
         push();
         translate(this.x, this.y);
         if (this.kind === "bone") rotate(this.frame * this.spinRate * Math.PI / 180);
-        else if (this.kind === "sword" || this.kind === "knife") {
+        else if (this.kind === "sword" || this.kind === "knife" || this.kind === "echo") {
             rotate(Math.atan2(this.dy, this.dx) + Math.PI / 2);
         }
         imageMode(CENTER);

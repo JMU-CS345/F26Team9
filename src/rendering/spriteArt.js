@@ -23,6 +23,15 @@ export function drawArt(path, col, row, cols, rows, x, y, w, h, alpha = 255, col
     return true;
 }
 
+/** Draw a normalized region of an image, without changing its source PNG. */
+export function drawArtRegion(path, sx, sy, sw, sh, x, y, w, h) {
+    const img=images[path];
+    if (!img) return false;
+    push(); imageMode(CORNER); noTint();
+    image(img,x,y,w,h,sx*img.width,sy*img.height,sw*img.width,sh*img.height);
+    pop(); return true;
+}
+
 // Cache bounded brightness variants without changing the shared original art.
 const brightnessCache = new WeakMap();
 export function brightSprite(sprite, brightness = 1) {

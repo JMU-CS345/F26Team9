@@ -79,8 +79,10 @@ describe("Spells", function () {
         // Long enough for the bolt to fly past both trailing light distances.
         run(spells, 12);
         const lights = spells.getLights();
-        // One light per traveling bolt by default, three along lightning, one for heal.
-        expect(lights.length).toBe(1 + 3 + 1);
+        // The new single-target zap emits one light, like the bolt and heal.
+        expect(spells.effects.length).toBe(3);
+        for (const effect of spells.effects) expect(effect.getLights().length).toBe(1);
+        expect(lights.length).toBe(3);
         for (const light of lights) {
             expect(light.radius).toBeGreaterThan(0);
             expect(light.color.length).toBe(3);

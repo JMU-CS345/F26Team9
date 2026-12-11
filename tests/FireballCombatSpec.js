@@ -12,14 +12,14 @@ function fire(enemies, walls = null, step = 1) {
 }
 
 describe("Fireball enemy combat", function () {
-    it("deals one damage and triggers a red flash", function () {
+    it("deals 1.5 damage and triggers a red flash", function () {
         const target = new Enemy(90, 25);
         const shot = fire([target]);
-        expect(target.health).toBe(2);
+        expect(target.health).toBe(1.5);
         expect(target.hitFlash).toBe(12);
         expect(shot.exploding).toBe(true);
         for (let i = 0; i < 10; i++) shot.update(1, 600, 400, null, [target]);
-        expect(target.health).toBe(2); // Explosion doesn't deal damage repeatedly.
+        expect(target.health).toBe(1.5); // Explosion doesn't deal damage repeatedly.
     });
     it("kills low-health enemies and records the defeat once", function () {
         const target = new Enemy(90, 25, {}, { health: 1 });
@@ -31,7 +31,7 @@ describe("Fireball enemy combat", function () {
         const front = new Enemy(90, 25);
         const back = new Enemy(120, 25);
         fire([front, back], null, 3);
-        expect(front.health).toBe(2);
+        expect(front.health).toBe(1.5);
         expect(back.health).toBe(3);
     });
     it("renders a temporary red tint after damage", function () {
@@ -74,9 +74,9 @@ describe("Fireball enemy combat", function () {
         const spells = new SpellCaster({ fireball: {}, iceball: {}, sparkle: {} });
         spells.cast("fire_bolt", { x: 10, y: 30, size: 20, direction: "east", spellPower: 1 });
         for (let i = 0; i < 25; i++) spells.update(1, 600, 400, [target]);
-        expect(target.health).toBe(1);
+        expect(target.health).toBe(0.5);
     });
-    it("lightning damages every enemy along the bolt once and reports kills", function () {
+    it("lightning zap hits only the first enemy and reports its kill once", function () {
         const near = new Enemy(45, 25, {}, { health: 2 });
         const far = new Enemy(110, 25, {}, { health: 5 });
         const behind = new Enemy(10, 200, {}, { health: 2 });
@@ -85,8 +85,19 @@ describe("Fireball enemy combat", function () {
         spells.cast("lightning", { x: 10, y: 30, size: 20, direction: "east" });
         for (let i = 0; i < 30; i++) spells.update(1, 600, 400, [near, far, behind], e => defeated.push(e));
         expect(near.isAlive()).toBe(false);
-        expect(far.health).toBe(3);
+        expect(far.health).toBe(5);
         expect(behind.health).toBe(2);
+        expect(defeated).toEqual([near]);
+    });
+    it("keeps miniboss lightning as a piercing attack", function () {
+        const near = new Enemy(45, 25, {}, { health: 2 });
+        const far = new Enemy(110, 25, {}, { health: 5 });
+        const spells = new SpellCaster({ sparkle: {} });
+        const defeated = [];
+        spells.cast("lightning", { x: 10, y: 30, size: 20, direction: "east", isBoss: true, type: "skeleton" });
+        for (let i = 0; i < 30; i++) spells.update(1, 600, 400, [near, far], e => defeated.push(e));
+        expect(near.isAlive()).toBeFalse();
+        expect(far.health).toBe(3);
         expect(defeated).toEqual([near]);
     });
 });
@@ -102,11 +113,11 @@ describe("Class starting spells", function () {
         return spells.effects[0];
     }
 
-    it("Mind Spike and Stone Shot each deal 2 damage", function () {
-        for (const id of ["mind_spike", "stone_shot"]) {
+    it("Mind Spike deals 2 damage and Stone Shot deals 3 damage", function () {
+        for (const [id, damage] of [["mind_spike", 2], ["stone_shot", 3]]) {
             const target = new Enemy(90, 25, {}, { health: 5 });
             expect(castAt(id, target).exploding).toBe(true);
-            expect(target.health).toBe(3);
+            expect(target.health).toBe(5 - damage);
         }
     });
 

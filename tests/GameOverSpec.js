@@ -26,7 +26,7 @@ describe("Dying", function () {
         const { inventory, stats } = setup();
         inventory.setQuantity("mana_potion", 3);
         const penalty = applyDeathPenalty(stats, inventory, 2);
-        expect(penalty.potionsLost).toBe(4);
+        expect(penalty.potionsLost).toBe(6);
         expect(inventory.getQuantity("healing_potion")).toBe(0);
         expect(inventory.getQuantity("mana_potion")).toBe(0);
         expect(inventory.getAssigned("j")).toBeNull();
@@ -34,13 +34,13 @@ describe("Dying", function () {
 
     it("keeps spells, gear, bombs, and gold", function () {
         const { inventory, stats } = setup();
-        inventory.add("ice_shard");
+        inventory.add("flame_jar");
         inventory.add("swift_boots");
         inventory.add("fire_bomb", 2);
         inventory.addGold(120);
         applyDeathPenalty(stats, inventory, 2);
         expect(inventory.getQuantity("fire_bolt")).toBe(1);
-        expect(inventory.getQuantity("ice_shard")).toBe(1);
+        expect(inventory.getQuantity("flame_jar")).toBe(1);
         expect(inventory.getQuantity("swift_boots")).toBe(1);
         expect(inventory.getQuantity("fire_bomb")).toBe(2);
         expect(inventory.gold).toBe(120);
@@ -75,6 +75,14 @@ describe("Game Over screen", function () {
         expect(screen.handleKey("enter")).toBe(true);
         expect(screen.handleKey("w")).toBe(false);
         expect(screen.handleClick()).toBe(true);
+    });
+
+    it("describes the checkpoint rollback and first-floor entrance retry", function () {
+        const first = new GameOver(1, { checkpoint: true, respawnLevel: 1 });
+        const later = new GameOver(6, { checkpoint: true, respawnLevel: 4 });
+        expect(first.summaryLines()[3]).toContain("entrance of dungeon level 1");
+        expect(later.summaryLines()[3]).toContain("level 4");
+        expect(later.summaryLines()[0]).toContain("last checkpoint");
     });
 
     it("lists what was lost and where the player respawns", function () {

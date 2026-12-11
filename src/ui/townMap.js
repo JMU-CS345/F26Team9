@@ -9,13 +9,14 @@ export const TOWN_MAP_ICONS = {
     entrance: "ui/waypoint-stairs.png",
     soda: "ui/waypoint-soda.png",
     barrels: "ui/waypoint-barrel.png",
-    ducks: "ui/waypoint-duck.png"
+    ducks: "ui/waypoint-duck.png",
+    fishing: "ui/waypoint-fishing.png"
 };
 
 /**
  * The places in town shown on the map: the wishing fountain, the market
  * stall, the stairs down to the dungeon, the soda machine, the barrels
- * to hide in, and the duck pond.
+ * to hide in, the duck pond, and the fishing spot on the pond's south shore.
  * @param {Town} town - The town layout.
  * @returns {Object[]} One {id, label, icon, x, y} per destination: the middle of
  *   the area the player stands in to use it, in world pixels.
@@ -53,6 +54,12 @@ export function townDestinations(town) {
         const bottom = Math.max(...ponds.map(e => e.y + e.ry));
         found.push({ id: "ducks", label: "Ducks", icon: TOWN_MAP_ICONS.ducks,
             x: (left + right) / 2, y: (top + bottom) / 2 });
+    }
+    if (ponds.length) {
+        // Fishing works anywhere along the shore; the map points at the south edge, nearest the town.
+        const south = ponds.reduce((best, e) => e.y + e.ry > best.y + best.ry ? e : best);
+        found.push({ id: "fishing", label: "Fishing", icon: TOWN_MAP_ICONS.fishing,
+            x: south.x, y: south.y + south.ry });
     }
     return found;
 }

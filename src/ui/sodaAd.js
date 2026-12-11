@@ -154,7 +154,7 @@ export class SodaAd {
         text("MESSAGE FROM SPONSOR", tv.x + tv.w / 2, tv.y + SodaAd.BORDER + SodaAd.HEADER / 2 - 2);
         textSize(13);
         fill(this.canSkip ? 255 : UI.muted);
-        text(this.canSkip ? "SPACE: Skip ad" : "Skip ad in " + this.skipIn,
+        text(this.canSkip ? "SPACE or click: Skip ad" : "Skip ad in " + this.skipIn,
             tv.x + tv.w / 2, video.y + video.h + SodaAd.FOOTER / 2 + 2);
         pop();
         this.placeFrame(video);

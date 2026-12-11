@@ -1,29 +1,42 @@
+import { EXPANDED_SPELLS, EXPANDED_ITEMS, STARTING_SCHOOLS, RETIRED_ITEMS } from "../combat/expandedCatalog.js";
 /**
- * Items that can be placed on H/J/K/L.
+ * Items that can be placed on G/H/J/K/L.
  * - potion: used up when pressed (see itemEffects.js).
  * - spell: cast with mana; never used up (see spellCaster.js).
  * - tool: used up when pressed, like the Fire Bomb.
  * - gear: works passively while equipped; cannot occupy a hotkey.
  * New items go at the end so developer-menu rows keep their order.
  */
-export const ITEM_CATALOG = [
+const BASE_ITEMS = [
     { id: "healing_potion", name: "Healing Potion", shortName: "Heal", type: "potion", symbol: "+", color: [205, 72, 89] },
     { id: "mana_potion", name: "Mana Potion", shortName: "Mana", type: "potion", symbol: "M", color: [70, 115, 230] },
     { id: "speed_potion", name: "Speed Potion", shortName: "Speed", type: "potion", symbol: ">", color: [230, 167, 58] },
     { id: "shield_potion", name: "Shield Potion", shortName: "Shield", type: "potion", symbol: "O", color: [88, 184, 204] },
     { id: "fire_bolt", name: "Fire Bolt", shortName: "Fire", type: "spell", symbol: "F", color: [227, 112, 60] },
     { id: "ice_shard", name: "Ice Shard", shortName: "Ice", type: "spell", symbol: "I", color: [98, 182, 241] },
-    { id: "lightning", name: "Lightning", shortName: "Bolt", type: "spell", symbol: "L", color: [233, 215, 83] },
+    { id: "lightning", name: "Lightning Zap", shortName: "Bolt", type: "spell", symbol: "L", color: [233, 215, 83] },
     { id: "heal_spell", name: "Heal Spell", shortName: "Cure", type: "spell", symbol: "H", color: [98, 202, 132] },
     { id: "fire_bomb", name: "Fire Bomb", shortName: "Bomb", type: "tool", symbol: "*", color: [196, 66, 44] },
     { id: "arcane_staff", name: "Arcane Staff", shortName: "Staff", type: "gear", symbol: "/", color: [150, 98, 214] },
     { id: "swift_boots", name: "Swift Boots", shortName: "Boots", type: "gear", symbol: "B", color: [139, 104, 70] },
     { id: "mind_spike", name: "Mind Spike", shortName: "Mind", type: "spell", symbol: "S", color: [165, 105, 230] },
-    { id: "stone_shot", name: "Stone Shot", shortName: "Stone", type: "spell", symbol: "R", color: [150, 115, 80] }
+    { id: "stone_shot", name: "Stone Shot", shortName: "Stone", type: "spell", symbol: "R", color: [150, 115, 80] },
+    { id: "mana_charm", name: "Mana Crystal", shortName: "Charm", type: "gear", symbol: "M", color: [75, 165, 240] }
 ];
+
+const schoolColor = { Fire: [227,112,60], Mind: [165,105,230], Earth: [150,115,80] };
+export const ITEM_CATALOG = [...BASE_ITEMS.map(item => ({ ...item,
+    school: STARTING_SCHOOLS[item.id], rarity: item.id === "mana_charm" ? 1 : 0,
+    retired: RETIRED_ITEMS.includes(item.id) })),
+    ...Object.entries(EXPANDED_SPELLS).map(([id, spell]) => ({ id, name: spell.name,
+        shortName: spell.name.split(" ")[0], type: "spell", symbol: "*", color: schoolColor[spell.school] ?? [110,165,230],
+        school: spell.school, rarity: spell.rarity, description: spell.description })),
+    ...EXPANDED_ITEMS.map(item => ({ ...item, shortName: item.name.split(" ")[0],
+        symbol: "*", color: item.type === "gear" ? [170,150,210] : [110,190,150] }))];
 
 /** Most gold the player can carry. */
 export const MAX_GOLD = 9999;
+export const MAX_ITEMS = 99;
 
 /** Stores owned items and assignments independently of p5 drawing code. */
 export class Inventory {
@@ -34,12 +47,13 @@ export class Inventory {
         this.storage = storage;
         // v3: the starting kit now depends on the chosen class, so older saves are ignored.
         this.storageKey = "mageQuestInventory_v3";
-        this.keys = ["h", "j", "k", "l"];
+        this.keys = ["g", "h", "j", "k", "l"];
         this.quantities = {};
-        this.bindings = { h: null, j: null, k: null, l: null };
+        this.bindings = { g: null, h: null, j: null, k: null, l: null };
         this.bag = Array(Math.ceil((ITEM_CATALOG.length + 1) / 4) * 4).fill(null);
         this.equipment = Array(3).fill(null);
         this.gold = 0;
+        this.school = null;
 
         // Empty until a class is chosen; see startNewGame().
         for (const item of ITEM_CATALOG) this.quantities[item.id] = 0;
@@ -48,7 +62,7 @@ export class Inventory {
 
     /**
      * Clears everything and gives the starting kit for a new game: the chosen
-     * class's spell on H and one healing potion on J. Everything else comes
+     * class's spell on H, Cure on G and three healing potions on J. Everything else comes
      * from chests.
      * @param {string} spellId - The class's starting spell.
      * @returns {boolean} False if the spell ID is unknown.
@@ -60,12 +74,21 @@ export class Inventory {
         this.bag.fill(null);
         this.equipment.fill(null);
         this.gold = 0;
+        this.school = STARTING_SCHOOLS[spellId] ?? null;
         this.quantities[spellId] = 1;
-        this.quantities.healing_potion = 1;
+        this.quantities.heal_spell = 1;
+        if (spellId !== "heal_spell") this.bindings.g = "heal_spell";
+        this.quantities.healing_potion = 3;
         this.bindings.h = spellId;
         this.bindings.j = "healing_potion";
         this.save();
         return true;
+    }
+
+    /** Restore exactly three potions on a first-floor retry, without replacing gear. */
+    restoreFirstFloorPotions() {
+        this.setQuantity("healing_potion", 3);
+        if (!this.keys.includes(this.findSlot("healing_potion")) && !this.bindings.j) this.assign("healing_potion", "j");
     }
 
     /** @returns {Object|undefined} Catalog entry for a known item ID. */
@@ -85,14 +108,14 @@ export class Inventory {
 
     /**
      * Adds or removes copies through the developer menu.
-     * Removing the last copy also removes its H/J/K/L assignment.
+     * Removing the last copy also removes its G/H/J/K/L assignment.
      * @param {string} id - Catalog item ID.
-     * @param {number} quantity - New whole-number quantity (0 through 9).
+     * @param {number} quantity - New whole-number quantity (0 through 99).
      * @returns {boolean} True when the item ID is recognized.
      */
     setQuantity(id, quantity) {
-        if (!this.getItem(id) || !Number.isFinite(quantity)) return false;
-        this.quantities[id] = Math.max(0, Math.min(9, Math.round(quantity)));
+        if (!this.getItem(id) || !Number.isFinite(quantity) || (this.getItem(id).retired && quantity>0)) return false;
+        this.quantities[id] = Math.max(0, Math.min(MAX_ITEMS, Math.round(quantity)));
         const slot = this.findSlot(id);
         if (this.quantities[id] === 0 && slot) this.writeSlot(slot, null);
         if (this.quantities[id] > 0 && !slot) this.putInBag(id);
@@ -101,13 +124,13 @@ export class Inventory {
     }
 
     /**
-     * Adds copies of an item, up to the limit of 9.
+     * Adds copies of an item, up to the limit of 99.
      * @param {string} id - Catalog item ID.
      * @param {number} amount - Copies to add.
      * @returns {boolean} False if the item is unknown or already at the limit.
      */
     add(id, amount = 1) {
-        if (!this.getItem(id) || this.quantities[id] >= 9) return false;
+        if (!this.getItem(id) || this.quantities[id] >= MAX_ITEMS) return false;
         return this.setQuantity(id, this.quantities[id] + amount);
     }
 
@@ -138,7 +161,7 @@ export class Inventory {
      */
     addGold(amount) {
         if (!(amount > 0)) return;
-        this.gold = Math.min(MAX_GOLD, this.gold + Math.round(amount));
+        this.gold = Math.min(MAX_GOLD, this.gold + Math.round(amount*(this.goldMultiplier??1)));
         this.save();
     }
 
@@ -192,7 +215,7 @@ export class Inventory {
     bagRows() {
         // Keep empty positions stable, and reveal another row when needed.
         const last = this.bag.findLastIndex(id => id !== null);
-        const usedRows = Math.max(1, Math.ceil((last + 1) / 4));
+        const usedRows = Math.max(2, Math.ceil((last + 1) / 4));
         const full = this.bag.slice(0, usedRows * 4).every(Boolean);
         return Math.min(this.bag.length / 4, usedRows + (full ? 1 : 0));
     }
@@ -208,10 +231,21 @@ export class Inventory {
     }
 
     /** Swap two slots atomically, rejecting incompatible destinations. */
-    swapSlots(from, to) {
+    /** Whether swapSlots(from, to) would succeed, without changing anything. */
+    canSwap(from, to) {
         if (!this.allSlots().includes(from) || !this.allSlots().includes(to)) return false;
         const first = this.readSlot(from), second = this.readSlot(to);
         if (!this.canPlace(to, first) || !this.canPlace(from, second)) return false;
+        const nextGear = this.equipment.slice();
+        if (from.startsWith("gear:")) nextGear[Number(from.slice(5))] = second;
+        if (to.startsWith("gear:")) nextGear[Number(to.slice(5))] = first;
+        const families = nextGear.map(id => this.getItem(id)?.family).filter(Boolean);
+        return new Set(families).size === families.length;
+    }
+
+    swapSlots(from, to) {
+        if (!this.canSwap(from, to)) return false;
+        const first = this.readSlot(from), second = this.readSlot(to);
         this.writeSlot(from, second);
         this.writeSlot(to, first);
         this.save();
@@ -241,7 +275,7 @@ export class Inventory {
                 bindings: this.bindings,
                 bag: this.bag,
                 equipment: this.equipment,
-                gold: this.gold
+                gold: this.gold, school: this.school
             }));
         } catch (error) {
             console.warn("Could not save inventory:", error);
@@ -259,10 +293,11 @@ export class Inventory {
             if (data.quantities && typeof data.quantities === "object") {
                 for (const item of ITEM_CATALOG) {
                     const count = data.quantities[item.id];
-                    this.quantities[item.id] = Number.isInteger(count)
-                        ? Math.max(0, Math.min(9, count)) : 0;
+                    this.quantities[item.id] = Number.isInteger(count) && !item.retired
+                        ? Math.max(0, Math.min(MAX_ITEMS, count)) : 0;
                 }
             }
+            this.school = Object.values(STARTING_SCHOOLS).includes(data.school) ? data.school : null;
             if (Number.isInteger(data.gold)) {
                 this.gold = Math.max(0, Math.min(MAX_GOLD, data.gold));
             }

@@ -104,7 +104,7 @@ describe("Integrated developer controls", () => {
         const keys = ["Spells.fire_bolt.aimStrength", "Enemies.goblin.movement.directionTime",
             "Enemies.goblin.bomb.fireDuration", "Enemies.bat.swoop.distance", "HUD.gainSpeed",
             "Dungeon.doorDistance", "Dungeon.cameraEase", "Drops & objects.xpMinCount",
-            "Inventory.Passive equipment.staffPower"];
+            "Inventory.Passive equipment.manaRegen", "Inventory.Items.precision_lens.value"];
         for (const key of keys) expect(gameSettings.definitions.has(key)).toBeTrue();
         expect(gameSettings.defaultValue(keys[0])).toBe(0.08);
         expect(gameSettings.definitions.get(keys[1]).integer).toBeTrue();

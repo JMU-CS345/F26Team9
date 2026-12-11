@@ -8,14 +8,15 @@ export class GameplayControls {
     }
 
     /** Opens the controls screen. */
-    show() {
+    show(fromSettings = false) {
+        this.fromSettings = fromSettings;
         this.isOpen = true;
     }
 
     /** Consumes input while open. Only a fresh Space press closes the screen. */
     handleKey(key, repeat = false) {
         if (!this.isOpen) return false;
-        if (key === " " && !repeat) this.isOpen = false;
+        if (!repeat && (key === " " || (this.fromSettings && key === "tab"))) this.isOpen = false;
         return true;
     }
 
@@ -26,48 +27,49 @@ export class GameplayControls {
         noStroke();
         fill(0, 0, 0, 175);
         rect(0, 0, width, height);
-        fitMenu(580, 460);
+        fitMenu(680, 460);
         const cx = width / 2;
         const top = height / 2 - 230;
-        pixelPanel(cx - 290, top, 580, 460);
+        pixelPanel(cx - 340, top, 680, 460);
         textAlign(CENTER, CENTER);
         fill(255);
         textSize(26);
         text("Gameplay Controls", cx, top + 28);
         textSize(14);
         fill(UI.edge);
-        text("This is a keyboard-only game - no mouse required.", cx, top + 53);
+        text("* You will NEVER need your mouse.", cx, top + 53);
         fill(255);
 
         // Movement diagram: one of the same animation frames used in the dungeon.
-        const mx = cx - 163;
+        const mx = cx - 208;
         textSize(17);
         text("Movement", mx, top + 75);
-        keycap("W", mx, top + 108);
-        keycap("A", mx - 54, top + 157);
-        keycap("D", mx + 54, top + 157);
-        keycap("S", mx, top + 206);
-        image(player.sprites.south[0], mx - 26, top + 131, 52, 52);
+        keycap("W", mx - 20, top + 105);
+        keycap("A", mx - 54, top + 140);
+        keycap("D", mx + 14, top + 140);
+        keycap("S", mx - 20, top + 140);
+        image(player.sprites.south[0], mx + 35, top + 107, 38, 38);
+        keycap("SPACE", mx - 20, top + 175, 96);
         fill(255);
         textSize(14);
-        text("Hold SPACE to stand still", mx, top + 230);
+        text("Stand still", mx - 20, top + 204);
         fill(UI.muted);
         textSize(12);
         text("WASD to aim in place", mx, top + 244);
         stroke(UI.edge);
         strokeWeight(1);
-        line(cx - 54, top + 65, cx - 54, top + 240);
+        line(cx - 99, top + 65, cx - 99, top + 240);
         noStroke();
 
         // Show an example starting hotbar without changing the inventory.
-        const hx = cx + 109;
+        const hx = cx + 115;
         fill(255);
         textSize(17);
         text("Hotbar", hx, top + 75);
         for (let i = 0; i < inventory.keys.length; i++) {
             const key = inventory.keys[i];
-            const item = inventory.getItem(["fire_bolt", "healing_potion"][i]);
-            const x = hx - 108 + i * 72;
+            const item = inventory.getItem(["heal_spell", "fire_bolt", "healing_potion"][i]);
+            const x = hx - 144 + i * 72;
             keycap(key.toUpperCase(), x, top + 108);
             pixelBox(x - 32, top + 129, 64, 64, false, 4);
             if (item) {
@@ -75,7 +77,7 @@ export class GameplayControls {
                 fill(255);
                 textSize(11);
                 const quantity = item.type === "potion" || item.type === "tool"
-                    ? " x" + 1 : "";
+                    ? " x" + 3 : "";
                 text(item.shortName + quantity, x, top + 181);
             } else {
                 fill(UI.muted);
@@ -85,7 +87,7 @@ export class GameplayControls {
         }
         fill(UI.muted);
         textSize(12);
-        text("Press H / J / K / L to use your hotbar.", hx, top + 213);
+        text("Press G / H / J / K / L to use your hotbar.", hx, top + 213);
         text("Assign items in your inventory.", hx, top + 230);
 
         stroke(UI.edge);
@@ -114,7 +116,7 @@ export class GameplayControls {
         fill(255);
         textSize(16);
         keycap("SPACE", cx - 91, top + 418, 65);
-        text("Press SPACE to continue", cx + 50, top + 418);
+        text(this.fromSettings ? "SPACE / TAB: Settings" : "Press SPACE to continue", cx + 50, top + 418);
         pop();
     }
 }
