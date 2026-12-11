@@ -44,19 +44,43 @@ export function buyItem(inventory, id, price) {
 }
 
 /**
- * Builds the merchant's offers for a Shop.
+ * Pip's "today's deal": one item from MERCHANT_STOCK, sold at half price
+ * until the player's next trip into the dungeon.
+ * @param {Function} random - Returns a number from 0 to 1.
+ * @param {string|null} previous - Yesterday's deal, which isn't picked twice in a row.
+ * @returns {string} The item ID on sale.
+ */
+export function pickDeal(random = Math.random, previous = null) {
+    const choices = MERCHANT_STOCK.filter(entry => entry.id !== previous);
+    return choices[Math.floor(random() * choices.length) % choices.length].id;
+}
+
+/** @returns {number} An item's sale price: half, rounded up. */
+export function dealPrice(price) {
+    return Math.ceil(price / 2);
+}
+
+/**
+ * Builds the merchant's offers for a Shop. The deal, if any, is listed first
+ * at half price.
  * @param {Inventory} inventory - The player's items and gold.
+ * @param {string|null} dealId - The item on sale today.
  * @returns {Object[]} Offers, one per item in MERCHANT_STOCK.
  */
-export function merchantOffers(inventory) {
-    return MERCHANT_STOCK.map(({ id, price }) => {
+export function merchantOffers(inventory, dealId = null) {
+    const stock = [...MERCHANT_STOCK].sort((a, b) => (b.id === dealId) - (a.id === dealId));
+    return stock.map(({ id, price }) => {
         const item = inventory.getItem(id);
+        const onSale = id === dealId;
+        const cost = onSale ? dealPrice(price) : price;
         return {
             name: item.name,
             icon: item,
-            detail: () => describeItem(item) + "    Owned " + inventory.getQuantity(id) + " / " + ITEM_LIMIT,
-            price: () => price,
-            buy: () => buyItem(inventory, id, price)
+            deal: onSale ? { was: price } : null,
+            detail: () => describeItem(item)
+                + "    Owned " + inventory.getQuantity(id) + " / " + ITEM_LIMIT,
+            price: () => cost,
+            buy: () => buyItem(inventory, id, cost)
         };
     });
 }
@@ -598,6 +622,7 @@ export class Shop {
         textAlign(CENTER, CENTER);
         fitText(label, tagW - 24, 15);
         text(label, tagX + tagW / 2 + 5, tagY + tagH / 2);
+        if (offer.deal) this.drawDeal(offer.deal, r, tagX);
 
         // Name and details.
         const textX = r.x + 10 + box + 12, textW = tagX - textX - 10;
@@ -611,6 +636,33 @@ export class Shop {
             fitText(offer.detail(), textW, 12);
             text(offer.detail(), textX, r.y + r.h / 2 + 10);
         }
+    }
+
+    /**
+     * Today's deal: a red "50% OFF" ribbon on the row's corner, and the old
+     * price struck through beside the tag.
+     */
+    drawDeal(deal, r, tagX) {
+        const was = deal.was + " gold";
+        noStroke();
+        textAlign(RIGHT, CENTER);
+        fitText(was, 70, 12);
+        fill(200, 170, 150);
+        text(was, tagX - 8, r.y + r.h / 2);
+        const ww = textWidth(was);
+        stroke(230, 110, 100);
+        strokeWeight(1.5);
+        line(tagX - 8 - ww, r.y + r.h / 2, tagX - 8, r.y + r.h / 2);
+        // Ribbon across the top-right corner, pulsing gently.
+        const pulse = typeof millis === "function" ? (Math.sin(millis() / 200) + 1) / 2 : 0;
+        noStroke();
+        fill(200 + pulse * 40, 60, 55);
+        const bw = 74, bh = 18, bx = r.x + r.w - bw - 4, by = r.y - 8;
+        rect(bx, by, bw, bh, 3);
+        fill(255);
+        textAlign(CENTER, CENTER);
+        fitText("50% OFF", bw - 8, 12);
+        text("50% OFF", bx + bw / 2, by + bh / 2);
     }
 
     /**

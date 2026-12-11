@@ -49,7 +49,8 @@ import { ClassChoice } from "./ui/classChoice.js";
 import { DungeonMap } from "./ui/dungeonMap.js";
 import { GameplayControls } from "./ui/gameplayControls.js";
 import { pixelBox, UI, instructionBox } from "./ui/pixelUI.js";
-import { Shop, merchantOffers } from "./ui/shop.js";
+import { Shop, merchantOffers, pickDeal } from "./ui/shop.js";
+import { FishingGame, CASTS_PER_VISIT } from "./world/fishing.js";
 import { Upgrades } from "./progression/upgrades.js";
 import { SaveGame } from "./progression/saveGame.js";
 import { CheckpointStorage } from "./progression/checkpointStorage.js";
@@ -157,6 +158,11 @@ let floorChoice = null;
 let gameOver = null;
 // The town shop panel (merchant or wishing fountain) while open. Null when closed.
 let shop = null;
+// Pip the Peddler's half-price item, rerolled every time the player comes back to town.
+let marketDeal = null;
+// The pond fishing panel while open, and how many casts are left this town visit.
+let fishing = null;
+const fishingCasts = { left: CASTS_PER_VISIT };
 // Permanent upgrades, bought with XP and kept through death and between runs.
 let upgrades;
 // The run's class, stats, and dungeon level, saved at checkpoints and resumed in town.
@@ -558,6 +564,10 @@ function enterTown(save = true) {
     for (const villager of villagers) villager.reset();
     critters.reset();
     hidingBarrels.reset();
+    // Every trip back to town brings a new deal at the market and rested fish.
+    marketDeal = pickDeal(Math.random, marketDeal);
+    fishingCasts.left = CASTS_PER_VISIT;
+    fishing = null;
 }
 
 /**
@@ -763,6 +773,7 @@ function playerDied() {
     // Anything mid-transition is cancelled; the player is going back to town instead.
     floorChoice = null;
     shop = null;
+    fishing = null;
     gateTimer = 0;
     player.stop();
     player.speedBoostFrames = 0;
@@ -884,10 +895,26 @@ function openShop(shopId) {
             balance: () => Math.floor(player.stats.experience) },
             upgrades.offers(player.stats), null, { kind: "fountain" })
         : new Shop("Market Stall", { name: "Gold", balance: () => inventory.gold },
-            merchantOffers(inventory),
+            merchantOffers(inventory, marketDeal),
             // A joke "microtransaction"
             { label: "+ Buy Gold: $1 each", url: "https://account.venmo.com/u/mcrouton" },
             { kind: "market", keeper: { name: "Pip the Peddler", sprite: shopkeeperSprite } });
+    const deal = shopId !== "shrine" && marketDeal ? inventory.getItem(marketDeal) : null;
+    if (deal) shop.speech = "Today's deal: " + deal.name + ", half price! Gone after your next run.";
+}
+
+/** " (Today's deal: X 50% off!)" for the market prompt, or nothing. */
+function marketDealHint() {
+    const item = marketDeal ? inventory.getItem(marketDeal) : null;
+    return item ? "  (Today's deal: " + item.name + " 50% off!)" : "";
+}
+
+/** Opens the fishing panel at the pond's edge. */
+function startFishing() {
+    player.stop();
+    fishing = new FishingGame(inventory, fishingCasts, {
+        onCatch: result => { if (result.item) itemToasts.push(result.item); }
+    });
 }
 
 /** Ends the soda commercial and lets the bubbles fly. */
@@ -908,11 +935,12 @@ function updateInteractPrompt() {
         const shopId = town.shopAt(player);
         const soda = !shopId && sodaMachine?.isNear(player);
         const villager = shopId || soda ? null : nearbyVillager(villagers, player);
-        interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall"
+        interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall" + marketDealHint()
             : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
             : soda ? "SPACE: Grab a Peppsi"
             : hidingBarrels.nearest(player) >= 0 ? "SPACE: Hide in the barrel"
-            : critters.canFeed(player) ? "SPACE: Feed the ducks"
+            : critters.canFeed(player) ? "SPACE: Feed the ducks    F: Go fishing (" + fishingCasts.left + " casts left)"
+            : critters.canFish(player) ? "F: Go fishing (" + fishingCasts.left + " casts left)"
             : villager ? "SPACE: Talk to " + villager.name
             : town.atEntrance(player) ? "Entering dungeon level " + dungeonLevel : null;
         return;
@@ -1302,7 +1330,7 @@ function captureTestState(fill) {
 }
 
 function startSpellTest() {
-    if (tutorial || gameOver || floorChoice || gateTimer || shop || sodaAd || parodyAd || selectedClass === null) {
+    if (tutorial || gameOver || floorChoice || gateTimer || shop || fishing || sodaAd || parodyAd || selectedClass === null) {
         showMessage("Finish the current transition before testing spells",120); return;
     }
     emoteWheel.cancel();
@@ -1359,7 +1387,7 @@ function exitSpellTest() {
 /** Developer-only fresh encounter, keeping the selected floor and boss tier in sync. */
 function startBossTest(slot) {
     const tier=slot<=8?slot:slot<=10?5:10;
-    if (tutorial || selectedClass === null || gameOver || floorChoice || gateTimer || shop || sodaAd || parodyAd || loadingScreen) {
+    if (tutorial || selectedClass === null || gameOver || floorChoice || gateTimer || shop || fishing || sodaAd || parodyAd || loadingScreen) {
         showMessage("Finish the current transition before testing a boss", 120);
         return;
     }
@@ -1523,6 +1551,10 @@ function mousePressed() {
         if (shop.handleClick(mouseX, mouseY, width, height) === "close") shop = null;
         return;
     }
+    if (fishing) {
+        if (fishing.handleClick()) fishing = null;
+        return;
+    }
     if (sodaAd) {
         if (sodaAd.handleClick()) finishSoda();
         return;
@@ -1670,7 +1702,7 @@ function drawSkipTutorialButton() {
 /** The developer panel is suspended behind blocking menus. */
 function developerVisible() {
     return developerMenu.isOpen && !menu.isOpen && !inventoryMenu.isOpen
-        && selectedClass !== null && !gameplayControls.isOpen && !gameOver && !floorChoice && !shop && !sodaAd;
+        && selectedClass !== null && !gameplayControls.isOpen && !gameOver && !floorChoice && !shop && !fishing && !sodaAd;
 }
 
 function gameplayWidth() {
@@ -1770,7 +1802,7 @@ function showsCursor() {
     // The ad draws the same pointer itself, inside the ad.
     if (parodyAd) return false;
     if (selectedClass === null || gameplayControls.isOpen || menu.isOpen || inventoryMenu.isOpen
-        || gameOver || floorChoice || shop || sodaAd) return true;
+        || gameOver || floorChoice || shop || fishing || sodaAd) return true;
     // The pointer shows anywhere while the developer menu is open.
     return developerVisible();
 }
@@ -1806,7 +1838,7 @@ function drawFrame() {
     }
     const paused = loadingScreen !== null || selectedClass === null || gameplayControls.isOpen
         || menu.isOpen || inventoryMenu.isOpen
-        || floorChoice !== null || gameOver !== null || shop !== null || sodaAd !== null;
+        || floorChoice !== null || gameOver !== null || shop !== null || fishing !== null || sodaAd !== null;
     syncViewport();
     if (!paused) updateGates(deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1);
     if (parodyAd) { parodyAd.display(); return; }
@@ -2136,7 +2168,7 @@ function drawFrame() {
     minimapRect = !paused && mapSize >= 60 ? { x: gameplayWidth() - mapSize - 12, y: mapTop, size: mapSize } : null;
     if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1),chests,specialRooms);
     itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth());
-    const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null || sodaAd !== null;
+    const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null || fishing !== null || sodaAd !== null;
     const hudMessage = tutorial?.message || interactPrompt || (hotkeyMessageFrames > 0 ? hotkeyMessage : null);
     if (hudMessage && !menuOpen && !gameOver && !floorChoice) {
         instructionBox(hudMessage, gameplayWidth()/2, height-92, gameplayWidth()-24,
@@ -2151,6 +2183,10 @@ function drawFrame() {
     drawGateOverlay();
     if (floorChoice) floorChoice.display();
     if (shop) shop.display(menu.getTextSize());
+    if (fishing) {
+        fishing.update(frameScale);
+        fishing.display();
+    }
     if (sodaAd) {
         if (sodaAd.update(frameScale)) finishSoda();
         else sodaAd.display();
@@ -2281,6 +2317,11 @@ function keyPressed(event) {
         if ((!event || !event.repeat) && shop.handleKey(pressedKey)) shop = null;
         return false;
     }
+    // So does the fishing panel.
+    if (fishing) {
+        if ((!event || !event.repeat) && fishing.handleKey(controlKey)) fishing = null;
+        return false;
+    }
 
     // The floor-cleared panel takes every key until a choice is made.
     if (floorChoice) {
@@ -2375,6 +2416,12 @@ function keyPressed(event) {
     }
     // While the wheel is up, the other keys wait so WASD only picks an emote.
     if (emoteWheel.isOpen) return false;
+
+    // F at the pond's edge starts fishing.
+    if (pressedKey === "f" && inTown && !menu.isOpen && !inventoryMenu.isOpen && critters.canFish(player)) {
+        if (!event?.repeat) startFishing();
+        return false;
+    }
 
     // Space opens chests and works vault gates and levers.
     if (pressedKey === " " || (event && event.code === "Space")) {
