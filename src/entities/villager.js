@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { PotionGlow } from "../combat/itemEffects.js";
 import { findPath } from "../world/pathfinding.js";
@@ -693,85 +694,46 @@ export class Villager extends Entity {
         return VILLAGER_REACTIONS[this.reaction?.kind]?.frames ?? 0;
     }
 
-    /** Flames, ice, stars, sparks, sparkles, or smoke drawn over the villager. */
+    /** PNG-backed reaction art, with the original state and duration unchanged. */
     displayEffect(x, y) {
-        const cx = x + this.size / 2;
-        const t = this.age;
-        noStroke();
-        switch (this.state) {
-            case "burning":
-                for (let i = 0; i < 5; i++) {
-                    const life = (t * 1.5 + i * 9) % 24;
-                    const fx = cx - 6 + ((i * 7) % 13) + Math.sin(t * 0.3 + i) * 1.5;
-                    const fy = y + 14 - life * 0.7;
-                    const r = 4 * (1 - life / 24) + 1;
-                    fill(255, 120, 30, 200 * (1 - life / 24));
-                    ellipse(fx, fy, r * 1.4, r * 2);
-                    fill(255, 230, 120, 230 * (1 - life / 24));
-                    ellipse(fx, fy + 1, r * 0.7, r);
-                }
-                break;
-            case "frozen":
-                fill(170, 220, 255, 90);
-                stroke(220, 245, 255, 180);
-                strokeWeight(0.75);
-                rect(x + 7, y + 3, 18, 28, 2);
-                noStroke();
-                fill(255, 255, 255, 170);
-                rect(x + 9, y + 5, 2, 8);
-                rect(x + 12, y + 5, 1, 4);
-                break;
-            case "shocked":
-                stroke(255, 255, 170, 220);
-                strokeWeight(0.75);
-                noFill();
-                for (let i = 0; i < 3; i++) {
-                    const a = t * 0.7 + i * 2.1;
-                    const sx = cx + Math.cos(a) * 11;
-                    const sy = y + 14 + Math.sin(a) * 12;
-                    beginShape();
-                    vertex(sx, sy);
-                    vertex(sx + 2, sy + 2);
-                    vertex(sx, sy + 3);
-                    vertex(sx + 2, sy + 5);
-                    endShape();
-                }
-                break;
-            case "dazed":
-                for (let i = 0; i < 3; i++) {
-                    const a = t * 0.12 + i * (Math.PI * 2 / 3);
-                    const sx = cx + Math.cos(a) * 8;
-                    const sy = y + 2 + Math.sin(a) * 2.5;
-                    fill(i % 2 ? [200, 150, 255] : [255, 230, 110]);
-                    rect(sx - 1.5, sy - 0.5, 3, 1);
-                    rect(sx - 0.5, sy - 1.5, 1, 3);
-                }
-                break;
-            case "healed":
-                for (let i = 0; i < 4; i++) {
-                    const life = (t + i * 12) % 40;
-                    const sx = cx - 8 + i * 5;
-                    const sy = y + 20 - life * 0.6;
-                    fill(120, 255, 140, 230 * (1 - life / 40));
-                    rect(sx - 1.5, sy - 0.5, 3, 1);
-                    rect(sx - 0.5, sy - 1.5, 1, 3);
-                }
-                break;
-            case "curious":
-                fill(255, 240, 150);
-                rect(cx - 0.5, y - 6, 1.5, 4);
-                rect(cx - 0.5, y - 1, 1.5, 1.5);
-                break;
+        const cx = x + this.size / 2, t = this.age;
+        if (this.state === "burning") {
+            for (let i = 0; i < 5; i++) {
+                const life = (t * 1.5 + i * 9) % 24;
+                const fx = cx - 6 + ((i * 7) % 13) + Math.sin(t * 0.3 + i) * 1.5;
+                const fy = y + 14 - life * 0.7;
+                const size = 10 * (1 - life / 24) + 2;
+                drawArt("effects/expansion-jar.png", Math.floor(life / 6) % 4, 0, 4, 1,
+                    fx - size / 2, fy - size / 2, size, size, 220 * (1 - life / 24));
+            }
+        } else if (this.state === "frozen") {
+            drawArt("standard/ice-block.png", 0, 0, 1, 1, x + 7, y + 3, 18, 28);
+        } else if (this.state === "shocked" || this.state === "dazed") {
+            for (let i = 0; i < 3; i++) {
+                const shocked = this.state === "shocked";
+                const a = t * (shocked ? 0.7 : 0.12) + i * 2.1;
+                const sx = cx + Math.cos(a) * (shocked ? 11 : 8);
+                const sy = y + (shocked ? 14 + Math.sin(a) * 12 : 2 + Math.sin(a) * 2.5);
+                drawArt(shocked ? "effects/expansion-electric.png" : "standard/spark.png",
+                    shocked ? Math.floor(t / 5) % 4 : 0, 0, shocked ? 4 : 1, 1, sx - 3, sy - 3, 6, 6,
+                    220, shocked ? null : (i % 2 ? [200, 150, 255] : [255, 230, 110]));
+            }
+        } else if (this.state === "healed") {
+            for (let i = 0; i < 4; i++) {
+                const life = (t + i * 12) % 40;
+                drawArt("standard/spark.png", 0, 0, 1, 1, cx - 10 + i * 5, y + 18 - life * 0.6,
+                    4, 4, 230 * (1 - life / 40), [120, 255, 140]);
+            }
+        } else if (this.state === "curious") {
+            drawArt("standard/alert.png", 0, 0, 1, 1, cx - 3, y - 8, 6, 9);
         }
-        // Wisps of smoke while sooty.
         if (this.sootFrames > 0 && this.state !== "burning") {
-            const life = t % 50;
-            fill(90, 85, 85, 120 * (1 - life / 50) * Math.min(1, this.sootFrames / 120));
-            ellipse(cx + 3 + Math.sin(t * 0.1) * 2, y + 6 - life * 0.3, 3 + life * 0.08, 3 + life * 0.08);
+            const life = t % 50, size = 3 + life * 0.08;
+            drawArt("effects/expansion-smoke.png", Math.floor(life / 12) % 4, 0, 4, 1,
+                cx + 3 + Math.sin(t * 0.1) * 2 - size / 2, y + 6 - life * 0.3 - size / 2,
+                size, size, 120 * (1 - life / 50) * Math.min(1, this.sootFrames / 120));
         }
-    }
-
-    /**
+    }    /**
      * Draws the speech bubble over the villager, in screen pixels, so the text
      * stays sharp at any zoom. Call outside camera.apply().
      * @param {Camera} camera - Camera in use.

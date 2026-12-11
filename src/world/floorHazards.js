@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { gameSettings } from "../config/gameSettings.js";
 
 // Developer-tunable odds and strengths, under Dungeon > Hazards in the P menu.
@@ -226,8 +227,11 @@ export class Earthquake {
             if (rock.fall > 0) {
                 // The shadow grows as the rock gets closer.
                 const t = 1 - rock.fall / ROCK_FALL_FRAMES;
-                fill(0, 0, 0, 60 + 110 * t);
-                ellipse(rock.x, rock.y, 8 + 18 * t, 4 + 9 * t);
+                const w = 8 + 18 * t, h = 4 + 9 * t;
+                drawArt("standard/shadow.png", 0, 0, 1, 1, rock.x - w / 2, rock.y - h / 2, w, h, 60 + 110 * t);
+                const ring = 2 * ROCK_RADIUS;
+                drawArt("standard/warning-ring.png", Math.min(2, Math.floor(t * 3)), 0, 3, 1,
+                    rock.x - ring / 2, rock.y - ring / 2, ring, ring, 160, [255, 105, 75]);
                 const height = rock.fall * 6;
                 this.drawRock(rock.x, rock.y - height - 6, rock.spin + rock.fall * 0.15);
             } else {
@@ -236,10 +240,10 @@ export class Earthquake {
                 fill(120, 105, 90, 255 * (1 - t));
                 for (let i = 0; i < 6; i++) {
                     const angle = i * Math.PI / 3 + rock.spin;
-                    rect(rock.x + Math.cos(angle) * 16 * t - 2, rock.y + Math.sin(angle) * 10 * t - 2 - 8 * Math.sin(t * Math.PI), 4, 4);
+                    drawArt("standard/rock.png", 0, 0, 1, 1,
+                        rock.x + Math.cos(angle) * 16 * t - 2, rock.y + Math.sin(angle) * 10 * t - 2 - 8 * Math.sin(t * Math.PI), 4, 4, 255 * (1 - t));
                 }
-                fill(70, 62, 55, 200 * (1 - t));
-                ellipse(rock.x, rock.y, 22, 10);
+                drawArt("standard/shadow.png", 0, 0, 1, 1, rock.x - 11, rock.y - 5, 22, 10, 200 * (1 - t));
             }
         }
         // Little stars circle the heads of stunned enemies.
@@ -255,24 +259,13 @@ export class Earthquake {
     }
 
     drawRock(x, y, spin) {
-        push();
-        translate(x, y);
-        rotate(spin);
-        fill(95, 85, 78);
-        stroke(55, 48, 44);
-        strokeWeight(1);
-        beginShape();
-        for (const [px, py] of [[-7, -3], [-3, -7], [4, -6], [8, -1], [5, 6], [-2, 7], [-8, 3]]) vertex(px, py);
-        endShape(CLOSE);
-        noStroke();
-        fill(140, 128, 118);
-        rect(-3, -4, 4, 3);
+        push(); translate(x, y); rotate(spin);
+        drawArt("standard/rock.png", 0, 0, 1, 1, -8, -8, 16, 16);
         pop();
     }
 
     drawStar(x, y) {
-        rect(x - 1, y - 3, 2, 6);
-        rect(x - 3, y - 1, 6, 2);
+        drawArt("standard/spark.png", 0, 0, 1, 1, x - 3, y - 3, 6, 6, 255, [255, 230, 90]);
     }
 }
 
@@ -377,21 +370,14 @@ export class LavaRoom {
             const x = tile.col * tileSize, y = tile.row * tileSize;
             if (!visible(x, y, tileSize, tileSize)) continue;
             if (tile.lava > 0) {
-                const pulse = 0.5 + 0.5 * Math.sin(this.time * 0.08 + tile.col * 1.3 + tile.row * 0.7);
-                // Fades back to warm stone over its last half second.
                 const fade = Math.min(1, tile.lava / 30);
-                fill(200 + 40 * pulse, 60 + 50 * pulse, 20, 230 * fade);
-                rect(x, y, tileSize, tileSize);
-                fill(255, 200, 80, 200 * fade);
-                const bubble = (this.time * 0.05 + tile.col * 0.37 + tile.row * 0.61) % 1;
-                rect(x + ((tile.col * 7 + tile.row * 3) % (tileSize - 6)) + 1, y + tileSize * (1 - bubble) - 3, 3, 3);
-                fill(255, 240, 160, 120 * pulse * fade);
-                rect(x + 4, y + 4, tileSize - 8, 2);
+                const frame = (Math.floor(this.time / 8) + tile.col + tile.row) % 4;
+                drawArt("standard/lava.png", frame, 0, 4, 1, x, y, tileSize, tileSize, 230 * fade);
             } else {
-                // Warming tiles glow from dull red to bright orange, and flicker near the end.
+                // Warming remains visibly distinct from damaging lava.
                 const flicker = tile.heat > 0.75 && Math.floor(this.time / 6) % 2 === 0 ? 40 : 0;
-                fill(180 + flicker, 50 + 60 * tile.heat, 20, 40 + 140 * tile.heat);
-                rect(x + 1, y + 1, tileSize - 2, tileSize - 2);
+                drawArt("standard/warm-tile.png", 0, 0, 1, 1, x, y, tileSize, tileSize,
+                    Math.min(255, 50 + 175 * tile.heat + flicker));
             }
         }
         pop();

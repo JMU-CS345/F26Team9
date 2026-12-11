@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 // What a villager says on seeing a barrel wiggle.
 export const BARREL_LINES = [
     "...that barrel just moved.",
@@ -199,18 +200,7 @@ export class HidingBarrels {
         push();
         translate(x, y);
         rotate(angle);
-        noStroke();
-        fill(40, 26, 30, alpha);
-        circle(0, 0, r * 2 + 2);
-        fill(150, 98, 52, alpha);
-        circle(0, 0, r * 2);
-        // Planks across the lid.
-        fill(120, 76, 40, alpha);
-        rect(-r + 1, -2, r * 2 - 2, 1);
-        rect(-r + 1, 2, r * 2 - 2, 1);
-        // Iron handle.
-        fill(70, 64, 72, alpha);
-        rect(-2, -1, 4, 2);
+        drawArt("standard/barrel-lid.png", 0, 0, 1, 1, -r - 1, -r - 1, r * 2 + 2, r * 2 + 2, alpha);
         pop();
     }
 
@@ -223,17 +213,7 @@ export class HidingBarrels {
             const dx = Math.sin(this.time * 0.9) * 1.2 * shake;
             // While the lid lifts, two eyes peek out of the gap.
             if (lift > 0.8) {
-                push();
-                noStroke();
-                fill(10, 8, 14);
-                rect(barrel.x - 5, barrel.y - 2, 10, 4);
-                fill(255);
-                rect(barrel.x - 3, barrel.y - 1, 2, 2);
-                rect(barrel.x + 1, barrel.y - 1, 2, 2);
-                fill(20, 20, 30);
-                rect(barrel.x - 2 + Math.round(dx), barrel.y, 1, 1);
-                rect(barrel.x + 2 + Math.round(dx), barrel.y, 1, 1);
-                pop();
+                drawArt("standard/barrel-eyes.png", 0, 0, 1, 1, barrel.x - 5, barrel.y - 2, 10, 4);
             }
             HidingBarrels.drawLid(barrel.x + dx, barrel.y - lift - 3 * Math.min(1, lift),
                 Math.sin(this.time * 0.7) * 0.15 * shake);

@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu, menuPoint, inRect, keycap } from "./pixelUI.js";
 import { PremiumStore, PREMIUM_OFFERS } from "./premiumStore.js";
 import { TIER_COUNT } from "../progression/battlePass.js";
@@ -644,54 +645,13 @@ export class Menu {
     /** A round gold-ringed emblem with an icon for each card. */
     drawEmblem(index, cx, cy, selected) {
         push();
-        noStroke();
-        fill(UI.inner);
-        circle(cx, cy, 108);
-        stroke(selected ? GOLD : UI.edge);
-        strokeWeight(3);
-        noFill();
-        circle(cx, cy, 100);
-        strokeWeight(1);
-        circle(cx, cy, 88);
-        noStroke();
-        fill(selected ? GOLD : UI.edge);
-        if (index === 0 && !this.inTown) {
-            // A little house: the town.
-            triangle(cx - 26, cy - 2, cx, cy - 26, cx + 26, cy - 2);
-            rect(cx - 19, cy - 2, 38, 26);
-            fill(UI.inner);
-            rect(cx - 5, cy + 8, 10, 16);
-            rect(cx + 8, cy + 3, 7, 7);
-        } else if (index === 0) {
-            // Stairs going down: the dungeon.
-            for (let s = 0; s < 4; s++) rect(cx - 24 + s * 12, cy - 22 + s * 12, 48 - s * 12, 10);
-            triangle(cx - 26, cy + 10, cx - 14, cy + 10, cx - 20, cy + 22);
-            rect(cx - 22, cy - 8, 4, 18);
-        } else if (index === 1) {
-            // Star with the current tier.
-            beginShape();
-            for (let i = 0; i < 10; i++) {
-                const r = i % 2 ? 15 : 34, a = -HALF_PI + i * PI / 5;
-                vertex(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-            }
-            endShape(CLOSE);
-            fill(UI.inner);
-            textAlign(CENTER, CENTER);
-            textSize(16);
+        pixelBox(cx - 54, cy - 54, 108, 108, selected, 10, UI.inner);
+        const path = index === 0 ? (this.inTown ? "v12/stairs-down.png" : "standard/town.png")
+            : index === 1 ? "standard/star.png" : "standard/gem.png";
+        drawArt(path, 0, 0, 1, 1, cx - 36, cy - 36, 72, 72);
+        if (index === 1) {
+            noStroke(); fill(UI.inner); textAlign(CENTER, CENTER); textSize(16);
             text(this.battlePass?.pass.tier ?? 0, cx, cy + 3);
-        } else {
-            // A cut gem.
-            beginShape();
-            vertex(cx - 28, cy - 8);
-            vertex(cx - 14, cy - 24);
-            vertex(cx + 14, cy - 24);
-            vertex(cx + 28, cy - 8);
-            vertex(cx, cy + 28);
-            endShape(CLOSE);
-            fill(255, 255, 255, 120);
-            triangle(cx - 14, cy - 24, cx, cy - 8, cx - 28, cy - 8);
-            fill(0, 0, 0, 50);
-            triangle(cx + 28, cy - 8, cx, cy + 28, cx, cy - 8);
         }
         pop();
     }
@@ -808,13 +768,8 @@ export class Menu {
         strokeWeight(3);
         noFill();
         circle(cx + cw / 2, cy + 160, 112);
-        // Wizard hat.
-        noStroke();
-        fill(GOLD);
-        triangle(cx + cw / 2 - 30, cy + 178, cx + cw / 2 + 4, cy + 112, cx + cw / 2 + 30, cy + 178);
-        rect(cx + cw / 2 - 42, cy + 176, 84, 10, 4);
-        fill(UI.inner);
-        rect(cx + cw / 2 - 26, cy + 164, 52, 6);
+        // The same mage artwork used in the world, at menu scale.
+        drawArt("standard/mage.png", 0, 0, 1, 1, cx + cw / 2 - 48, cy + 112, 96, 96);
         pop();
         // XP bar under the emblem.
         const need = st.experienceToNext ?? 100;

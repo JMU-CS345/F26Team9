@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { gameSettings } from "../config/gameSettings.js";
 
 // Developer-tunable, under Dungeon > Riddles in the P menu.
@@ -51,16 +52,9 @@ export const RIDDLES = {
 
 const PRAISE = ["Yes... you understand me.", "Correct! Few mages are so wise.", "Well answered, little mage."];
 
-// Hooded statue on a pedestal. D dark stone, S stone, L light stone, M moss, E eyes.
-const ART = [
-    "....DDDDDD....", "...DSSSSSSD...", "..DSSLLLLSSD..", "..DSDDDDDDSD..", "..DSDEDDEDSD..",
-    "..DSDDDDDDSD..", "..DSSDDDDSSD..", "...DSSSSSSD...", "..DDSSLLSSDD..", ".DSSSSLLSSSSD.",
-    ".DSSSSLLSSSSD.", ".DSSMSLLSSSSD.", ".DSSSSLLSSMSD.", "..DSSSLLSSSD..", ".DDDDDDDDDDDD.",
-    "DLLLLLLLLLLLLD", "DSSSSSSSSSSSSD", "DSSDDSSSSDDSSD", "DDDDDDDDDDDDDD"
-];
-const CRACKS = [[3, 8], [4, 9], [4, 10], [5, 11], [9, 2], [8, 3], [9, 4], [10, 15], [11, 16]];
-const ART_W = ART[0].length * PIXEL;
-const ART_H = ART.length * PIXEL;
+// Native statue frames are 14 × 19, rendered at the original world scale.
+const ART_W = 14 * PIXEL;
+const ART_H = 19 * PIXEL;
 
 /**
  * A stone statue that asks a riddle. The player answers by emoting near it:
@@ -141,28 +135,9 @@ export class RiddleStatue {
 
     /** Draws the statue in world pixels. Call with the camera applied, before lighting. */
     display() {
-        const broken = this.state === "broken";
-        const palette = {
-            D: broken ? "#2c2a29" : "#3d3a40", S: broken ? "#57524f" : "#77737e",
-            L: broken ? "#6f6a66" : "#a7a2b0", M: "#5f7f45",
-            E: this.state === "asking" ? "#7fe8ff" : this.state === "solved" ? "#ffd56a"
-                : broken ? "#3a3633" : "#5b8a99"
-        };
-        const left = this.x - ART_W / 2, top = this.y - ART_H;
-        push();
-        noStroke();
-        fill(0, 0, 0, 110);
-        ellipse(this.x, this.y, ART_W + 6, 7);
-        ART.forEach((row, r) => [...row].forEach((ch, c) => {
-            if (!palette[ch]) return;
-            fill(palette[ch]);
-            rect(left + c * PIXEL, top + r * PIXEL, PIXEL, PIXEL);
-        }));
-        if (broken) {
-            fill("#141212");
-            for (const [c, r] of CRACKS) rect(left + c * PIXEL, top + r * PIXEL, PIXEL, PIXEL);
-        }
-        pop();
+        const frame = ["idle", "asking", "solved", "broken"].indexOf(this.state);
+        drawArt("standard/shadow.png", 0, 0, 1, 1, this.x - (ART_W + 6) / 2, this.y - 3.5, ART_W + 6, 7, 170);
+        drawArt("standard/statue.png", Math.max(0, frame), 0, 4, 1, this.x - ART_W / 2, this.y - ART_H, ART_W, ART_H);
     }
 
     /** Draws the glow and sparkles after lighting, so they show in the dark. Camera applied. */
@@ -174,22 +149,16 @@ export class RiddleStatue {
         push();
         noStroke();
         const color = solved ? [255, 210, 100] : [120, 230, 255];
-        for (let r = 34; r > 0; r -= 6) {
-            fill(...color, 10 * pulse);
-            circle(this.x, cy, r * 2);
-        }
-        // The eyes glow even in a dark room.
-        fill(...color, 230);
+        drawArt("effects/light-orb-halo.png", 0, 0, 1, 1, this.x - 34, cy - 34, 68, 68, 110 * pulse, color);
+        // Redraw the two eye pixels after lighting with the same position and color.
         const eyeY = this.y - ART_H + 4 * PIXEL;
-        rect(this.x - 2 * PIXEL, eyeY, PIXEL, PIXEL);
-        rect(this.x + 1 * PIXEL, eyeY, PIXEL, PIXEL);
+        for (const dx of [-2, 1]) drawArt("standard/spark.png", 0, 0, 1, 1,
+            this.x + dx * PIXEL, eyeY, PIXEL, PIXEL, 230, color);
         if (solved) {
-            fill(255, 228, 138, 220);
             for (let i = 0; i < 5; i++) {
                 const angle = this.time * 0.03 + i * Math.PI * 2 / 5;
                 const sx = this.x + Math.cos(angle) * 20, sy = cy + Math.sin(angle) * 14;
-                rect(sx - 0.5, sy - 3, 1.5, 7);
-                rect(sx - 3, sy - 0.5, 7, 1.5);
+                drawArt("standard/spark.png", 0, 0, 1, 1, sx - 3.5, sy - 3.5, 7, 7, 220, [255, 228, 138]);
             }
         }
         pop();

@@ -197,14 +197,14 @@ export class DungeonMap {
             drawArt(path,0,0,cols,1,sx-iconSize/2,sy-iconSize/2,iconSize,iconSize);
         };
         const seenAt = (x,y) => this.seen.has(Math.floor(y/this.t)*this.world.cols+Math.floor(x/this.t));
-        for (const chest of chests) if (!chest.opened && seenAt(chest.x,chest.y)) icon("dungeon/chest.png",chest.x,chest.y,2);
+        for (const chest of chests) if (!chest.opened && seenAt(chest.x,chest.y)) icon("standard/map-chest.png",chest.x,chest.y);
         if (specialRooms?.camp && !specialRooms.used && this.revealedRooms.has(specialRooms.camp.id)) {
-            icon("v12/pot-full.png",...specialRooms.center(specialRooms.camp));
+            icon("standard/map-camp.png",...specialRooms.center(specialRooms.camp));
         }
         const boss = this.world.rooms.find(room => room.category === "Miniboss");
-        if (boss && this.revealedRooms.has(boss.id)) icon("v12/skull.png",(boss.x+boss.focus[0]+.5)*this.t,(boss.y+boss.focus[1]+.5)*this.t);
+        if (boss && this.revealedRooms.has(boss.id)) icon("standard/map-boss.png",(boss.x+boss.focus[0]+.5)*this.t,(boss.y+boss.focus[1]+.5)*this.t);
         if (specialRooms?.exit && specialRooms.unlocked && (this.revealedRooms.has(specialRooms.exit.id) || this.revealedRooms.has(boss?.id))) {
-            icon("v12/stairs-up.png",...specialRooms.center(specialRooms.exit));
+            icon("standard/map-exit.png",...specialRooms.center(specialRooms.exit));
         }
         const dot = Math.max(3,Math.min(6,scale*2));
         fill(90,220,255); rect(ox+px*scale-dot/2,oy+py*scale-dot/2,dot,dot);
