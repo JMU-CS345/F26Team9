@@ -51,6 +51,7 @@ import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
 import { SodaMachine, BubbleStorm, SODA_MACHINE_ART } from "./world/sodaMachine.js";
 import { SodaAd } from "./ui/sodaAd.js";
 import { HidingBarrels } from "./world/hidingBarrels.js";
+import { loadSounds, playSound } from "./sounds/sounds.js";
 
 // Objects used throughout the game.
 let player;
@@ -172,6 +173,7 @@ function preload() {
     playerSpriteSheet = loadImage("src/assets/player/mage-walk-8dir.png");
     enemySpriteSheet = loadImage(ENEMY_SPRITE_PATH);
     spellImages = loadSpellImages();
+    loadSounds();
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png"),
@@ -1666,6 +1668,7 @@ function keyPressed(event) {
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
                 if (!spellCaster.cast(item.id, player, null, encounter ? encounter.targets(enemies) : enemies)) {
+                    playSound(item.id === "fire_bolt");
                     hotkeyMessage = spellCaster.cooldownRemaining(item.id) > 0
                         ? item.name + " is recharging"
                         : "Not enough mana for " + item.name;
