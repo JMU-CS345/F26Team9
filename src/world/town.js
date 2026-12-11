@@ -32,6 +32,8 @@ export class Town {
         this.outdoorBarrels = data.outdoorBarrels || [];
         // Every barrel the player can hide in: the store's and the ones around town.
         this.hidingSpots = [...this.barrels, ...this.outdoorBarrels];
+        // Out-of-the-way places villagers lose things, for side quests: {id, where, x, y}. See sideQuests.js.
+        this.questSpots = data.questSpots || [];
 
         const cellSize = data.cellSize;
         // Lantern posts are thin and stand at the edges of streets; let the player walk past
