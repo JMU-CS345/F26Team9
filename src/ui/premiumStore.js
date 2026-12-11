@@ -1,5 +1,6 @@
 import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
+import { VenmoCheckout, VENMO_URL } from "./venmoCheckout.js";
 
 /**
  * A joke real-money store, opened from the pause menu. Nothing can ever be
@@ -56,6 +57,14 @@ export class PremiumStore {
         this.messageAt = -Infinity;
         this.declines = 0;
         this.hoverPoint = null;
+        // "Add funds" goes through a fake Venmo checkout, which always fails
+        // and counts as one more declined purchase.
+        this.checkout = new VenmoCheckout({ onFail: () => { this.declines++; } });
+    }
+
+    /** Starts the Venmo checkout. */
+    payWithVenmo() {
+        this.checkout.start(VENMO_URL);
     }
 
     /** Opens the store with the first offer highlighted. */
@@ -100,7 +109,9 @@ export class PremiumStore {
      */
     handleKey(key) {
         if (!this.isOpen) return false;
-        if (key === " " || key === "enter") this.purchase(this.selected);
+        if (this.checkout.isActive) return this.checkout.handleKey(key);
+        if (key === "v") this.payWithVenmo();
+        else if (key === " " || key === "enter") this.purchase(this.selected);
         else if (["tab", "escape", "x"].includes(key)) this.isOpen = false;
         else this.move(key);
         return true;
@@ -120,14 +131,23 @@ export class PremiumStore {
             const col = i % COLS;
             return { x: width / 2 - rowWidth / 2 + col * (CARD_W + GAP), y: y + 92 + row * (CARD_H + GAP + 6), w: CARD_W, h: CARD_H };
         });
-        return { x, y, w: W, h: H, cards, back: { x: x + 24, y: y + H - 50, w: 110, h: 32 } };
+        return { x, y, w: W, h: H, cards, back: { x: x + 24, y: y + H - 50, w: 110, h: 32 },
+            venmo: { x: x + 150, y: y + H - 50, w: 220, h: 32 } };
     }
 
     /** Clicking an offer tries to buy it; Back or clicking outside the panel goes back. */
     handleClick(mx, my) {
         if (!this.isOpen) return;
+        if (this.checkout.isActive) {
+            this.checkout.handleClick();
+            return;
+        }
         const l = this.layout();
         const p = menuPoint(mx, my, l.w, l.h);
+        if (inRect(p, l.venmo.x, l.venmo.y, l.venmo.w, l.venmo.h)) {
+            this.payWithVenmo();
+            return;
+        }
         if (!inRect(p, l.x, l.y, l.w, l.h) || inRect(p, l.back.x, l.back.y, l.back.w, l.back.h)) {
             this.isOpen = false;
             return;
@@ -162,6 +182,7 @@ export class PremiumStore {
         this.drawFooter(l);
         if (this.message && now - this.messageAt < 2600) this.drawBanner(l, now);
         pop();
+        this.checkout.display();
     }
 
     /** Header bar: title with a gem, the sale that's always ending, and the wallet. */
@@ -280,10 +301,20 @@ export class PremiumStore {
         textAlign(CENTER, CENTER);
         fitText("ESC  Back", b.w - 16, 14);
         text("ESC  Back", b.x + b.w / 2, b.y + b.h / 2);
-        const hints = "WASD or arrows: Choose    SPACE or click: Buy    TAB or click outside: Back";
+        // Venmo button, in Venmo blue.
+        const v = l.venmo;
+        const venmoHover = this.hoverPoint && inRect(this.hoverPoint, v.x, v.y, v.w, v.h);
+        pixelBox(v.x, v.y, v.w, v.h, false, 4, venmoHover ? [30, 160, 255] : [0, 120, 220]);
+        noStroke();
+        fill(255);
+        textAlign(CENTER, CENTER);
+        fitText("V  Add Funds with Venmo", v.w - 16, 14);
+        text("V  Add Funds with Venmo", v.x + v.w / 2, v.y + v.h / 2);
+
+        const hints = "WASD or arrows: Choose    SPACE or click: Buy    TAB: Back";
         fill(UI.muted);
         textAlign(RIGHT, CENTER);
-        fitText(hints, l.w - b.w - 80, 14);
+        fitText(hints, l.x + l.w - 28 - (v.x + v.w + 20), 14);
         text(hints, l.x + l.w - 28, b.y + b.h / 2);
     }
 
