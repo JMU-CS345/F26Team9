@@ -61,6 +61,7 @@ import { LoadingScreen } from "./ui/loadingScreen.js";
 import { TownMap, TOWN_MAP_ICONS } from "./ui/townMap.js";
 import { Villager, VILLAGER_SHEET_PATHS, createVillagerSprites, nearbyVillager } from "./entities/villager.js";
 import { Critters, CRITTER_SHEET_PATHS } from "./world/critters.js";
+import { SideQuests, QUEST_ART } from "./world/sideQuests.js";
 import { SodaMachine, BubbleStorm, SODA_MACHINE_ART } from "./world/sodaMachine.js";
 import { SodaAd } from "./ui/sodaAd.js";
 import { ParodyAd } from "./ui/parodyAd.js";
@@ -163,6 +164,8 @@ let shop = null;
 let marketDeal = null;
 // The pond fishing panel while open, and how many casts are left this town visit.
 let fishing = null;
+// Villagers' side quests: find something they lost out of the way, bring it back for gold.
+let sideQuests;
 const fishingCasts = { left: CASTS_PER_VISIT };
 // Permanent upgrades, bought with XP and kept through death and between runs.
 let upgrades;
@@ -286,7 +289,7 @@ function preload() {
         "effects/shield-aura.png", "effects/speed-trail.png", "effects/potion-pulse.png",
         "effects/tutorial-forcefield.png",
         "effects/boss-aura.png", "effects/light-orb.png", "effects/light-orb-halo.png",
-        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
+        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -331,6 +334,7 @@ function setup() {
     villagers = town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
     shopkeeperSprite = villagerSprites.baker?.south?.[0] ?? null;
     critters = new Critters(town.critters, critterSheets);
+    sideQuests = new SideQuests(town.questSpots);
     menu = new Menu();
     checkpointStorage = new CheckpointStorage();
     inventory = new Inventory(checkpointStorage);
@@ -570,6 +574,8 @@ function enterTown(save = true) {
     camera.setBounds(worldWidth(), worldHeight());
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
     for (const villager of villagers) villager.reset();
+    // New jobs around town each visit; an accepted job carries over.
+    sideQuests.refresh(villagers);
     critters.reset();
     hidingBarrels.reset();
     // Every trip back to town brings a new deal at the market and rested fish.
@@ -839,6 +845,10 @@ function interact() {
             showMessage("*POP!* Surprise!", 100);
             return true;
         }
+        if (sideQuests.nearItem(player)) {
+            showMessage(sideQuests.pickUp(player), 240);
+            return true;
+        }
         const shopId = town.shopAt(player);
         if (shopId) {
             openShop(shopId);
@@ -861,7 +871,9 @@ function interact() {
         }
         const villager = nearbyVillager(villagers, player);
         if (villager) {
-            villager.talkTo(player);
+            const quest = sideQuests.talk(villager, player, inventory);
+            if (quest) showMessage(quest.message, quest.gold ? 180 : 420);
+            else villager.talkTo(player);
             return true;
         }
         if (!town.atEntrance(player)) return false;
@@ -945,13 +957,16 @@ function updateInteractPrompt() {
         const shopId = town.shopAt(player);
         const soda = !shopId && sodaMachine?.isNear(player);
         const villager = shopId || soda ? null : nearbyVillager(villagers, player);
-        interactPrompt = shopId === "merchant" ? "SPACE: Browse the market stall" + marketDealHint()
+        // Picking up a quest item comes first, as in interact(); a villager's job replaces "Talk to".
+        const questPrompt = sideQuests.prompt(player, villager);
+        interactPrompt = sideQuests.nearItem(player) ? questPrompt
+            : shopId === "merchant" ? "SPACE: Browse the market stall" + marketDealHint()
             : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
             : soda ? "SPACE: Grab a Peppsi"
             : hidingBarrels.nearest(player) >= 0 ? "SPACE: Hide in the barrel"
             : critters.canFeed(player) ? "SPACE: Feed the ducks    F: Go fishing (" + fishingCasts.left + " casts left)"
             : critters.canFish(player) ? "F: Go fishing (" + fishingCasts.left + " casts left)"
-            : villager ? "SPACE: Talk to " + villager.name
+            : villager ? questPrompt ?? "SPACE: Talk to " + villager.name
             : town.atEntrance(player) ? "Entering dungeon level " + dungeonLevel : null;
         return;
     }
@@ -994,6 +1009,15 @@ function drawTreasureStatus() {
         if (player.speedBoostFrames > 0) effects.push("Speed " + Math.ceil(player.speedBoostFrames / 60) + "s");
         fill(150, 220, 255);
         text(effects.join("    "), 20, 198);
+    }
+    // The side quest in progress, under everything else.
+    const quest = sideQuests?.trackerText();
+    if (quest) {
+        fill(255, 215, 120);
+        stroke(20, 16, 24, 200);
+        strokeWeight(3);
+        textSize(13);
+        text(quest, 20, player.shieldFrames > 0 || player.speedBoostFrames > 0 ? 216 : 198);
     }
     pop();
 }
@@ -1956,6 +1980,7 @@ function drawFrame() {
                 villager.update(frameScale, walls, hidingBarrels.isHidden ? null : player, worldWidth(), worldHeight());
             }
             critters.update(frameScale, player, walls);
+            sideQuests.update(frameScale);
             sodaBubbles.update(frameScale, player.x + player.size / 2, player.y + player.size / 2);
             const wiggling = [65, 68, 83, 87].some(code => keyIsDown(code));
             hidingBarrels.update(frameScale, wiggling, villagers);
@@ -2079,6 +2104,7 @@ function drawFrame() {
         ...villagers.filter(v => visible(v.x - 12, v.y - 12, v.size + 24, v.size + 24))
             .map(v => ({ sortY: v.feet[1], display: () => v.display() })),
         ...critters.groundDrawables(visible),
+        ...sideQuests.drawables(visible),
         ...town.lanterns.filter(l => l.isPost && visible(l.x - 10, l.y - 11, 21, 37))
             .map(l => ({ sortY: l.footY, display: () => townRenderer.displayLanternPost(l) }))
     ].sort((a, b) => a.sortY - b.sortY) : [];
@@ -2176,6 +2202,7 @@ function drawFrame() {
     const mapSize = dungeonMap && (tutorial || dungeonValue("minimapVisible", 1))
         ? dungeonMap.panelSize(gameplayWidth(), height, mapTop, dungeonValue("minimapSmall",180), dungeonValue("minimapLarge",340)) : 0;
     minimapRect = !paused && mapSize >= 60 ? { x: gameplayWidth() - mapSize - 12, y: mapTop, size: mapSize } : null;
+    townMap.questMarker = inTown ? sideQuests.mapMarker() : null;
     if (!paused && mapSize >= 60) dungeonMap.display(player,hallwayDoors,vaults,gameplayWidth(),mapTop,mapSize,dungeonValue("minimapDoors",1),chests,specialRooms);
     itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth());
     const menuOpen = menu.isOpen || inventoryMenu.isOpen || shop !== null || fishing !== null || sodaAd !== null;
@@ -2251,7 +2278,8 @@ function getLights() {
         gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")*(1+(player.gearLight??0))));
     return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
         ...floorBosses.flatMap(b=>b.getLights()),
-        ...(inTown ? villagers.flatMap(villager => villager.getLights()) : [])].map(toScreen)
+        ...(inTown ? villagers.flatMap(villager => villager.getLights()) : []),
+        ...(inTown ? sideQuests.getLights() : [])].map(toScreen)
         .concat(torchLights);
 }
 
