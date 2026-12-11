@@ -18,7 +18,7 @@ export const LOADING_TIPS = [
     "In town, hide in a barrel with SPACE. Villagers walk right past you.",
     "Drag items in the inventory (TAB) to move them between your hotbar, backpack and gear.",
     "Gear only works in the gear slots. Spells and potions go on the hotbar: G H J K L.",
-    "Potions are lost when you fall, so stock up at the Market Stall before heading down.",
+    "Returning to town saves your progress. Falling restores your last checkpoint.",
     "Defeat the floor's miniboss to unlock the way out.",
     "Press M to expand the map.",
     "A Shield Potion blocks all damage for a few seconds. Save one for the boss.",

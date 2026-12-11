@@ -81,7 +81,7 @@ export class DeveloperMenu {
             config.load(storage);
             if (inventory) this.addPage("Inventory", ITEM_CATALOG.filter(item=>!item.retired).map(item => ({
                 label: item.name, value: () => inventory.getQuantity(item.id),
-                change: dir => inventory.setQuantity(item.id, inventory.getQuantity(item.id) + dir)
+                change: dir => { if (this.onInventoryChange?.() === false) return; inventory.setQuantity(item.id, inventory.getQuantity(item.id) + dir); }
             })));
             this.addConfigurationPage();
         } else this.loadSettings();
@@ -302,6 +302,7 @@ export class DeveloperMenu {
     changeSetting(direction) {
         if (this.selectedSetting >= this.settings.length) {
             const item = ITEM_CATALOG[this.selectedSetting - this.settings.length];
+            if (this.onInventoryChange?.() === false) return;
             this.inventory.setQuantity(item.id, this.inventory.getQuantity(item.id) + direction);
             return;
         }

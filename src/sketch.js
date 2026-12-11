@@ -44,7 +44,7 @@ import { spawnFloorBosses, BOSS_ART_PATHS, bossTestingRows } from "./entities/fl
 import { Town } from "./world/town.js";
 import { TownRenderer } from "./world/townRenderer.js";
 import { FloorChoice } from "./ui/floorChoice.js";
-import { GameOver, applyDeathPenalty } from "./ui/gameOver.js";
+import { GameOver } from "./ui/gameOver.js";
 import { ClassChoice } from "./ui/classChoice.js";
 import { DungeonMap } from "./ui/dungeonMap.js";
 import { GameplayControls } from "./ui/gameplayControls.js";
@@ -52,6 +52,7 @@ import { pixelBox, UI, instructionBox } from "./ui/pixelUI.js";
 import { Shop, merchantOffers } from "./ui/shop.js";
 import { Upgrades } from "./progression/upgrades.js";
 import { SaveGame } from "./progression/saveGame.js";
+import { CheckpointStorage } from "./progression/checkpointStorage.js";
 import { BattlePass } from "./progression/battlePass.js";
 import { installTextScale } from "./ui/textScale.js";
 import { BattlePassScreen } from "./ui/battlePassScreen.js";
@@ -160,6 +161,8 @@ let shop = null;
 let upgrades;
 // The run's class, stats, and dungeon level, saved at checkpoints and resumed in town.
 let saveGame;
+let checkpointStorage;
+let debugProgress = false;
 // Season progress, kept across runs, and whether its screen was opened with B
 // (so closing it returns to the game rather than the pause menu).
 let battlePass;
@@ -193,7 +196,7 @@ let lavaRoom = null;
 let riddleStatue = null;
 let lastSafePosition = null;
 // Parody ads before the dungeon (after the tutorial, at the entrance, from the
-// pause menu, and after dying on floor 1). Set to true to bring them back.
+// pause menu). Set to true to bring them back.
 const SHOW_PARODY_ADS = false;
 
 function showParodyAd(continuation = null) {
@@ -315,17 +318,19 @@ function setup() {
     shopkeeperSprite = villagerSprites.baker?.south?.[0] ?? null;
     critters = new Critters(town.critters, critterSheets);
     menu = new Menu();
-    inventory = new Inventory();
-    upgrades = new Upgrades();
-    battlePass = new BattlePass();
+    checkpointStorage = new CheckpointStorage();
+    inventory = new Inventory(checkpointStorage);
+    upgrades = new Upgrades(checkpointStorage);
+    battlePass = new BattlePass(checkpointStorage);
     menu.battlePass = new BattlePassScreen(battlePass, {
         lookup: id => inventory.getItem(id), onClaim: grantBattlePassRewards,
         canReceive: hasRoomFor, wallet: inventory
     });
-    saveGame = new SaveGame();
+    saveGame = new SaveGame(checkpointStorage);
     classChoice.saved = saveGame.load();
     developerMenu = new DeveloperMenu(player, menu, localStorage, inventory, camera, gameSettings);
     developerMenu.addAction("Teleport to town", teleportToTown);
+    developerMenu.onInventoryChange = markDebugProgress;
     window.addEventListener("blur", () => { developerMenu.heldKey = null; });
     document.addEventListener("visibilitychange", () => performanceMonitor.clear());
     inventoryMenu = new InventoryMenu(inventory, menu);
@@ -371,7 +376,6 @@ function createWorld(skipEntrance = false, testArena = null) {
     inTown = false;
     lastSafePosition = null;
     lighting.ambient = ambientColor(DUNGEON_AMBIENT, false);
-    saveProgress();
     // A new seed every time, so each run gets a different layout.
     const seed = Date.now() >>> 0;
     const random = createRandom(seed);
@@ -489,6 +493,7 @@ function finishTutorial() {
     inventory.assign("heal_spell","g");
     spellCaster.cooldowns = {};
     statBars = new StatBars(player.stats);
+    saveProgress();
     showParodyAd(enterDungeon);
 }
 
@@ -504,10 +509,10 @@ function syncEnemies() {
  * Moves the player to the town's spawn point. The town has no enemies, chests,
  * vaults, or boss; its lanterns stand in for the dungeon's torches.
  */
-function enterTown() {
+function enterTown(save = true) {
     tutorial = null;
     inTown = true;
-    saveProgress();
+    if (save) saveProgress();
     lastSafePosition = null;
     specialRooms = null;
     earthquake = lavaRoom = riddleStatue = null;
@@ -560,6 +565,7 @@ function enterTown() {
  * level is unchanged, so the entrance leads back to the same level.
  */
 function teleportToTown() {
+    if (tutorial || selectedClass === null) { showMessage("Finish the tutorial first", 120); return; }
     if (spellTest) {exitSpellTest(); return;}
     if (developerMenu.isOpen) developerMenu.toggle();
     if (inTown) {
@@ -578,6 +584,7 @@ function teleportToTown() {
 
 /** Takes the stairs down to the current dungeon level, behind a loading screen. */
 function enterDungeon() {
+    if (inTown) saveProgress();
     startLoading("dungeon", loadDungeon);
 }
 
@@ -622,7 +629,7 @@ function showMessage(message, frames = 120) {
 /** Adds XP pickups where an enemy was defeated. */
 function dropXp(dead) {
     if (dead.rewarded) return;
-    if (spellTest) {dead.rewarded=true;return;}
+    if (spellTest && spellTest.bossSlot === undefined) {dead.rewarded=true;return;}
     // The boss reward is delayed until every surviving reinforcement is defeated.
     if (dead.isBoss && enemies.some(e=>e!==dead && e.roomId===dead.roomId && e.isAlive())) return;
     dead.rewarded = true;
@@ -712,6 +719,7 @@ function walkingThroughGates() {
 
 /** Moves the player down to a new, harder dungeon level, keeping their stats and items. */
 function goToNextLevel() {
+    if (spellTest) { exitSpellTest(); return; }
     dungeonLevel++;
     player.stats.heal(player.stats.maxHealth);
     player.stats.restoreMana(player.stats.maxMana);
@@ -725,6 +733,7 @@ function goToNextLevel() {
  * entrance then leads to the next level down.
  */
 function returnToTown() {
+    if (spellTest) { exitSpellTest(); return; }
     dungeonLevel++;
     player.stats.heal(player.stats.maxHealth);
     player.stats.restoreMana(player.stats.maxMana);
@@ -734,8 +743,8 @@ function returnToTown() {
 }
 
 /**
- * Called when the player's health hits zero. Applies the death penalty
- * (XP toward the next level and all potions are lost) and shows the Game Over screen.
+ * Called when health hits zero. Immortal Rock can revive the player; otherwise
+ * the Game Over screen offers to restore the last checkpoint.
  */
 function playerDied() {
     if(!inTown&&inventory.isEquipped("immortal_rock")){
@@ -760,34 +769,33 @@ function playerDied() {
     player.shieldFrames = 0;
     player.clearKnockback();
     const diedOn = inTown ? 0 : dungeonLevel;
-    const penalty = applyDeathPenalty(player.stats, inventory, dungeonLevel);
-    gameOver = new GameOver(diedOn, penalty);
+    const checkpoint = new SaveGame({ getItem: key => checkpointStorage.saved[key] ?? null }).load();
+    gameOver = new GameOver(diedOn, { checkpoint: true, respawnLevel: checkpoint?.dungeonLevel ?? 1 });
 }
 
-/**
- * Leaves the Game Over screen: back to town, one dungeon floor up from where
- * the player died, with full health and mana.
- */
+/** Restore the previous checkpoint, without applying the old death penalty. */
 function finishDeathScreen() {
-    if (gameOver.diedOn === 1) showParodyAd(respawnAfterDeath);
-    else respawnAfterDeath();
+    respawnAfterDeath();
 }
 
 function respawnAfterDeath() {
     const restart = gameOver.diedOn === 1;
-    dungeonLevel = gameOver.penalty.respawnLevel;
-    // Keep boss difficulty in step with the floor the player is sent back to.
-    bossesDefeated = Math.min(bossesDefeated, dungeonLevel - 1);
     gameOver = null;
-    // Fresh bars, so the refill and lost XP don't animate as a hit or a drain.
+    checkpointStorage.restore();
+    debugProgress = false;
+    const saved = saveGame.load();
+    if (saved) restoreCheckpoint(saved);
+    else {
+        // A missing checkpoint should never force class selection or an ad.
+        player.stats.heal(player.stats.maxHealth);
+        player.stats.restoreMana(player.stats.maxMana);
+        dungeonLevel = 1;
+        bossesDefeated = 0;
+    }
     statBars = new StatBars(player.stats);
-    if (restart) {
-        inventory.restoreFirstFloorPotions();
-        bossOrder = shuffleBossOrder();
-        spellCaster.cooldowns = {};
-        enterDungeon();
-    } else startLoading("town", () => {
-        enterTown();
+    if (restart) startLoading("dungeon", loadDungeon);
+    else startLoading("town", () => {
+        enterTown(false);
         showMessage("You wake up in town. The dungeon entrance leads to level " + dungeonLevel + ".", 240);
     }, { label: "WAKING UP IN" });
 }
@@ -1200,6 +1208,7 @@ function addDebugControls() {
             enemyProjectiles = [];
             clearEnemyBombs();
             bossCaster.effects = [];
+            if (!markDebugProgress()) return;
             const count = killAllEnemies(enemies, encounter, dropXp);
             earthquake?.cancel();
             refreshGateLighting();
@@ -1227,6 +1236,7 @@ function addDebugControls() {
         const size = gameSettings.get("Enemies." + type + ".size");
         const position = safePlacement(world, walls, TILE_SIZE, room, size, [...living(), player], player);
         if (!position) { showMessage("No safe spawn position", 120); return; }
+        if (!markDebugProgress()) return;
         const enemy = new Enemy(position.x + (size - 25) / 2, position.y + (size - 25) / 2,
             enemySprites[type] || {}, { type, health: 2, balance: gameSettings });
         if (encounter) {
@@ -1279,18 +1289,26 @@ function teleportToBossRoom() {
     return true;
 }
 
+function captureTestState(fill) {
+    spellTest={ inventory:beginTestInventory(inventory, fill), stats:{...player.stats}, x:player.x,y:player.y,
+            magicBuffs:player.magicBuffs,xpRooms:player.xpRooms,fortuneRooms:player.fortuneRooms,trinity:player.trinity, speedBoostFrames:player.speedBoostFrames,shieldFrames:player.shieldFrames,
+            world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,floorBosses,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
+            enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,
+            effects:spellCaster.effects,cooldowns:spellCaster.cooldowns,cooldownTotals:spellCaster.cooldownTotals,
+            bossEffects:bossCaster.effects,bossCooldowns:bossCaster.cooldowns,dungeonLevel,bossesDefeated,bossOrder,debugProgress,
+            ranks:{...upgrades.ranks},pass:{xp:battlePass.xp,premium:battlePass.premium,
+                claimedFree:[...battlePass.claimedFree],claimedPremium:[...battlePass.claimedPremium]},
+            values:{...checkpointStorage.values} };
+}
+
 function startSpellTest() {
     if (tutorial || gameOver || floorChoice || gateTimer || shop || sodaAd || parodyAd || selectedClass === null) {
         showMessage("Finish the current transition before testing spells",120); return;
     }
     emoteWheel.cancel();
+    if (spellTest?.bossSlot !== undefined) exitSpellTest();
     if (!spellTest) {
-        spellTest={ inventory:beginTestInventory(inventory), stats:{...player.stats}, x:player.x,y:player.y,
-            magicBuffs:player.magicBuffs,xpRooms:player.xpRooms,fortuneRooms:player.fortuneRooms,trinity:player.trinity, speedBoostFrames:player.speedBoostFrames,shieldFrames:player.shieldFrames,
-            world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,floorBosses,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
-            enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,
-            effects:spellCaster.effects,cooldowns:spellCaster.cooldowns,cooldownTotals:spellCaster.cooldownTotals,
-            bossEffects:bossCaster.effects,bossCooldowns:bossCaster.cooldowns,dungeonLevel,bossesDefeated };
+        captureTestState(true);
     } else fillTestInventory(inventory);
     world=createSpellTestWorld();worldRenderer.build(world,0,0);walls=new WallCollider(world,TILE_SIZE);
     encounter=new RoomEncounter(world,TILE_SIZE,walls);
@@ -1319,8 +1337,13 @@ function startSpellTest() {
 function exitSpellTest() {
     if(!spellTest)return;
     const old=spellTest;spellTest=null;
+    clearEnemyBombs();
+    floorChoice = null; gateTimer = 0;
     emoteWheel.cancel();
+    checkpointStorage.values = old.values;
     restoreTestInventory(inventory,old.inventory);Object.assign(player.stats,old.stats);
+    upgrades.ranks = old.ranks; Object.assign(battlePass,old.pass);
+    bossOrder = old.bossOrder; debugProgress = old.debugProgress;
     player.x=old.x;player.y=old.y;player.magicBuffs=old.magicBuffs;player.xpRooms=old.xpRooms;player.fortuneRooms=old.fortuneRooms;player.trinity=old.trinity;
     player.speedBoostFrames=old.speedBoostFrames;player.shieldFrames=old.shieldFrames;player.stop();player.clearKnockback();
     ({world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,floorBosses,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
@@ -1330,17 +1353,20 @@ function exitSpellTest() {
     if(!inTown){worldRenderer.build(world,0,0);lighting.setWorld(world,TILE_SIZE,walls.gates);}else lighting.occlusion=null;
     gateLightState="";applyGear(player,inventory);applyLightingSettings();lightOrb.snapTo(player,walls);
     camera.setBounds(worldWidth(),worldHeight());camera.snapTo(...center(player));statBars=new StatBars(player.stats);
-    showMessage("Spell Test exited. Normal inventory restored.",180);
+    showMessage("Playtest exited. Normal progression restored.",180);
 }
 
 /** Developer-only fresh encounter, keeping the selected floor and boss tier in sync. */
 function startBossTest(slot) {
-    if (spellTest) exitSpellTest();
     const tier=slot<=8?slot:slot<=10?5:10;
-    if (gameOver || floorChoice || gateTimer || shop || sodaAd) {
+    if (tutorial || selectedClass === null || gameOver || floorChoice || gateTimer || shop || sodaAd || parodyAd || loadingScreen) {
         showMessage("Finish the current transition before testing a boss", 120);
         return;
     }
+    if (spellTest) exitSpellTest();
+    captureTestState(false);
+    enemyBombs = []; // Do not dispose bombs belonging to the paused normal world.
+    spellTest.bossSlot = slot;
     dungeonLevel = tier;
     bossesDefeated = tier - 1;
     player.stats.heal(player.stats.maxHealth);
@@ -1388,29 +1414,68 @@ function drawDebugGeometry() {
     pop();
 }
 
+// Resource-changing debug actions are sandboxed by discarding their run progress
+// at the next checkpoint. Ordinary balance preferences remain separate.
+function markDebugProgress() {
+    if (spellTest) return true;
+    if (tutorial || selectedClass === null) {
+        showMessage("Finish the tutorial before changing debug inventory or enemies", 180);
+        return false;
+    }
+    if (!debugProgress) showMessage("Debug changes will not be saved", 240);
+    debugProgress = true;
+    return true;
+}
+
 /**
  * Saves the run at a checkpoint. Does nothing before a class is chosen or
  * during the tutorial, so a new game is saved only once the tutorial ends.
  */
 function saveProgress() {
     if (selectedClass === null || tutorial || spellTest) return;
+    if (debugProgress) {
+        // Discard debug-granted resources before the next real checkpoint.
+        checkpointStorage.restore();
+        const saved = saveGame.load();
+        if (saved) restoreCheckpoint(saved);
+        debugProgress = false;
+        showMessage("Debug progress discarded; previous checkpoint restored", 240);
+        return;
+    }
+    inventory.save(); upgrades.save(); battlePass.save();
     saveGame.save({ stats: player.stats, dungeonLevel, bossesDefeated, bossOrder });
+    if (!checkpointStorage.commit()) showMessage("Could not save progress to this browser", 240);
+}
+
+/** Restore model contents in place, keeping references used by menus and shops. */
+function restoreCheckpoint(saved) {
+    Object.assign(inventory, new Inventory(checkpointStorage));
+    Object.assign(upgrades, new Upgrades(checkpointStorage));
+    Object.assign(battlePass, new BattlePass(checkpointStorage));
+    selectedClass = saved.wizardClass;
+    SaveGame.restoreStats(player.stats, saved);
+    inventory.school = selectedClass;
+    player.magicBuffs = {};
+    player.xpRooms = player.fortuneRooms = 0;
+    player.trinity = null;
+    player.speedBoostFrames = player.shieldFrames = 0;
+    spellCaster.effects = []; spellCaster.cooldowns = {}; spellCaster.cooldownTotals = {};
+    bossCaster.effects = []; bossCaster.cooldowns = {}; bossCaster.cooldownTotals = {};
+    applyGear(player, inventory);
+    player.stats.heal(player.stats.maxHealth);
+    player.stats.restoreMana(player.stats.maxMana);
+    dungeonLevel = saved.dungeonLevel;
+    bossesDefeated = saved.bossesDefeated;
+    if (saved.bossOrder) bossOrder = saved.bossOrder;
 }
 
 /** Resumes a saved game in town, with full health and mana. */
 function continueGame(saved) {
-    selectedClass = saved.wizardClass;
-    SaveGame.restoreStats(player.stats, saved);
-    // Saves made before the loot expansion have no inventory school field.
-    inventory.school = selectedClass;
-    inventory.save();
-    applyGear(player, inventory);
-    dungeonLevel = saved.dungeonLevel;
-    bossesDefeated = saved.bossesDefeated;
-    if (saved.bossOrder) bossOrder = saved.bossOrder;
+    checkpointStorage.restore();
+    restoreCheckpoint(saved);
     statBars = new StatBars(player.stats);
     startLoading("town", () => {
-        enterTown();
+        enterTown(false);
         showMessage("Welcome back! The dungeon entrance leads to level " + dungeonLevel + ".", 240);
     }, { label: "WELCOME BACK TO" });
 }
@@ -1418,7 +1483,11 @@ function continueGame(saved) {
 /** Applies the class and sets up the new player's starting kit. */
 function chooseClass(name) {
     // A new game replaces any saved one.
+    checkpointStorage.restore();
     saveGame.clear();
+    checkpointStorage.commit();
+    debugProgress = false;
+    dungeonLevel = 1; bossesDefeated = 0; bossOrder = shuffleBossOrder();
     classChoice.saved = null;
     selectedClass = name;
     inventory.startNewGame(PlayerStats.CLASSES[selectedClass].spell);
@@ -1896,7 +1965,10 @@ function drawFrame() {
         const focus=room ? [(room.x+room.focus[0]+0.5)*TILE_SIZE,(room.y+room.focus[1]+0.5)*TILE_SIZE] : null;
         camera.followRoom(player.x+player.size/2,player.y+player.size/2,focus,dungeonValue("roomFocus",0.3),frameScale,dungeonValue("cameraEase",0.08));
         if (!player.stats.isAlive()) {
-            if (spellTest) {startSpellTest();}
+            if (spellTest) {
+                if (spellTest.bossSlot !== undefined) startBossTest(spellTest.bossSlot);
+                else startSpellTest();
+            }
             else if (tutorial) {
                 // Practice is repeatable without triggering the real floor-death flow.
                 player.stats.heal(player.stats.maxHealth);
@@ -2447,6 +2519,12 @@ function runMenuAction(action) {
     else if (action === "battlepass") openBattlePass(false);
     else if (action === "store") menu.store.open();
     else if (action === "controls") menu.showTab("Controls");
+    else if (action === "resetProgress") {
+        if (spellTest) { showMessage("Exit playtesting before resetting progress", 180); return; }
+        if (!window.confirm("Reset all saved game progress? Items, gold, upgrades and Battle Pass progress will be permanently deleted.")) return;
+        if (checkpointStorage.reset()) window.location.reload();
+        else showMessage("Could not reset saved progress", 240);
+    }
     else if (action === "close") toggleGameMenu("escape");
 }
 
