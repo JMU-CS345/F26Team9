@@ -21,11 +21,11 @@ export function createSpellTestWorld() {
 
 // The developer menu still references the same Inventory object; only its storage
 // and contents are temporarily swapped. No test purchases can touch a real save.
-export function beginTestInventory(inventory) {
+export function beginTestInventory(inventory, fill = true) {
     const previous={storage:inventory.storage,quantities:{...inventory.quantities},bindings:{...inventory.bindings},
         bag:inventory.bag.slice(),equipment:inventory.equipment.slice(),gold:inventory.gold,school:inventory.school};
     inventory.storage={getItem:()=>null,setItem:()=>{}};
-    fillTestInventory(inventory);
+    if (fill) fillTestInventory(inventory);
     return previous;
 }
 export function fillTestInventory(inventory) {

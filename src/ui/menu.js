@@ -30,7 +30,7 @@ export class Menu {
         this.tab = "Adventure";
 
         // Rows of the Settings tab, from top to bottom.
-        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls"];
+        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls", "Reset Game Progress"];
         this.selectedSetting = 0;
 
         // Cards of the Adventure tab, from left to right.
@@ -118,7 +118,7 @@ export class Menu {
         if (!this.isOpen) return null;
         if (this.tab === "Adventure") return ["travel", "battlepass", "store"][this.selectedCard];
         if (this.tab !== "Settings") return null;
-        return this.settings[this.selectedSetting] === "Gameplay Controls" ? "controls" : null;
+        return [null, null, null, "controls", "resetProgress"][this.selectedSetting] ?? null;
     }
 
     /**
@@ -307,7 +307,7 @@ export class Menu {
 
     /** Vertical center of a row on the Settings tab. */
     rowY(i) {
-        return height / 2 - 140 + i * 76;
+        return height / 2 - 160 + i * 72;
     }
 
     /** Where the panel, tabs, cards and arrows are, in unscaled menu coordinates. */
@@ -379,7 +379,7 @@ export class Menu {
                     }
                 }
             }
-            if (i === 3 && inRect(p, width / 2 + 45, rowY - 20, 185, 40)) return "controls";
+            if (i >= 3 && inRect(p, width / 2 + 45, rowY - 20, 185, 40)) return this.activeAction();
             return null;
         }
         return null;
@@ -724,10 +724,10 @@ export class Menu {
             if (i === 0) this.drawSlider(width / 2 - 65, rowY, this.sound);
             if (i === 1) this.drawSlider(width / 2 - 65, rowY, this.brightness, 50, 150);
 
-            if (i === 3) {
+            if (i >= 3) {
                 pixelBox(width/2+45,rowY-20,185,40,i===this.selectedSetting,4);
                 noStroke(); fill(255); textAlign(CENTER,CENTER); textSize(17);
-                text("SPACE: View",width/2+137,rowY);
+                text(i === 3 ? "SPACE: View" : "SPACE: Reset",width/2+137,rowY);
             }
 
             // Draw the Text Size buttons.

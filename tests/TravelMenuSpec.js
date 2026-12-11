@@ -57,6 +57,18 @@ describe("Pause menu", () => {
         expect(menu.activeAction()).toBe("controls");
     });
 
+    it("offers full progress reset after the controls row", () => {
+        const menu = openMenu();
+        menu.showTab("Settings");
+        for (let i = 0; i < 4; i++) menu.handleInput("s");
+        expect(menu.settings[menu.selectedSetting]).toBe("Reset Game Progress");
+        expect(menu.activeAction()).toBe("resetProgress");
+        menu.handleInput("s");
+        expect(menu.activeAction()).toBe("resetProgress");
+        menu.handleInput("w");
+        expect(menu.activeAction()).toBe("controls");
+    });
+
     it("has nothing to choose on the Character and Controls tabs", () => {
         const menu = openMenu();
         menu.showTab("Controls");

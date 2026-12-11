@@ -77,6 +77,14 @@ describe("Game Over screen", function () {
         expect(screen.handleClick()).toBe(true);
     });
 
+    it("describes the checkpoint rollback and first-floor entrance retry", function () {
+        const first = new GameOver(1, { checkpoint: true, respawnLevel: 1 });
+        const later = new GameOver(6, { checkpoint: true, respawnLevel: 4 });
+        expect(first.summaryLines()[3]).toContain("entrance of dungeon level 1");
+        expect(later.summaryLines()[3]).toContain("level 4");
+        expect(later.summaryLines()[0]).toContain("last checkpoint");
+    });
+
     it("lists what was lost and where the player respawns", function () {
         const lines = new GameOver(3, penalty).summaryLines();
         expect(lines[0]).toBe("Lost 40 XP");

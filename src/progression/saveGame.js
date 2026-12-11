@@ -6,9 +6,9 @@ const STAT_FIELDS = ["level", "experience", "maxHealth", "maxMana", "attack", "d
 
 /**
  * The current run's progress: class, stats, dungeon level, and bosses defeated.
- * The game saves at checkpoints (entering town or a dungeon floor), and a loaded
- * game resumes in town. Items and gold are saved by Inventory, and permanent
- * upgrades by Upgrades, so neither is kept here.
+ * The game saves at town checkpoints, and a loaded game resumes in town.
+ * Inventory, upgrades and Battle Pass serialize their own fields into the same
+ * CheckpointStorage working copy, which is committed together.
  */
 export class SaveGame {
     /**
