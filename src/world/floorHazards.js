@@ -1,7 +1,9 @@
 import { gameSettings } from "../config/gameSettings.js";
 
 // Developer-tunable odds and strengths, under Dungeon > Hazards in the P menu.
-gameSettings.define("Dungeon.Hazards.earthquakeChance", "Earthquake floor chance", 0.1, 0, 1, 0.05);
+gameSettings.define("Dungeon.Hazards.earthquakeChance", "Earthquake floor chance", 0.02, 0, 1, 0.01);
+gameSettings.define("Dungeon.Hazards.quakeInterval", "Rockfall interval (seconds)", 120, 5, 600, 5);
+gameSettings.define("Dungeon.Hazards.quakeVariability", "Rockfall interval variability (± seconds)", 45, 0, 300, 5);
 gameSettings.define("Dungeon.Hazards.lavaChance", "Lava room chance per floor", 0.15, 0, 1, 0.05);
 gameSettings.define("Dungeon.Hazards.rockDamage", "Falling rock damage", 10, 0, 100, 1);
 gameSettings.define("Dungeon.Hazards.lavaDamage", "Lava damage per tick", 4, 0, 50, 1);
@@ -9,8 +11,8 @@ gameSettings.define("Dungeon.Hazards.lavaDamage", "Lava damage per tick", 4, 0, 
 // Earthquake timing, in 60 FPS frames.
 export const QUAKE_WARNING_FRAMES = 60;
 export const QUAKE_SHAKE_FRAMES = 150;
-export const QUAKE_MIN_GAP = 540;
-export const QUAKE_MAX_GAP = 960;
+export const QUAKE_MIN_GAP = 75 * 60;
+export const QUAKE_MAX_GAP = 165 * 60;
 export const STUN_FRAMES = 120;
 export const ROCK_FALL_FRAMES = 50;
 export const ROCK_DEBRIS_FRAMES = 45;
@@ -64,7 +66,8 @@ export class Earthquake {
     constructor(random = Math.random) {
         this.random = random;
         this.phase = "calm";
-        this.timer = this.nextGap() * 0.5;
+        this.timer = this.nextGap();
+        this.room = null;
         this.rocks = [];
         this.stunned = [];
         this.time = 0;
@@ -72,16 +75,55 @@ export class Earthquake {
 
     /** Frames until the next quake. */
     nextGap() {
-        return QUAKE_MIN_GAP + this.random() * (QUAKE_MAX_GAP - QUAKE_MIN_GAP);
+        this.gapRoll = this.random() * 2 - 1;
+        this.gap = this.gapFrames();
+        return this.gap;
+    }
+
+    gapFrames() {
+        const interval = setting("quakeInterval", 120);
+        const variability = Math.min(setting("quakeVariability", 45), interval - 1);
+        return 60 * (interval + this.gapRoll * variability);
+    }
+
+    // A room must actually be locked, with the player inside its owned floor.
+    sealedRoom({room, player, world, tileSize}) {
+        if (!room || room.state !== "active" || !room.gates?.length || !room.gates.every(gate => gate.closed)) return null;
+        const feet = feetOf(player);
+        return world.roomIds?.get(Math.floor(feet.x / tileSize), Math.floor(feet.y / tileSize)) === room.id ? room : null;
+    }
+
+    // Calm time pauses outside sealed rooms; an interrupted quake never carries
+    // falling rocks or its warning into another room.
+    cancel() {
+        if (this.phase !== "calm" || this.rocks.length) this.timer = this.nextGap();
+        this.phase = "calm";
+        this.rocksLeft = 0;
+        this.rocks = [];
+        this.stunned = [];
+        this.room = null;
     }
 
     /**
      * Advances the quake cycle and any falling rocks.
      * @param {number} frameScale - Frames passed since the last update (1 at 60 FPS).
-     * @param {Object} ctx - {player, enemies, world, tileSize, camera}.
+     * @param {Object} ctx - {player, enemies, world, tileSize, camera, room}.
      * @returns {string|null} A message to show, when a quake begins or ends.
      */
     update(frameScale, ctx) {
+        const room = this.sealedRoom(ctx);
+        if (!room || (this.room && this.room !== room)) this.cancel();
+        if (!room) return null;
+        this.room = room;
+        // Apply developer timing changes live, keeping the fraction of the
+        // sampled interval already elapsed instead of rolling every frame.
+        if (this.phase === "calm") {
+            const gap = this.gapFrames();
+            if (gap !== this.gap) {
+                this.timer *= gap / this.gap;
+                this.gap = gap;
+            }
+        }
         this.time += frameScale;
         let message = null;
         this.timer -= frameScale;
@@ -136,13 +178,16 @@ export class Earthquake {
      */
     dropRock(ctx, aimed) {
         const { player, world, tileSize } = ctx;
+        const room = this.sealedRoom(ctx);
+        if (!room) return;
         const feet = feetOf(player);
+        const validTile = (col, row) => world.roomIds.get(col, row) === room.id && world.isFloor(col, row) && !world.isWall(col, row);
         let target = null;
-        if (aimed) target = { x: feet.x, y: feet.y };
+        if (aimed && validTile(Math.floor(feet.x / tileSize), Math.floor(feet.y / tileSize))) target = { x: feet.x, y: feet.y };
         for (let tries = 0; !target && tries < 20; tries++) {
             const col = Math.floor(feet.x / tileSize + (this.random() * 2 - 1) * 6);
             const row = Math.floor(feet.y / tileSize + (this.random() * 2 - 1) * 5);
-            if (world.isFloor(col, row) && !world.isWall(col, row)) {
+            if (validTile(col, row)) {
                 target = { x: (col + 0.5) * tileSize, y: (row + 0.5) * tileSize };
             }
         }
@@ -362,7 +407,7 @@ export class LavaRoom {
  * @returns {{earthquake: Earthquake|null, lavaRoom: LavaRoom|null}}
  */
 export function rollFloorHazards(world, tileSize, random = Math.random, canBeLava = () => true) {
-    const earthquake = random() < setting("earthquakeChance", 0.3) ? new Earthquake(random) : null;
+    const earthquake = random() < setting("earthquakeChance", 0.02) ? new Earthquake(random) : null;
     let lavaRoom = null;
     if (world.roomIds && random() < setting("lavaChance", 0.35)) {
         const options = world.rooms.filter(room => room.id !== 0 && canBeLava(room));

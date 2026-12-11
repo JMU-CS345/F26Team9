@@ -35,16 +35,18 @@ describe('Random boss order', () => {
             expect([...order].sort()).toEqual([0, 1, 2, 3]);
             sequences.add(order.join(','));
             const arenas = Array.from({length: 12}, (_, i) => bossArenaForTier(order, i + 1));
-            expect(arenas.slice(4, 8)).toEqual(arenas.slice(0, 4).map(a => a + 4));
-            expect(arenas.slice(8, 12)).toEqual(arenas.slice(0, 4));
-            for (let i = 1; i < arenas.length; i++) expect((arenas[i]-1)%4).not.toBe((arenas[i-1]-1)%4);
+            expect([9,10]).toContain(arenas[4]);
+            expect(arenas.slice(5, 8)).toEqual(arenas.slice(1, 4).map(a => a + 4));
+            expect(arenas[8]).toBe(arenas[0]);expect(arenas[9]).toBe(11);
+            expect(arenas.slice(10,12)).toEqual(arenas.slice(2,4));
+            for (let i = 1; i < arenas.length; i++) if(arenas[i]<=8&&arenas[i-1]<=8) expect((arenas[i]-1)%4).not.toBe((arenas[i-1]-1)%4);
         }
         expect(sequences.size).toBeGreaterThan(10);
     });
     it('keeps the arena, mob type, artwork and settings aligned independently of difficulty', () => {
         const order = [3, 2, 0, 1];
         for (let tier = 1; tier <= 8; tier++) {
-            const arena = bossArenaForTier(order, tier);
+            const arena = tier===5?order[0]+5:bossArenaForTier(order, tier);
             const f = fixture(tier, arena);
             const type = MINIBOSS_TYPES[(arena - 1) % 4];
             expect(f.room.templateId).toBe(floorBossRoom(arena).id);
@@ -70,8 +72,8 @@ describe('Random boss order', () => {
 });
 
 describe('Floor boss overhaul',()=>{
-    it('cycles eight arenas while retaining four boss types',()=>{
-        expect(new Set(FLOOR_BOSS_ROOMS.map(r=>r.id)).size).toBe(8);
+    it('retains eight normal arenas and adds three milestone arenas',()=>{
+        expect(new Set(FLOOR_BOSS_ROOMS.map(r=>r.id)).size).toBe(11);
         for(let tier=1;tier<=8;tier++){
             const f=fixture(tier);
             expect(f.room.templateId).toBe(floorBossRoom(tier).id);
@@ -117,7 +119,7 @@ describe('Floor boss overhaul',()=>{
                 if(f.shots.length||f.bombs.length)emitted=true;
                 moved ||= b.x!==start[0]||b.y!==start[1];
                 expect(f.shots.length<=b.pattern('cap',30)).toBeTrue();
-                expect(f.bombs.length<=4).toBeTrue();
+                expect(f.bombs.length<=b.pattern('bombCap',12)).toBeTrue();
                 expect(boxInRoom(f.world,b.roomId,b.getHitbox(),25)).toBeTrue();
                 expect(f.walls.overlaps(b.getHitbox())).toBeFalse();
                 if(b.state==='MOVE')break;
@@ -134,20 +136,20 @@ describe('Floor boss overhaul',()=>{
         try {
             expect(gameSettings.set(key,17)).toBeTrue();
             const saved=gameSettings.snapshot();gameSettings.reset(key);
-            expect(gameSettings.get(key)).toBe(40);
+            expect(gameSettings.get(key)).toBe(150);
             expect(gameSettings.import(saved)).toBeTrue();expect(gameSettings.get(key)).toBe(17);
             expect(gameSettings.get('Enemies.skeleton.health')).toBe(old['Enemies.skeleton.health']);
         } finally {gameSettings.import(old);}
     });
     it('registers separate configurable boss phase and projectile values',()=>{
         expect(gameSettings.get('Minibosses.skeleton.Patterns.phase')).toBeCloseTo(1/3,4);
-        expect(gameSettings.get('Minibosses.skeleton.Patterns.cap')).toBe(40);
-        expect(gameSettings.get('Minibosses.slime.Patterns.cap')).toBe(30);
+        expect(gameSettings.get('Minibosses.skeleton.Patterns.cap')).toBe(150);
+        expect(gameSettings.get('Minibosses.slime.Patterns.cap')).toBe(150);
     });
 });
 
 describe('Boss Testing shortcuts', () => {
-    it('registers eight confirmed shortcuts in the nested menu and routes to the correct tiers', () => {
+    it('registers thirteen confirmed shortcuts in the nested menu and routes to the correct tiers', () => {
         const calls = [];
         const settings = new GameSettings({});
         const storage = { getItem: () => null, setItem: () => {} };
@@ -162,14 +164,14 @@ describe('Boss Testing shortcuts', () => {
         expect(menu.pageRows.slice(0, 4).map(row => row.label)).toEqual([
             'Bone Warden', 'Goblin Siege Chief', 'Slime Hydra', 'Eclipse Bat'
         ]);
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 13; i++) {
             menu.selectedSetting = i;
             menu.handleInput('enter');
             expect(calls.length).toBe(i);
             menu.handleInput('enter');
             expect(calls[i]).toBe(i + 1);
         }
-        expect(calls.length).toBe(8);
+        expect(calls.length).toBe(13);
     });
     it('teleports safely into all eight fresh arena variants and activates their gates', () => {
         for (let tier = 1; tier <= 8; tier++) {

@@ -18,6 +18,7 @@ export class EnemyProjectile {
         this.radius = options.radius ?? (kind === "slime" ? 4 : 3) * this.size / 16;
         this.bounces = 0;
         this.distance = 0;
+        this.maxDistance = options.maxDistance ?? (kind === "slime" ? Infinity : 220);
         this.life = options.life ?? (kind === "slime" ? 200 : 80);
         this.frame = 0;
         this.spinRate = options.spinRate ?? 18;
@@ -88,7 +89,7 @@ export class EnemyProjectile {
                 }
             }
             this.distance += step;
-            if (this.kind !== "slime" && this.distance >= 220) this.done = true;
+            if (this.distance >= this.maxDistance) this.done = true;
         }
     }
 

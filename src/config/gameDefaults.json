@@ -321,7 +321,7 @@
   "Minibosses.skeleton.Patterns.projectileSpeed": 1.66,
   "Minibosses.skeleton.Patterns.projectileSize": 14,
   "Minibosses.skeleton.Patterns.brightness": 1.435,
-  "Minibosses.skeleton.Patterns.cap": 40,
+  "Minibosses.skeleton.Patterns.cap": 150,
   "Minibosses.skeleton.Patterns.spread": 0.9,
   "Minibosses.skeleton.Patterns.wavePause": 15
 }

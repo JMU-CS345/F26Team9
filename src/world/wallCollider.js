@@ -41,6 +41,19 @@ export class WallCollider {
         }
     }
 
+    /** Remove a temporary boss construct from both gate indexes. */
+    removeGate(gate) {
+        gate.closed=false;
+        const index=this.gates.indexOf(gate);
+        if(index>=0)this.gates.splice(index,1);
+        for(const [col,row] of gate.tiles){
+            const key=row*this.world.cols+col, list=this.gatesByTile.get(key);
+            if(!list)continue;
+            const i=list.indexOf(gate);if(i>=0)list.splice(i,1);
+            if(!list.length)this.gatesByTile.delete(key);
+        }
+    }
+
     /** @returns {boolean} True if a closed gate covers the tile. */
     gateBlocks(col, row) {
         if (col < 0 || row < 0 || col >= this.world.cols || row >= this.world.rows) return false;
