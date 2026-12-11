@@ -18,6 +18,18 @@
     [1214, 1388], [1227, 1389], [2233, 1483], [2230, 1497], [2228, 1511], [1089, 1562], [1101, 1567], [1092, 1571],
     [2047, 1594], [2056, 1595], [2119, 1626], [2124, 1638], [1902, 1732], [1892, 1746], [1882, 1760]
   ],
+  "questSpots": [
+    {"id": "windmill", "where": "in the wheat field by the old windmill", "x": 2737, "y": 267},
+    {"id": "tower", "where": "up on the round lookout platform", "x": 562, "y": 562},
+    {"id": "eastfarm", "where": "behind the farmhouse across the river", "x": 2827, "y": 937},
+    {"id": "docks", "where": "down on the river docks", "x": 2302, "y": 1492},
+    {"id": "swwoods", "where": "in the southwest woods past the pond", "x": 407, "y": 2202},
+    {"id": "nepath", "where": "at the end of the northeast trail", "x": 2222, "y": 342},
+    {"id": "gazebo", "where": "by the gazebo south of the pond", "x": 822, "y": 2042},
+    {"id": "sepath", "where": "along the southeast trail over the river", "x": 2792, "y": 2052},
+    {"id": "nwfield", "where": "in the clearing in the northwest woods", "x": 222, "y": 267},
+    {"id": "westend", "where": "at the far west edge of town", "x": 182, "y": 1337}
+  ],
   "villagers": [
     {"type": "guard", "name": "Guard Tobin", "x": 1440, "y": 300, "wander": 50},
     {"type": "guard", "name": "Guard Brann", "x": 1560, "y": 300, "wander": 50},

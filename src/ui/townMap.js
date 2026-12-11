@@ -141,6 +141,8 @@ export class TownMap {
         this.expanded = false;
         this.canvas = null;
         this.destinations = townDestinations(town);
+        // The current side quest's target, {icon, x, y} in world pixels, or null. Set each frame.
+        this.questMarker = null;
         this.cols = Math.ceil(town.width / TownMap.CELL);
         this.rows = Math.ceil(town.height / TownMap.CELL);
     }
@@ -212,15 +214,18 @@ export class TownMap {
         const icon = this.expanded ? 18 : 16;
         const half = icon / 2 + 2;
         const box = { left: mapX + half, top: mapY + half, right: mapX + mapW - half, bottom: mapY + mapH - half };
-        const spots = this.destinations.map(place =>
+        const places = this.questMarker ? [...this.destinations, { ...this.questMarker, quest: true, label: "Quest" }]
+            : this.destinations;
+        const spots = places.map(place =>
             clampToBox(ox + place.x / TownMap.CELL * scale, oy + place.y / TownMap.CELL * scale, box));
         spreadOut(spots, box, half * 2 + 1);
-        this.destinations.forEach((place, i) => {
+        places.forEach((place, i) => {
             const spot = spots[i];
-            const alpha = spot.inside ? 255 : 170;
+            // The quest marker stays bright, even pinned to the edge, with a gold frame.
+            const alpha = spot.inside || place.quest ? 255 : 170;
             const x = Math.round(spot.x), y = Math.round(spot.y);
-            stroke(UI.edge);
-            strokeWeight(1);
+            stroke(place.quest ? [235, 200, 110] : UI.edge);
+            strokeWeight(place.quest ? 2 : 1);
             fill(20, 18, 26, alpha * 0.85);
             rect(x - half, y - half, half * 2, half * 2, 3);
             if (!drawArt(place.icon, 0, 0, 1, 1, x - icon / 2, y - icon / 2, icon, icon, alpha)) {
