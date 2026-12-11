@@ -129,6 +129,12 @@ let gameOver = null;
 let shop = null;
 // Permanent upgrades, bought with XP and kept through death and between runs.
 let upgrades;
+let soundMap = {
+    fire_bolt: "fireball",
+    mind_spike: "mind",
+    stone_shot: "boulder",
+    heal_spell: "heal"
+};
 
 // The town hub: its layout, its art, and the files they load from.
 let town;
@@ -1667,8 +1673,8 @@ function keyPressed(event) {
             applyGear(player, inventory);
             const item = inventory.getAssigned(pressedKey);
             if (item && spellCaster.knows(item.id)) {
+                playSound(soundMap[item.id]);
                 if (!spellCaster.cast(item.id, player, null, encounter ? encounter.targets(enemies) : enemies)) {
-                    playSound(item.id === "fire_bolt");
                     hotkeyMessage = spellCaster.cooldownRemaining(item.id) > 0
                         ? item.name + " is recharging"
                         : "Not enough mana for " + item.name;
