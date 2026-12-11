@@ -40,7 +40,7 @@ import { createVaults } from "./world/vault.js";
 import { applyGear, useItem, itemSetting } from "./combat/itemEffects.js";
 import { Intro, loadIntroImages } from "./ui/intro.js";
 import { chooseBossRoom, inRoom, playerAsTarget, minibossReward } from "./entities/miniboss.js";
-import { spawnFloorBoss, BOSS_ART_PATHS, bossTestingRows } from "./entities/floorBoss.js";
+import { spawnFloorBosses, BOSS_ART_PATHS, bossTestingRows } from "./entities/floorBoss.js";
 import { Town } from "./world/town.js";
 import { TownRenderer } from "./world/townRenderer.js";
 import { FloorChoice } from "./ui/floorChoice.js";
@@ -81,6 +81,7 @@ let enemySpriteSheet;
 let enemyItemSprites = {};
 let enemyProjectiles = [];
 let enemyBombs = [];
+function clearEnemyBombs(){for(const bomb of enemyBombs)bomb.dispose?.();enemyBombs=[];}
 let xpDrops = [];
 let enemySprites;
 let enemies = [];
@@ -133,6 +134,7 @@ let bossesDefeated = 0;
 let bossOrder = shuffleBossOrder();
 // This level's miniboss and the room it guards.
 let boss = null;
+let floorBosses = [];
 let bossRoom = null;
 // Spells the miniboss casts. Kept apart from the player's caster, because
 // these effects hit the player instead of enemies.
@@ -240,8 +242,8 @@ function preload() {
     tileSheets = {
         floor: loadImage("src/assets/tiles/floor-tiles.png"),
         wall: loadImage("src/assets/tiles/wall_tiles_final.png"),
-        bossFloors: Array.from({length:8},(_,i)=>loadImage(`src/assets/bosses/floor-${i}.png`)),
-        bossMotifs: Array.from({length:8},(_,i)=>loadImage(`src/assets/bosses/motif-${i}.png`))
+        bossFloors: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/floor-${i}.png`)),
+        bossMotifs: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/motif-${i}.png`))
     };
     loadItemIcons(ITEM_CATALOG);
     townAssets = {
@@ -377,7 +379,7 @@ function createWorld(skipEntrance = false, testArena = null) {
     const chestCount = MIN_CHESTS + Math.floor(random() * (MAX_CHESTS - MIN_CHESTS + 1));
     const started=performance.now();
     const roomCount = roomCountForLevel(dungeonValue("roomCount",12), dungeonValue("roomGrowth",1.1), dungeonLevel);
-    const bossTier = bossesDefeated + 1;
+    const bossTier = dungeonLevel;
     const bossArena = testArena ?? bossArenaForTier(bossOrder, bossTier);
     world = generateTemplateWorld(seed, { bossTier, bossArena, roomCount, chestCount, chestScale: dungeonValue("chestScale", 0.75), extended: true });
     if (!world) throw new Error("Could not generate a dungeon with the required boss route");
@@ -392,11 +394,13 @@ function createWorld(skipEntrance = false, testArena = null) {
     // The miniboss occupies its dedicated arena beyond the mandatory combat rooms.
     bossRoom = chooseBossRoom(world);
     boss = null;
+    floorBosses = [];
     if (bossRoom) {
         enemies = enemies.filter(enemy =>
             !inRoom(bossRoom, enemy.x + enemy.size / 2, enemy.y + enemy.size / 2, TILE_SIZE));
-        boss = spawnFloorBoss(world, bossRoom, TILE_SIZE, enemySprites, bossesDefeated + 1, random, gameSettings);
-        enemies.push(boss);
+        floorBosses = spawnFloorBosses(world, bossRoom, TILE_SIZE, enemySprites, bossTier, random, gameSettings);
+        boss = floorBosses[0];
+        enemies.push(...floorBosses);
     }
     specialRooms = new SpecialRooms(world, TILE_SIZE, boss?.type ?? "goblin");
     // Some floors quake, and some have a room where the floor turns to lava.
@@ -420,7 +424,7 @@ function createWorld(skipEntrance = false, testArena = null) {
         room => !combatRoom(room) && room !== bossRoom && !["Miniboss", "Boss entrance", "Dungeon exit"].includes(room.category),
         usedTiles);
     enemyProjectiles = [];
-    enemyBombs = [];
+    clearEnemyBombs();
     xpDrops = [];
 
     // Each torch hangs just below the wall line of its tile, flickering out of sync.
@@ -457,6 +461,7 @@ function startTutorial() {
     enemies = tutorial.enemies;
     inTown = false;
     boss = bossRoom = specialRooms = dungeonEntrance = hallwayDoors = null;
+    floorBosses = [];
     earthquake = lavaRoom = riddleStatue = null;
     vaults = []; chests = []; xpDrops = []; enemyBombs = []; enemyProjectiles = [];
     torches = world.torches.map(({col,row},i) => new Torch((col+.5)*TILE_SIZE,(row+.5)*TILE_SIZE+10,i*37));
@@ -519,9 +524,10 @@ function enterTown() {
     vaults = [];
     chests = [];
     enemyProjectiles = [];
-    enemyBombs = [];
+    clearEnemyBombs();
     xpDrops = [];
     boss = null;
+    floorBosses = [];
     bossRoom = null;
     torches = town.lanterns;
     // Spells still flying in the dungeon must not carry over.
@@ -587,7 +593,7 @@ function loadDungeon() {
 // Gate tiles occlude light only when their state changes, not on every frame.
 function refreshGateLighting() {
     if (!walls?.gates || !lighting || inTown) return;
-    const state=walls.gates.map(gate=>gate.closed?'1':'0').join('');
+    const state=walls.gates.map(gate=>gate.dynamic?`${gate.tiles[0].join(',')}:${Number(gate.closed)}`:gate.closed?'1':'0').join('|');
     if (state===gateLightState) return;
     gateLightState=state;
     lighting.updateGateTiles(world, walls.gates);
@@ -621,6 +627,7 @@ function dropXp(dead) {
     if (dead.isBoss && enemies.some(e=>e!==dead && e.roomId===dead.roomId && e.isAlive())) return;
     dead.rewarded = true;
     if (dead.isBoss) {
+        for(const member of floorBosses)member.rewarded=true;
         defeatBoss(dead);
         return;
     }
@@ -650,21 +657,24 @@ const ARRIVE_FRAMES = 45;
  */
 function defeatBoss(dead) {
     if (encounter?.clearIfEmpty(enemies)) {
+        earthquake?.cancel();
         enemyProjectiles = [];
-        enemyBombs = [];
+        clearEnemyBombs();
         // Do not mutate the caster being iterated by a spell update.
         bossCaster.effects = [];
         refreshGateLighting();
     }
-    const reward = minibossReward(dead.tier, dead);
+    const reward = floorBosses.map(member=>minibossReward(member.tier,member)).reduce((sum,r)=>({xp:sum.xp+r.xp,gold:sum.gold+r.gold}),{xp:0,gold:0});
     // Given straight away, since the player leaves before pickups could be collected.
     player.stats.gainExperience(reward.xp);
     inventory.addGold(reward.gold);
     bossesDefeated++;
     earnBattlePassXp(reward.xp);
-    gateMessage = dead.name + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
+    const encounterName=floorBosses.length===2?(floorBosses[0].milestone==="frost"?"Twin Wardens":"Abyssal Twins"):dead.name;
+    gateMessage = encounterName + " defeated!   +" + reward.xp + " XP   +" + reward.gold + " gold";
     specialRooms.unlocked = true;
     hallwayDoors.unlockExit();
+    if(dead.tier===10)gateMessage="Dungeon conquered! "+gateMessage;
     showMessage(gateMessage + " — Exit unlocked!", 240);
 }
 
@@ -955,21 +965,23 @@ function drawDungeonLevel() {
 
 /** The miniboss's name and health across the top while the player is in its room. */
 function drawBossBar() {
-    if (!boss || !boss.isAlive() || !bossRoom) return;
+    if (!floorBosses.some(b=>b.isAlive()) || !bossRoom) return;
     if (!inRoom(bossRoom, player.x + player.size / 2, player.y + player.size / 2, TILE_SIZE)) return;
     const barWidth = Math.min(420, gameplayWidth() - 40);
     const x = (gameplayWidth() - barWidth) / 2;
-    const y = 50;
     push();
+    for(const [index,boss] of floorBosses.entries()){
+    const y = 50+index*38;
     noStroke();
     fill(235);
     textAlign(CENTER, BOTTOM);
     textSize(15);
-    text(boss.name + "  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : ""), gameplayWidth() / 2, y - 4);
+    text(boss.name + (boss.milestone==="architect"?" — Stage "+["I","II","III"][boss.stage-1]:"  (Tier " + boss.tier + ")" + (boss.enraged ? "  - Enraged!" : "")), gameplayWidth() / 2, y - 4);
     fill(20, 18, 26, 220);
     rect(x, y, barWidth, 14, 4);
     fill(boss.enraged ? 230 : 190, 45, 55);
     rect(x + 2, y + 2, (barWidth - 4) * boss.health / boss.maxHealth, 10, 3);
+    }
     pop();
 }
 
@@ -1186,9 +1198,10 @@ function addDebugControls() {
         { label: "Kill All Enemies (includes boss)", confirm: true, priority: 0, action: () => {
             if (!activeDungeon()) { showMessage("Only available in an active dungeon", 120); return; }
             enemyProjectiles = [];
-            enemyBombs = [];
+            clearEnemyBombs();
             bossCaster.effects = [];
             const count = killAllEnemies(enemies, encounter, dropXp);
+            earthquake?.cancel();
             refreshGateLighting();
             showMessage(`Removed ${count} enemies`, 120);
         } }
@@ -1240,6 +1253,7 @@ function teleportToRiddleStatue() {
     player.y += riddleStatue.y + 14 - (box.y + box.h / 2);
     player.stop();
     player.clearKnockback();
+    earthquake?.cancel();
     lastSafePosition = { x: player.x, y: player.y };
     lightOrb.snapTo(player, walls);
     camera.snapTo(player.x + player.size / 2, player.y + player.size / 2);
@@ -1247,13 +1261,15 @@ function teleportToRiddleStatue() {
 }
 
 function teleportToBossRoom() {
-    if (!teleportPlayerToBossRoom(world, walls, TILE_SIZE, encounter, bossRoom, boss,
+    if (!teleportPlayerToBossRoom(world, walls, TILE_SIZE, encounter, bossRoom, floorBosses.find(b=>b.isAlive()),
         player, enemies, Boolean(dungeonValue("sealDoors", 1)))) {
         showMessage("No safe boss teleport position", 120);
         return false;
     }
+    for(const b of floorBosses)b.resetAttack();
+    earthquake?.cancel();
     enemyProjectiles = [];
-    enemyBombs = [];
+    clearEnemyBombs();
     bossCaster.effects = [];
     spellCaster.effects = [];
     refreshGateLighting();
@@ -1271,7 +1287,7 @@ function startSpellTest() {
     if (!spellTest) {
         spellTest={ inventory:beginTestInventory(inventory), stats:{...player.stats}, x:player.x,y:player.y,
             magicBuffs:player.magicBuffs,xpRooms:player.xpRooms,fortuneRooms:player.fortuneRooms,trinity:player.trinity, speedBoostFrames:player.speedBoostFrames,shieldFrames:player.shieldFrames,
-            world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
+            world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,floorBosses,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
             enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,
             effects:spellCaster.effects,cooldowns:spellCaster.cooldowns,cooldownTotals:spellCaster.cooldownTotals,
             bossEffects:bossCaster.effects,bossCooldowns:bossCaster.cooldowns,dungeonLevel,bossesDefeated };
@@ -1279,6 +1295,7 @@ function startSpellTest() {
     world=createSpellTestWorld();worldRenderer.build(world,0,0);walls=new WallCollider(world,TILE_SIZE);
     encounter=new RoomEncounter(world,TILE_SIZE,walls);
     inTown=false;dungeonEntrance=hallwayDoors=boss=bossRoom=specialRooms=earthquake=lavaRoom=riddleStatue=null;
+    floorBosses=[];
     enemies=[];enemyProjectiles=[];enemyBombs=[];xpDrops=[];chests=[];vaults=[];
     for(let i=0;i<8;i++){
         const type=ENEMY_TYPES[i%ENEMY_TYPES.length], col=5+(i%4)*5,row=6+Math.floor(i/4)*4;
@@ -1306,7 +1323,7 @@ function exitSpellTest() {
     restoreTestInventory(inventory,old.inventory);Object.assign(player.stats,old.stats);
     player.x=old.x;player.y=old.y;player.magicBuffs=old.magicBuffs;player.xpRooms=old.xpRooms;player.fortuneRooms=old.fortuneRooms;player.trinity=old.trinity;
     player.speedBoostFrames=old.speedBoostFrames;player.shieldFrames=old.shieldFrames;player.stop();player.clearKnockback();
-    ({world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
+    ({world,walls,encounter,dungeonEntrance,hallwayDoors,dungeonMap,boss,floorBosses,bossRoom,specialRooms,earthquake,lavaRoom,riddleStatue,inTown,
         enemies,enemyProjectiles,enemyBombs,xpDrops,torches,chests,vaults,lastSafePosition,lastClearedRoom,dungeonLevel,bossesDefeated}=old);
     spellCaster.effects=old.effects;spellCaster.cooldowns=old.cooldowns;spellCaster.cooldownTotals=old.cooldownTotals;spellCaster.walls=walls;
     bossCaster.effects=old.bossEffects;bossCaster.cooldowns=old.bossCooldowns;bossCaster.walls=walls;
@@ -1317,8 +1334,9 @@ function exitSpellTest() {
 }
 
 /** Developer-only fresh encounter, keeping the selected floor and boss tier in sync. */
-function startBossTest(tier) {
+function startBossTest(slot) {
     if (spellTest) exitSpellTest();
+    const tier=slot<=8?slot:slot<=10?5:10;
     if (gameOver || floorChoice || gateTimer || shop || sodaAd) {
         showMessage("Finish the current transition before testing a boss", 120);
         return;
@@ -1331,7 +1349,8 @@ function startBossTest(tier) {
     bossCaster.cooldowns = {};
     player.speedBoostFrames = 0;
     player.shieldFrames = 0;
-    createWorld(true, tier);
+    createWorld(true, Math.min(slot,11));
+    if(slot>=12){boss.stage=slot-10;boss.health=boss.maxHealth*(slot===12?.69:.34);}
     arriveTimer = 0;
     if (teleportToBossRoom()) showMessage("Boss Testing: " + boss.name, 180);
 }
@@ -1759,10 +1778,10 @@ function drawFrame() {
             encounter.enter(player,Boolean(tutorial || dungeonValue("sealDoors",1)));
         }
         if (encounter && previousRoom !== encounter.activeRoom) {
-            if (previousRoom===bossRoom) boss?.resetAttack();
+            if (previousRoom===bossRoom) for(const b of floorBosses)b.resetAttack();
             if (encounter.activeRoom) lightOrb.snapTo(player,walls);
             enemyProjectiles = [];
-            enemyBombs = [];
+            clearEnemyBombs();
             bossCaster.effects = [];
         }
         const activeEnemies = encounter ? encounter.targets(enemies) : enemies;
@@ -1832,7 +1851,7 @@ function drawFrame() {
         }
         bossCaster.update(hostileFrames, worldWidth(), worldHeight(), [bossTarget]);
         if (earthquake) {
-            const quakeMessage = earthquake.update(frameScale, { player, enemies: activeEnemies, world, tileSize: TILE_SIZE, camera });
+            const quakeMessage = earthquake.update(frameScale, { player, enemies: activeEnemies, world, tileSize: TILE_SIZE, camera, room: encounter?.activeRoom });
             if (quakeMessage) showMessage(quakeMessage, 150);
             // Falling rocks can finish enemies off; they still drop their XP.
             for (const enemy of activeEnemies) if (!enemy.isAlive() && !enemy.rewarded) dropXp(enemy);
@@ -1847,13 +1866,14 @@ function drawFrame() {
             for(const e of enemies)if(e.roomId===completedRoom.id&&e.friendly&&e.isAlive()){e.friendly=false;e.takeDamage(e.health);dropXp(e);}
         }
         if (encounter?.clearIfEmpty(enemies)) {
+            earthquake?.cancel();
             if(completedRoom&&!tutorial){lastClearedRoom=completedRoom;player.xpRooms=Math.max(0,(player.xpRooms??0)-1);player.fortuneRooms=Math.max(0,(player.fortuneRooms??0)-1);}
             enemyProjectiles = [];
-            enemyBombs = [];
+            clearEnemyBombs();
             bossCaster.effects = [];
-            if (completedRoom?.category==="Miniboss" && boss && !boss.rewarded) {
-                if (boss.isAlive()) boss.takeDamage(boss.health);
-                dropXp(boss);
+            if (completedRoom?.category==="Miniboss") {
+                const defeated = floorBosses.find(b => !b.isAlive() && !b.rewarded);
+                if (defeated) dropXp(defeated);
             }
         }
         for (const drop of xpDrops) drop.update(player, frameScale, walls, world.rooms);
@@ -1936,7 +1956,8 @@ function drawFrame() {
     }
     for (const bomb of enemyBombs) {
         const r = Math.max(bomb.radius, bomb.size / 2);
-        if (visible(bomb.x - r, bomb.y - r, r * 2, r * 2)) bomb.display(enemyItemSprites);
+        const dx=Math.cos(bomb.angle??0)*(bomb.length??0),dy=Math.sin(bomb.angle??0)*(bomb.length??0);
+        if (visible(bomb.x+Math.min(0,dx)-r,bomb.y+Math.min(0,dy)-r,Math.abs(dx)+r*2,Math.abs(dy)+r*2)) bomb.display(enemyItemSprites);
     }
     // Villagers, critters, and lantern posts further up the screen than the player are drawn behind them.
     const playerFeet = player.getHitbox().y + player.hitbox.h / 2;
@@ -1975,9 +1996,9 @@ function drawFrame() {
     spellCaster.display(view);
     if(!inTown)drawEquipmentEffects(player,inventory,walls);
     bossCaster.display(view);
-    earthquake?.display();
+    if (earthquake?.sealedRoom({room: encounter?.activeRoom, player, world, tileSize: TILE_SIZE})) earthquake.display();
     riddleStatue?.displayGlow();
-    if (boss && encounter?.activeRoom===bossRoom) boss.displayWarnings();
+    if (encounter?.activeRoom===bossRoom) for(const b of floorBosses)if(b.isAlive())b.displayWarnings();
     lightOrb.display();
     sodaBubbles.display();
     if(encounter) encounter.displayDebug(dungeonValue("showRooms",0),dungeonValue("showMarkers",0),dungeonValue("showCorridors",0));
@@ -2111,7 +2132,7 @@ function getLights() {
     const orbLights = lightOrb.getLights().map(light => tuneLight(light,
         gameSettings.get("Lighting.orbBrightness"), gameSettings.get("Lighting.orbRadius")*(1+(player.gearLight??0))));
     return [...orbLights, ...spellCaster.getLights(), ...bossCaster.getLights(),
-        ...(boss ? boss.getLights() : []),
+        ...floorBosses.flatMap(b=>b.getLights()),
         ...(inTown ? villagers.flatMap(villager => villager.getLights()) : [])].map(toScreen)
         .concat(torchLights);
 }

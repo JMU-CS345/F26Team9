@@ -22,20 +22,20 @@ function fakeEnemy(options = {}) {
 
 // A 10x10 open floor where every tile belongs to room 1.
 const openWorld = {
-    rooms: [{ id: 0, x: 0, y: 0, w: 1, h: 1 }, { id: 1, x: 0, y: 0, w: 10, h: 10 }],
+    rooms: [{ id: 0, x: 0, y: 0, w: 1, h: 1 }, { id: 1, x: 0, y: 0, w: 10, h: 10, state: "active", gates: [{ closed: true }] }],
     roomIds: { get: (c, r) => (c >= 0 && r >= 0 && c < 10 && r < 10 ? 1 : -1) },
     isFloor: (c, r) => c >= 0 && r >= 0 && c < 10 && r < 10,
     isWall: () => false
 };
 
 function runQuakeUntil(quake, ctx, phase) {
-    for (let i = 0; i < 5000 && quake.phase !== phase; i++) quake.update(1, ctx);
+    for (let i = 0; i < 12000 && quake.phase !== phase; i++) quake.update(1, ctx);
 }
 
 describe("Earthquake floors", function () {
     it("warns, then shakes, then calms down again", function () {
         const quake = new Earthquake(() => 0.5);
-        const ctx = { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE };
+        const ctx = { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE, room: openWorld.rooms[1] };
         runQuakeUntil(quake, ctx, "warning");
         expect(quake.phase).toBe("warning");
         for (let i = 0; i < QUAKE_WARNING_FRAMES; i++) quake.update(1, ctx);
@@ -47,14 +47,14 @@ describe("Earthquake floors", function () {
     it("shakes the camera", function () {
         const quake = new Earthquake(() => 0.5);
         const camera = jasmine.createSpyObj("camera", ["shake"]);
-        runQuakeUntil(quake, { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE, camera }, "shaking");
+        runQuakeUntil(quake, { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE, room: openWorld.rooms[1], camera }, "shaking");
         expect(camera.shake).toHaveBeenCalled();
     });
 
     it("stuns enemies, and bosses for less time", function () {
         const quake = new Earthquake(() => 0.5);
         const grunt = fakeEnemy(), boss = fakeEnemy({ isBoss: true });
-        runQuakeUntil(quake, { player: fakePlayer(), enemies: [grunt, boss], world: openWorld, tileSize: TILE }, "shaking");
+        runQuakeUntil(quake, { player: fakePlayer(), enemies: [grunt, boss], world: openWorld, tileSize: TILE, room: openWorld.rooms[1] }, "shaking");
         expect(grunt.stunFrames).toBeGreaterThan(STUN_FRAMES - 2);
         expect(boss.stunFrames).toBeLessThanOrEqual(STUN_FRAMES / 2);
     });
@@ -65,7 +65,7 @@ describe("Earthquake floors", function () {
         quake.stun([enemy]);
         expect(quake.stunned).toContain(enemy);
         enemy.stunFrames = 0;
-        quake.update(1, { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE });
+        quake.update(1, { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE, room: openWorld.rooms[1] });
         expect(quake.stunned).not.toContain(enemy);
     });
 
@@ -79,7 +79,7 @@ describe("Earthquake floors", function () {
     it("drops rocks that hurt a player who stands still", function () {
         const quake = new Earthquake(() => 0.5);
         const player = fakePlayer();
-        const ctx = { player, enemies: [], world: openWorld, tileSize: TILE };
+        const ctx = { player, enemies: [], world: openWorld, tileSize: TILE, room: openWorld.rooms[1] };
         runQuakeUntil(quake, ctx, "shaking");
         for (let i = 0; i < QUAKE_SHAKE_FRAMES + ROCK_FALL_FRAMES; i++) quake.update(1, ctx);
         expect(player.damage).toBeGreaterThan(0);
@@ -87,7 +87,7 @@ describe("Earthquake floors", function () {
 
     it("rocks only land on floor tiles", function () {
         const quake = new Earthquake(Math.random);
-        const ctx = { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE };
+        const ctx = { player: fakePlayer(), enemies: [], world: openWorld, tileSize: TILE, room: openWorld.rooms[1] };
         for (let i = 0; i < 30; i++) quake.dropRock(ctx, false);
         for (const rock of quake.rocks) {
             expect(openWorld.isFloor(Math.floor(rock.x / TILE), Math.floor(rock.y / TILE))).toBeTrue();

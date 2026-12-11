@@ -47,7 +47,7 @@ export function killAllEnemies(enemies, encounter, onBossDefeat) {
     let count = removeOrdinaryEnemies(enemies);
     const bosses = enemies.filter(enemy => enemy.isBoss && !enemy.rewarded);
     for (const boss of bosses) {
-        if (boss.isAlive()) { boss.takeDamage(boss.health); count++; }
+        if (boss.isAlive()) { boss.takeDamage(boss.health, {debugKill:true}); count++; }
     }
     encounter?.clearIfEmpty(enemies);
     for (const boss of bosses) {
