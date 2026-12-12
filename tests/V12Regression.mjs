@@ -93,7 +93,7 @@ for(let i=0;i<20;i++)settings.changeSetting(1);assert.equal(settings.brightness,
 settings.displayBrightness();assert.equal(canvas.style.filter,"brightness(150%)");
 assert.equal(new Menu().brightness,150);
 for(let i=0;i<30;i++)settings.changeSetting(-1);assert.equal(settings.brightness,50);
-settings.handleInput("s");settings.handleInput("s");assert.equal(settings.settings[settings.selectedSetting],"Gameplay Controls");
+while(settings.settings[settings.selectedSetting]!=="Gameplay Controls"&&settings.selectedSetting<settings.settings.length-1)settings.handleInput("s");assert.equal(settings.settings[settings.selectedSetting],"Gameplay Controls");assert.equal(settings.activeAction(),"controls");
 const controls=new GameplayControls();controls.show(true);assert.ok(controls.handleKey("tab"));assert.ok(!controls.isOpen);
 controls.show(true);assert.ok(controls.handleKey(" "));assert.ok(!controls.isOpen);
 controls.show();controls.handleKey("tab");assert.ok(controls.isOpen);

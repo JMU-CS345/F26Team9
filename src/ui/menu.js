@@ -3,6 +3,8 @@ import { UI, pixelPanel, pixelSlider, pixelBox, selectionArrow, fitMenu, menuPoi
 import { PremiumStore, PREMIUM_OFFERS } from "./premiumStore.js";
 import { TIER_COUNT } from "../progression/battlePass.js";
 import { TEXT_SCALES, setTextScale, fitText } from "./textScale.js";
+import { accessibility, SHAKE_LEVELS, AIM_MARKERS } from "../config/accessibility.js";
+import { KeyBindingsScreen } from "./keyBindingsScreen.js";
 
 // Brighter gold for highlights, from the Premium Store and Battle Pass.
 const GOLD = [235, 200, 110];
@@ -13,7 +15,8 @@ const GOLD = [235, 200, 110];
  *   town, the Battle Pass, and the Premium Store.
  * - Character: the player's class and stats.
  * - Controls: every key in the game.
- * - Settings: sound, brightness and text size.
+ * - Settings: sound, brightness, text size, and the accessibility options
+ *   (screen shake, aim marker and key bindings).
  * Everything works with the keyboard alone (Q/E tabs, A/D or W/S to move,
  * SPACE to choose) or the mouse alone (click tabs, arrows, cards and rows).
  */
@@ -31,7 +34,8 @@ export class Menu {
         this.tab = "Adventure";
 
         // Rows of the Settings tab, from top to bottom.
-        this.settings = ["Sound", "Brightness", "Text Size", "Gameplay Controls", "Reset Game Progress"];
+        this.settings = ["Sound", "Brightness", "Text Size", "Screen Shake", "Aim Marker",
+            "Key Bindings", "Gameplay Controls", "Reset Game Progress"];
         this.selectedSetting = 0;
 
         // Cards of the Adventure tab, from left to right.
@@ -55,6 +59,10 @@ export class Menu {
 
         // Battle Pass screen; the game sets this, since it needs the inventory.
         this.battlePass = null;
+
+        // Accessibility options, saved separately (see config/accessibility.js).
+        this.accessibility = accessibility;
+        this.keyBindingsScreen = new KeyBindingsScreen(accessibility.keys, () => accessibility.save());
 
         // Available text sizes.
         this.textSizes = ["Small", "Medium", "Large"];
@@ -85,6 +93,7 @@ export class Menu {
         } else {
             // Save settings when closing the menu.
             this.store.isOpen = false;
+            this.keyBindingsScreen.close();
             this.battlePass?.close();
             this.saveSettings();
         }
@@ -95,6 +104,7 @@ export class Menu {
         if (!Menu.TABS.includes(name)) return;
         this.tab = name;
         this.draggingSlider = null;
+        this.keyBindingsScreen.close();
     }
 
     /** Switches to the tab to the left (-1) or right (1), wrapping around. */
@@ -119,7 +129,11 @@ export class Menu {
         if (!this.isOpen) return null;
         if (this.tab === "Adventure") return ["travel", "battlepass", "store"][this.selectedCard];
         if (this.tab !== "Settings") return null;
-        return [null, null, null, "controls", "resetProgress"][this.selectedSetting] ?? null;
+        return {
+            "Key Bindings": "keybindings",
+            "Gameplay Controls": "controls",
+            "Reset Game Progress": "resetProgress"
+        }[this.settings[this.selectedSetting]] ?? null;
     }
 
     /**
@@ -179,26 +193,12 @@ export class Menu {
      * @param {number} direction - -1 to decrease, 1 to increase.
      */
     changeSetting(direction) {
-        // Sound: Adjust by 5%.
-        if (this.selectedSetting === 0) {
-            this.sound = Math.max(
-                0, Math.min(100, this.sound + direction * 5)
-            );
-        }
-
-        // Brightness: Adjust by 5%.
-        if (this.selectedSetting === 1) {
-            this.brightness = Math.max(
-                50, Math.min(150, this.brightness + direction * 5)
-            );
-        }
-
-        // Text Size: Small, Medium, or Large.
-        if (this.selectedSetting === 2) {
-            this.textSizeIndex = Math.max(
-                0, Math.min(2, this.textSizeIndex + direction)
-            );
-        }
+        const name = this.settings[this.selectedSetting];
+        if (name === "Sound") this.sound = Math.max(0, Math.min(100, this.sound + direction * 5));
+        if (name === "Brightness") this.brightness = Math.max(50, Math.min(150, this.brightness + direction * 5));
+        if (name === "Text Size") this.textSizeIndex = Math.max(0, Math.min(2, this.textSizeIndex + direction));
+        if (name === "Screen Shake") this.accessibility.stepShake(direction);
+        if (name === "Aim Marker") this.accessibility.stepAimMarker(direction);
 
         // Apply changes immediately.
         this.applySettings();
@@ -308,7 +308,27 @@ export class Menu {
 
     /** Vertical center of a row on the Settings tab. */
     rowY(i) {
-        return height / 2 - 160 + i * 72;
+        return height / 2 - 180 + i * 52;
+    }
+
+    /**
+     * The choice buttons of a row with named options, or null for other rows.
+     * @returns {{labels: string[], active: number, pick: function(number)}|null}
+     */
+    rowOptions(name) {
+        if (name === "Text Size") return { labels: this.textSizes, active: this.textSizeIndex,
+            pick: j => { this.textSizeIndex = j; this.applySettings(); this.saveSettings(); } };
+        if (name === "Screen Shake") return { labels: SHAKE_LEVELS.map(l => l.name), active: this.accessibility.shakeIndex,
+            pick: j => this.accessibility.setShake(j) };
+        if (name === "Aim Marker") return { labels: AIM_MARKERS.map(m => m.name), active: this.accessibility.aimMarkerIndex,
+            pick: j => this.accessibility.setAimMarker(j) };
+        return null;
+    }
+
+    /** Position and width of option button j of a row with `count` buttons. */
+    optionBox(j, count, rowY) {
+        const w = count > 3 ? 70 : 90, step = w + (count > 3 ? 5 : 10);
+        return { x: width / 2 - 65 + j * step, y: rowY - 17, w, h: 34 };
     }
 
     /** Where the panel, tabs, cards and arrows are, in unscaled menu coordinates. */
@@ -338,7 +358,7 @@ export class Menu {
      *   "close" when the game should act on the click, otherwise null.
      */
     handleClick(mx, my) {
-        if (!this.isOpen || this.store.isOpen || this.battlePass?.isOpen) return null;
+        if (!this.isOpen || this.store.isOpen || this.battlePass?.isOpen || this.keyBindingsScreen.isOpen) return null;
         const l = this.layout();
         const p = menuPoint(mx, my, l.w, l.h);
         this.draggingSlider = null;
@@ -365,22 +385,21 @@ export class Menu {
 
         for (let i = 0; i < this.settings.length; i++) {
             const rowY = this.rowY(i);
-            if (!inRect(p, width / 2 - 265, rowY - 30, 530, 60)) continue;
+            if (!inRect(p, width / 2 - 265, rowY - 22, 530, 44)) continue;
             this.selectedSetting = i;
-            if (i <= 1 && inRect(p, width / 2 - 75, rowY - 20, 240, 40)) {
+            const name = this.settings[i];
+            if (i <= 1 && inRect(p, width / 2 - 75, rowY - 17, 240, 34)) {
                 this.draggingSlider = i;
                 this.dragSlider(mx);
             }
-            if (i === 2) {
-                for (let j = 0; j < this.textSizes.length; j++) {
-                    if (inRect(p, width / 2 - 65 + j * 100, rowY - 20, 90, 40)) {
-                        this.textSizeIndex = j;
-                        this.applySettings();
-                        this.saveSettings();
-                    }
-                }
+            const options = this.rowOptions(name);
+            if (options) {
+                options.labels.forEach((_, j) => {
+                    const b = this.optionBox(j, options.labels.length, rowY);
+                    if (inRect(p, b.x, b.y, b.w, b.h)) options.pick(j);
+                });
             }
-            if (i >= 3 && inRect(p, width / 2 + 45, rowY - 20, 185, 40)) return this.activeAction();
+            if (this.activeAction() && inRect(p, width / 2 + 45, rowY - 17, 185, 34)) return this.activeAction();
             return null;
         }
         return null;
@@ -455,6 +474,7 @@ export class Menu {
         pop();
 
         // The store and battle pass sit on top of the pause menu.
+        this.keyBindingsScreen.display();
         this.store.display();
         this.battlePass?.display();
     }
@@ -665,47 +685,57 @@ export class Menu {
         // Draw each setting.
         for (let i = 0; i < this.settings.length; i++) {
             const rowY = this.rowY(i);
-            const hover = this.hoverPoint && inRect(this.hoverPoint, width / 2 - 265, rowY - 30, 530, 60);
+            const name = this.settings[i];
+            const selected = i === this.selectedSetting;
+            const hover = this.hoverPoint && inRect(this.hoverPoint, width / 2 - 265, rowY - 22, 530, 44);
 
             // Every row has an outline; the focused row uses gold.
-            fill(i === this.selectedSetting ? UI.selected : UI.button);
-            stroke(i === this.selectedSetting || hover ? UI.edge : UI.rowEdge);
-            strokeWeight(i === this.selectedSetting ? 2 : 1);
-            rect(width / 2 - 265, rowY - 30, 530, 60);
+            fill(selected ? UI.selected : UI.button);
+            stroke(selected || hover ? UI.edge : UI.rowEdge);
+            strokeWeight(selected ? 2 : 1);
+            rect(width / 2 - 265, rowY - 22, 530, 44);
 
             // Draw the setting label.
+            const options = this.rowOptions(name);
+            const button = i >= 5;
             noStroke();
             fill(255);
             textAlign(LEFT, CENTER);
-            const label = i >= 3 ? this.settings[i] : this.settings[i] + ":";
-            fitText(label, i >= 3 ? 270 : 165, fontSize);
+            const label = button ? name : name + ":";
+            fitText(label, button ? 270 : 165, Math.min(fontSize, 17));
             text(label, width / 2 - 240, rowY);
 
-            if (i === 0) this.drawSlider(width / 2 - 65, rowY, this.sound);
-            if (i === 1) this.drawSlider(width / 2 - 65, rowY, this.brightness, 50, 150);
+            if (name === "Sound") this.drawSlider(width / 2 - 65, rowY, this.sound);
+            if (name === "Brightness") this.drawSlider(width / 2 - 65, rowY, this.brightness, 50, 150);
 
-            if (i >= 3) {
-                pixelBox(width/2+45,rowY-20,185,40,i===this.selectedSetting,4);
-                noStroke(); fill(255); textAlign(CENTER,CENTER); textSize(17);
-                text(i === 3 ? "SPACE: View" : "SPACE: Reset",width/2+137,rowY);
+            if (button) {
+                pixelBox(width / 2 + 45, rowY - 17, 185, 34, selected, 4);
+                noStroke(); fill(255); textAlign(CENTER, CENTER); textSize(16);
+                text(name === "Reset Game Progress" ? "SPACE: Reset" : name === "Key Bindings" ? "SPACE: Change" : "SPACE: View",
+                    width / 2 + 137, rowY);
             }
 
-            // Draw the Text Size buttons.
-            if (i === 2) {
-                for (let j = 0; j < this.textSizes.length; j++) {
-                    const buttonX = width / 2 - 65 + j * 100;
-                    const buttonY = rowY - 20;
-
-                    const active = j === this.textSizeIndex;
-                    pixelBox(buttonX, buttonY, 90, 40, active, 4);
-                    if (active && this.selectedSetting === 2) selectionArrow(buttonX + 45, buttonY - 3);
-
+            // Option buttons: text size, screen shake and aim marker.
+            if (options) {
+                options.labels.forEach((optionLabel, j) => {
+                    const b = this.optionBox(j, options.labels.length, rowY);
+                    const active = j === options.active;
+                    pixelBox(b.x, b.y, b.w, b.h, active, 4);
+                    if (active && selected) selectionArrow(b.x + b.w / 2, b.y - 3);
                     noStroke();
                     fill(255);
                     textAlign(CENTER, CENTER);
-                    fitText(this.textSizes[j], 78, Math.min(fontSize, 16));
-                    text(this.textSizes[j], buttonX + 45, buttonY + 20);
-                }
+                    fitText(optionLabel, b.w - 12, Math.min(fontSize, 15));
+                    text(optionLabel, b.x + b.w / 2, b.y + b.h / 2);
+                    // A swatch shows each aim marker colour; Off has none.
+                    const color = name === "Aim Marker" ? AIM_MARKERS[j].color : null;
+                    if (color) {
+                        stroke(15, 10, 25);
+                        strokeWeight(1);
+                        fill(...color);
+                        rect(b.x + b.w - 11, b.y + 4, 7, 7);
+                    }
+                });
             }
         }
     }
@@ -818,20 +848,22 @@ export class Menu {
         noStroke();
         fill(UI.inner);
         rect(l.x + 12, l.y + 78, l.w - 24, l.h - 150);
+        // Remappable keys show whatever they are bound to now.
+        const k = id => this.accessibility.keys.label(id);
         const groups = [
             ["Adventuring", [
-                [["W", "A", "S", "D"], "Move"],
-                [["SPACE"], "Hold: stand still and aim"],
-                [["SPACE"], "Press: open, talk, use"],
-                [["G", "H", "J", "K", "L"], "Cast spells and use items"],
-                [["Q"], "Hold: emote wheel"],
+                [[k("moveUp"), k("moveLeft"), k("moveDown"), k("moveRight")], "Move"],
+                [[k("interact")], "Hold: stand still and aim"],
+                [[k("interact")], "Press: open, talk, use"],
+                [["slot1", "slot2", "slot3", "slot4", "slot5"].map(k), "Cast spells and use items"],
+                [[k("emote")], "Hold: emote wheel"],
                 [["X", "X"], "Skip the tutorial"]
             ]],
             ["Menus", [
                 [["ESC"], "Pause menu"],
-                [["TAB"], "Inventory"],
-                [["B"], "Battle Pass"],
-                [["M"], "Expand the map"],
+                [[k("inventory")], "Inventory"],
+                [[k("battlePass")], "Battle Pass"],
+                [[k("map")], "Expand the map"],
                 [["O"], "FPS monitor"],
                 [["P"], "Developer menu"]
             ]]

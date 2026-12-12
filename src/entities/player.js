@@ -3,6 +3,7 @@ import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { PlayerStats } from "./playerStats.js";
+import { keyBindings } from "../config/accessibility.js";
 export { PlayerStats } from "./playerStats.js";
 export { StatBars } from "../ui/statBars.js";
 
@@ -182,7 +183,7 @@ export class Player extends Entity {
     }
 
     /**
-     * Converts WASD keyboard input into movement.
+     * Converts the movement keys (WASD unless remapped) into movement.
      * Opposite keys cancel each other's components. Holding Space allows aiming in place.
      *
      * @param {number} canvasWidth - Width of the game canvas.
@@ -193,10 +194,10 @@ export class Player extends Entity {
         let dx = 0;
         let dy = 0;
 
-        if (keyIsDown(65)) dx--; // A: left
-        if (keyIsDown(68)) dx++; // D: right
-        if (keyIsDown(87)) dy--; // W: up
-        if (keyIsDown(83)) dy++; // S: down
+        if (keyBindings.isDown("moveLeft")) dx--; // A by default
+        if (keyBindings.isDown("moveRight")) dx++; // D by default
+        if (keyBindings.isDown("moveUp")) dy--; // W by default
+        if (keyBindings.isDown("moveDown")) dy++; // S by default
 
         // p5.js reports elapsed milliseconds since the previous draw().
         // Convert to 60 FPS frames for consistent movement on different PCs.
@@ -205,7 +206,7 @@ export class Player extends Entity {
         // Boosts apply only while moving, so the developer menu still edits the base speed.
         const baseSpeed = this.speed;
         this.speed = baseSpeed * this.speedMultiplier();
-        if (keyIsDown(32)) { // Space: coast to a stop using normal ground friction.
+        if (keyBindings.isDown("interact")) { // Space by default: coast to a stop using normal ground friction.
             const facing = this.direction;
             this.moveSmooth(0, 0, canvasWidth, canvasHeight, frameScale, walls);
             // Keep aiming independent of the remaining movement while Space is held.

@@ -1,5 +1,6 @@
 import { drawArt } from "../rendering/spriteArt.js";
 import { UI } from "./pixelUI.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /**
  * Side length of the map panel in screen pixels, shared by the dungeon and town maps.
@@ -27,7 +28,8 @@ export function drawMapPanel(viewWidth, top, size, expanded) {
     fill(UI.panel); stroke(UI.edge); strokeWeight(1);
     rect(x,y,size,size);
     noStroke(); fill(255); textAlign(LEFT,CENTER); textSize(11);
-    text(expanded ? "Full map  [M: shrink]" : "Map  [M: expand]",x+7,y+11);
+    const mapKey = keyBindings.label("map");
+    text(expanded ? "Full map  [" + mapKey + ": shrink]" : "Map  [" + mapKey + ": expand]",x+7,y+11);
     const mapX = x+pad, mapY = y+header, mapW = size-2*pad, mapH = size-header-pad;
     fill(12,14,20); rect(mapX,mapY,mapW,mapH);
     return {mapX, mapY, mapW, mapH};

@@ -6,6 +6,8 @@ import { getLights } from "./lighting.js";
 import { drawEquipmentEffects } from "../combat/encounterMagic.js";
 import { drawDebugGeometry } from "./developerControls.js";
 import { debugEnabled } from "../config/debugSettings.js";
+import { accessibility } from "../config/accessibility.js";
+import { drawAimMarker } from "../ui/aimMarker.js";
 
 /** Draws the world, lighting and emissive effects in their original order. */
 export function renderWorld(game) {
@@ -86,6 +88,7 @@ export function renderWorld(game) {
     game.combat.spellCaster.display(view);
     if(!game.area.inTown)drawEquipmentEffects(game.player,game.progress.inventory,game.area.walls);
     game.combat.bossCaster.display(view);
+    drawPlayerAimMarker(game);
     if (game.area.earthquake?.sealedRoom({room: game.area.encounter?.activeRoom, player: game.player, world: game.area.world, tileSize: TILE_SIZE})) game.area.earthquake.display();
     game.area.riddleStatue?.displayGlow();
     if (game.area.encounter?.activeRoom===game.area.bossRoom) for(const b of game.area.floorBosses)if(b.isAlive())b.displayWarnings();
@@ -108,4 +111,12 @@ export function renderWorld(game) {
 
     drawingContext.restore();
 
+}
+
+/** The optional aim marker from Settings, shown in the dungeon only. */
+function drawPlayerAimMarker(game) {
+    const color = accessibility.aimMarker.color;
+    if (!color || game.area.inTown || !game.player) return;
+    const enemies = game.area.encounter ? game.area.encounter.targets(game.area.enemies) : game.area.enemies;
+    drawAimMarker(game.player, game.combat.spellCaster.castOrigin(game.player), enemies ?? [], game.area.walls, color);
 }
