@@ -79,15 +79,16 @@ export function awardCatch(kind, inventory, random = Math.random) {
         return { kind: "junk", name: "Soggy Boot", line: "You already have the good pair. This one's full of water.", item: null, gold: 0 };
     }
     if (kind === "gold") {
-        const gold = 5 + Math.floor(random() * 16);
-        inventory.addGold(gold);
-        return { kind, name: gold + " Gold", line: "A soggy coin pouch! Someone's loss is your gain.", item: null, gold };
+        const before = inventory.gold;
+        inventory.addGold(5 + Math.floor(random() * 16));
+        const gold = inventory.gold - before;
+        return { kind, name: gold + " Gold", line: gold > 0 ? "A soggy coin pouch! Someone's loss is your gain." : "Your coin pouch is already full.", item: null, gold };
     }
     if (kind === "potion") {
         const id = FISHED_POTIONS[Math.floor(random() * FISHED_POTIONS.length) % FISHED_POTIONS.length];
         const item = inventory.getItem(id);
         const added = inventory.add(id);
-        return { kind, name: item.name, line: added ? "Still corked, still good." : "Your bag is full, so you toss it back.", item, gold: 0 };
+        return { kind, name: item.name, line: added ? "Still corked, still good." : "Your bag is full, so you toss it back.", item: added ? item : null, gold: 0 };
     }
     const junk = JUNK[Math.floor(random() * JUNK.length) % JUNK.length];
     return { kind: "junk", name: junk.name, line: junk.line, item: null, gold: 0 };
