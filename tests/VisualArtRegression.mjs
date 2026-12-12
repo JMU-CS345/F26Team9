@@ -33,7 +33,7 @@ Object.assign(globalThis, {
     }
 });
 const names = readdirSync(new URL("../src/assets/standard/", import.meta.url));
-const source = readFileSync(new URL("../src/sketch.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/runtime/startup.js", import.meta.url), "utf8");
 for (const name of names) {
     assert.ok(source.includes('"standard/' + name + '"'), "not preloaded: " + name);
     loadArt("standard/" + name);
