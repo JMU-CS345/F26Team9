@@ -28,6 +28,8 @@ export function dropXp(game, dead) {
     }
     const amount = Math.round((dead.xpAmount ?? 20) * dead.setting("xp", 20) / 20 * (1+(game.player.gearXp??0)+(game.player.xpRooms>0?itemSetting("xp_potion"):0)));
     if(!dead.tutorialDummy&&game.player.gearLeech)game.player.stats.heal(game.player.gearLeech);
+    // Goblin Mining Co. loses a worker.
+    if (dead.type === "goblin" && !game.area.tutorial && !dead.tutorialDummy) game.progress.stockMarket?.note("goblin_killed");
     if (!game.area.tutorial && !dead.tutorialDummy) earnBattlePassXp(game, amount);
     const drops = splitXpDrops(dead.x + dead.size / 2, dead.y + dead.size / 2, amount, game.area.walls);
     for (const drop of drops) drop.roomId = dead.roomId;

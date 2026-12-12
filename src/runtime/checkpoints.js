@@ -34,6 +34,9 @@ export function saveProgress(game) {
         return;
     }
     game.progress.inventory.save(); game.progress.upgrades.save(); game.progress.battlePass.save();
+    for (const stall of Object.values(game.progress.utensilStalls)) stall.save();
+    game.progress.antivirusStall.save();
+    game.progress.stockMarket.save();
     game.progress.saveGame.save({ stats: game.player.stats, dungeonLevel: game.progress.dungeonLevel, bossesDefeated: game.progress.bossesDefeated, bossOrder: game.progress.bossOrder });
     if (!game.progress.checkpointStorage.commit()) showMessage(game, "Could not save progress to this browser", 240);
 }
@@ -43,6 +46,9 @@ export function restoreCheckpoint(game, saved) {
     Object.assign(game.progress.inventory, new Inventory(game.progress.checkpointStorage));
     Object.assign(game.progress.upgrades, new Upgrades(game.progress.checkpointStorage));
     Object.assign(game.progress.battlePass, new BattlePass(game.progress.checkpointStorage));
+    for (const stall of Object.values(game.progress.utensilStalls)) stall.load();
+    game.progress.antivirusStall.load();
+    game.progress.stockMarket.load();
     game.progress.selectedClass = saved.wizardClass;
     SaveGame.restoreStats(game.player.stats, saved);
     game.progress.inventory.school = game.progress.selectedClass;

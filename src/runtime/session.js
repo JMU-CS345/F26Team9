@@ -63,6 +63,8 @@ export function createSession() {
             townAssets: undefined,
             villagerSheets: {},
             shopkeeperSprite: null,
+            // Sterling's, Forsythe's and the antivirus salesman's portraits in their shops, by shop ID.
+            stallKeeperSprites: {},
             critterSheets: {}
         },
         ui: {
@@ -71,6 +73,10 @@ export function createSession() {
             performanceMonitor: new PerformanceMonitor(),
             inventoryMenu: undefined,
             minimapRect: null,
+            // The town shop the player stood at last frame, so a utensil keeper heckles once per visit.
+            lastTownShop: null,
+            // When the antivirus salesman last shouted a pop-up warning, in ms, or 0 once the player walked away.
+            antivirusPopupAt: 0,
             mouseMovedAt: -Infinity,
             lastMouse: null,
             interactPrompt: null,
@@ -114,7 +120,10 @@ export function createSession() {
             saveGame: undefined,
             checkpointStorage: undefined,
             debugProgress: false,
-            battlePass: undefined
+            battlePass: undefined,
+            utensilStalls: undefined,
+            antivirusStall: undefined,
+            stockMarket: undefined
         },
         render: {
             lighting: undefined,

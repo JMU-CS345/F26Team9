@@ -25,9 +25,11 @@ export function townDestinations(town) {
     const labels = { shrine: "Fountain", merchant: "Market" };
     const found = town.shops
         .filter(shop => TOWN_MAP_ICONS[shop.id])
+        // A shop's optional map point marks the thing itself (the market's stalls),
+        // where the area the player stands in is beside it.
         .map(shop => ({
             id: shop.id, label: labels[shop.id], icon: TOWN_MAP_ICONS[shop.id],
-            x: shop.x + shop.w / 2, y: shop.y + shop.h / 2
+            x: shop.map?.[0] ?? shop.x + shop.w / 2, y: shop.map?.[1] ?? shop.y + shop.h / 2
         }));
     const e = town.entrance;
     if (e) {
@@ -89,9 +91,10 @@ export function clampToBox(x, y, box) {
 }
 
 /**
- * Moves icons that would overlap apart. An icon pinned to the map's top or
- * bottom edge slides sideways, and one on the left or right edge slides up or
- * down, so icons stay on the edge they point toward.
+ * Moves icons pinned to the map's edge apart so they don't overlap. An icon on
+ * the top or bottom edge slides sideways, and one on the left or right edge
+ * slides up or down, so icons stay on the edge they point toward. Icons inside
+ * the map never move: they stay exactly on what they mark.
  * @param {{x: number, y: number, inside: boolean}[]} spots - Icon centers from clampToBox; changed in place.
  * @param {{left: number, top: number, right: number, bottom: number}} box - Allowed area for centers.
  * @param {number} size - Width and height of one icon, including its frame.
@@ -104,6 +107,10 @@ export function spreadOut(spots, box, size) {
     // Icons inside the map are placed first, so the ones at the edge move instead.
     const order = [...spots].sort((a, b) => Number(b.inside) - Number(a.inside));
     for (const spot of order) {
+        if (spot.inside) {
+            placed.push(spot);
+            continue;
+        }
         const onSide = !spot.inside && (spot.x <= box.left || spot.x >= box.right);
         const startX = spot.x, startY = spot.y;
         // Try steps of one icon either way, nearest first.

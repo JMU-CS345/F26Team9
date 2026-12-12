@@ -64,7 +64,9 @@ export const FOUNTAIN_LINES = {
  *
  * Each offer is {name, detail(), price(), buy()}, plus an optional catalog
  * item as icon: price() returns null once the offer is sold out, and buy()
- * returns {ok, message}.
+ * returns {ok, message}. An optional soldOut label replaces "MAXED" on its tag,
+ * and an optional tag replaces the price tag's text altogether. Offers with
+ * sell() can be sold back with E, and offers with history() get a price chart.
  */
 export class Shop {
     static W = 900;
@@ -78,8 +80,10 @@ export class Shop {
      *   returning how much the player has, and an optional unit for prices (defaults to the lowercase name).
      * @param {Object[]} offers - Offers as described above.
      * @param {{label: string, url: string}} link - Optional small link in the header.
-     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}}.
-     *   Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}, lines,
+     *   tagline, note}. Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     *   lines replaces what the keeper says (shaped like KEEPER_LINES), tagline the header's subtitle,
+     *   and note the [title, text] box under the offers.
      */
     constructor(title, currency, offers, link = null, theme = {}) {
         this.title = title;
@@ -92,13 +96,14 @@ export class Shop {
         this.selected = 0;
         this.message = "";
         this.boughtCount = 0;
+        this.soldCount = 0;
         this.speech = this.lines().welcome;
         this.hoverPoint = null;
     }
 
     /** The lines for this shop's theme. */
     lines() {
-        return this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES;
+        return this.theme.lines ?? (this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES);
     }
 
     /**
@@ -118,10 +123,27 @@ export class Shop {
     purchase(index) {
         const offer = this.offers[index];
         const result = !offer ? { ok: false, message: "" }
-            : offer.price() === null ? { ok: false, message: offer.name + " is maxed out" }
+            : offer.price() === null ? { ok: false, message: offer.name + (offer.soldOut ? " is sold out" : " is maxed out") }
             : offer.buy();
         this.message = result.message;
         this.speech = this.reaction(result);
+        return result;
+    }
+
+    /**
+     * Sells one of an offer back, for offers that can be sold (stock shares).
+     * @param {number} index - Offer index.
+     * @returns {{ok: boolean, message: string}} The result, also kept in this.message.
+     */
+    sell(index) {
+        const offer = this.offers[index];
+        if (!offer?.sell) return { ok: false, message: "" };
+        const result = offer.sell();
+        this.message = result.message;
+        const sold = this.lines().sold;
+        this.speech = result.ok && sold
+            ? (Array.isArray(sold) ? sold[this.soldCount++ % sold.length] : sold)
+            : this.reaction(result);
         return result;
     }
 
@@ -152,6 +174,7 @@ export class Shop {
         else if (["w", "arrowup"].includes(key)) this.move(-1);
         else if (["s", "arrowdown"].includes(key)) this.move(1);
         else if (key === " " || key === "enter") this.purchase(this.selected);
+        else if (key === "e") this.sell(this.selected);
         else if (key === "tab" || key === "escape" || key === "x") return true;
         return false;
     }
@@ -292,7 +315,8 @@ export class Shop {
         } else {
             fill(UI.muted);
             textAlign(CENTER, CENTER);
-            const tagline = fountain ? "Permanent blessings that last every run" : "Fresh stock every day";
+            const tagline = this.theme.tagline
+                ?? (fountain ? "Permanent blessings that last every run" : "Fresh stock every day");
             fitText(tagline, 280, 13);
             text(tagline, p.x + p.w / 2 + 60, p.y + 39);
         }
@@ -483,7 +507,7 @@ export class Shop {
         // Price tag on the right: a paper tag for the market, a crystal for the fountain.
         const tagW = 110, tagX = r.x + r.w - tagW - 12;
         const affordable = price !== null && this.currency.balance() >= price;
-        const label = price === null ? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase());
+        const label = offer.tag ?? (price === null ? offer.soldOut ?? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase()));
         const tagH = Math.min(30, r.h - 12), tagY = r.y + (r.h - tagH) / 2;
         fill(price === null ? UI.inner : this.theme.kind === "fountain" ? [40, 52, 86] : [236, 222, 194]);
         stroke(price === null ? UI.rowEdge : this.theme.kind === "fountain" ? [120, 170, 230] : [140, 100, 60]);
@@ -502,8 +526,12 @@ export class Shop {
         text(label, tagX + tagW / 2 + 5, tagY + tagH / 2);
         if (offer.deal) this.drawDeal(offer.deal, r, tagX);
 
+        // A small price chart beside the tag, for offers with a price history.
+        const chartW = offer.history ? 70 : 0;
+        if (chartW) this.drawChart(offer.history(), tagX - chartW - 14, r.y + r.h * 0.25, chartW, r.h * 0.5);
+
         // Name and details.
-        const textX = r.x + 10 + box + 12, textW = tagX - textX - 10;
+        const textX = r.x + 10 + box + 12, textW = tagX - textX - 10 - (chartW ? chartW + 14 : 0);
         const twoLines = r.h >= 40;
         fill(255);
         textAlign(LEFT, CENTER);
@@ -514,6 +542,26 @@ export class Shop {
             fitText(offer.detail(), textW, 12);
             text(offer.detail(), textX, r.y + r.h / 2 + 10);
         }
+    }
+
+    /**
+     * A line chart of past prices: green if the price ended higher than it
+     * started, red if lower.
+     * @param {number[]} values - Prices, oldest first.
+     */
+    drawChart(values, x, y, w, h) {
+        if (!values || values.length < 2) return;
+        const low = Math.min(...values), high = Math.max(...values), span = Math.max(1, high - low);
+        const up = values[values.length - 1] >= values[0];
+        // Keep the line's stroke from leaking into the row's text.
+        push();
+        noFill();
+        stroke(up ? [110, 210, 120] : [230, 100, 95]);
+        strokeWeight(2);
+        beginShape();
+        values.forEach((value, i) => vertex(x + i / (values.length - 1) * w, y + h - (value - low) / span * h));
+        endShape();
+        pop();
     }
 
     /**
@@ -553,9 +601,9 @@ export class Shop {
         const bottom = l.scene.y + l.scene.h;
         if (bottom - top < 80) return;
         const x = last?.x ?? l.scene.x + l.scene.w + 18, w = last?.w ?? 500;
-        const note = this.theme.kind === "fountain"
+        const note = this.theme.note ?? (this.theme.kind === "fountain"
             ? ["Blessings are forever", "Upgrades bought here are never lost: they carry over to every new run, even after you fall in the dungeon. Each rank costs more XP than the last."]
-            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."];
+            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."]);
         noStroke();
         fill(UI.inner);
         stroke(UI.rowEdge);
@@ -581,7 +629,8 @@ export class Shop {
         textAlign(CENTER, CENTER);
         fitText("ESC  Back", b.w - 16, 14);
         text("ESC  Back", b.x + b.w / 2, b.y + b.h / 2);
-        const hints = "W/S or arrows: Choose    SPACE or click: Buy" + (this.link ? "    V: Venmo" : "")
+        const hints = "W/S or arrows: Choose    SPACE or click: Buy" + (this.offers.some(o => o.sell) ? "    E: Sell" : "")
+            + (this.link ? "    V: Venmo" : "")
             + "    ESC, TAB or click outside: Leave";
         fill(UI.muted);
         textAlign(RIGHT, CENTER);

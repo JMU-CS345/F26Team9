@@ -239,6 +239,8 @@ export function teleportToTown(game) {
 /** Takes the stairs down to the current dungeon level, behind a loading screen. */
 export function enterDungeon(game) {
     if (game.area.inTown) saveProgress(game);
+    // The stock market takes a step every time the player heads down.
+    game.progress.stockMarket?.step();
     startLoading(game, "dungeon", loadDungeon.bind(null, game));
 }
 
@@ -323,6 +325,8 @@ export function respawnAfterDeath(game) {
         game.progress.dungeonLevel = 1;
         game.progress.bossesDefeated = 0;
     }
+    // Back to the checkpoint's prices, then the market reacts to the death.
+    game.progress.stockMarket?.note("death");
     game.ui.statBars = new StatBars(game.player.stats);
     if (restart) startLoading(game, "dungeon", loadDungeon.bind(null, game));
     else startLoading(game, "town", () => {
