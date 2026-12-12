@@ -1,7 +1,8 @@
+import { drawArt } from "../rendering/spriteArt.js";
 /**
  * Pixel-art icons for inventory items. Each item has a 16 x 16 PNG named after
- * its ID in src/assets/items/. If an icon is missing or still loading, the old
- * colored square with the item's symbol is drawn instead.
+ * its ID in src/assets/items/. If an icon is missing or still loading, a shared
+ * PNG with the item's symbol is drawn instead.
  */
 export const ITEM_ICON_DIR = "src/assets/items/";
 
@@ -52,8 +53,7 @@ export function drawItemIcon(item, x, y, size, alpha = 255) {
         image(icon, x, y, size, size);
     } else {
         noStroke();
-        fill(...item.color, alpha);
-        rect(x, y, size, size, size * 0.18);
+        drawArt("standard/gem.png", 0, 0, 1, 1, x, y, size, size, alpha * 0.65, item.color);
         fill(255, alpha);
         textAlign(CENTER, CENTER);
         textSize(size * 0.55);

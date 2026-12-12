@@ -1,3 +1,5 @@
+import { drawItemIcon } from "./itemIcons.js";
+import { drawArt } from "../rendering/spriteArt.js";
 import { inRect, pixelPanel } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
 import {
@@ -6,14 +8,14 @@ import {
 
 // The game's menu palette (see pixelUI.js), as arrays so alpha can be added.
 const GOLD = [235, 200, 110];      // highlights: claimable rewards, the buy button
-const EDGE = [190, 160, 110];      // UI.edge: gold trim
-const INNER = [33, 30, 43];        // UI.inner: dark wells, and text on gold
-const BUTTON = [83, 71, 98];       // UI.button
-const SELECTED = [101, 83, 110];   // UI.selected
-const MUTED = [200, 190, 220];     // UI.muted: secondary text
-const ROW_EDGE = [116, 101, 121];  // UI.rowEdge
-const TRACK = [45, 40, 47];        // UI.track
-const HANDLE = [176, 172, 179];    // UI.handle
+const EDGE = [201, 166, 110];      // UI.edge: gold trim
+const INNER = [33, 29, 45];        // UI.inner: dark wells, and text on gold
+const BUTTON = [80, 66, 98];       // UI.button
+const SELECTED = [105, 83, 129];   // UI.selected
+const MUTED = [209, 197, 223];     // UI.muted: secondary text
+const ROW_EDGE = [120, 103, 134];  // UI.rowEdge
+const TRACK = [48, 42, 59];        // UI.track
+const HANDLE = [225, 197, 148];    // UI.handle
 const INK = INNER;
 
 /**
@@ -451,15 +453,10 @@ export class BattlePassScreen {
         // Star-shaped tier badge.
         push();
         translate(bx, by);
+        drawArt("standard/star.png", 0, 0, 1, 1, -46, -46, 92, 92, 255,
+            this.pass.premium ? null : [210, 185, 230]);
         noStroke();
-        fill(INNER);
-        this.star(3, 4, 46, 30, 8);
-        stroke(EDGE);
-        strokeWeight(2);
-        fill(this.pass.premium ? GOLD : SELECTED);
-        this.star(0, 0, 46, 30, 8);
-        noStroke();
-        fill(this.pass.premium ? INK : [255, 255, 255]);
+        fill(INK);
         textAlign(CENTER, CENTER);
         textStyle(BOLD);
         textSize(10);
@@ -762,106 +759,29 @@ export class BattlePassScreen {
     }
 
     drawRewardIcon(reward, cx, cy, s = 1) {
-        push();
-        translate(cx, cy);
-        scale(s);
+        push(); translate(cx, cy); scale(s);
         if (reward.kind === "gold") {
-            for (let i = 0; i < 3; i++) {
-                this.drawCoin(-12 + i * 12, 8 - i * 9, 15);
-            }
+            for (let i = 0; i < 3; i++) this.drawCoin(-12 + i * 12, 8 - i * 9, 15);
         } else if (reward.kind === "xp") {
-            noStroke();
-            fill(0, 0, 0, 60);
-            this.star(2, 3, 30, 14, 5);
-            fill(130, 190, 235);
-            this.star(0, 0, 30, 14, 5);
-            fill(255, 255, 255, 180);
-            this.star(-3, -4, 10, 5, 5);
+            drawArt("pickups/xp-crystal.png", 0, 0, 1, 1, -28, -28, 56, 56);
         } else {
             const item = this.lookup(reward.id);
-            const [r, g, b] = item?.color ?? [180, 120, 220];
-            stroke(20, 20, 40);
-            strokeWeight(2);
-            if (item?.type === "tool") {
-                // Round bomb with a fuse.
-                fill(50, 50, 60);
-                circle(0, 4, 40);
-                noFill();
-                stroke(200, 160, 90);
-                line(10, -14, 18, -24);
-                noStroke();
-                fill(255, 200, 60);
-                circle(19, -26, 8);
-                fill(255, 255, 255, 90);
-                circle(-8, -4, 10);
-            } else {
-                // Potion bottle.
-                fill(230, 230, 240);
-                rect(-6, -30, 12, 12, 2);
-                fill(150, 100, 60);
-                rect(-7, -34, 14, 6, 2);
-                fill(r, g, b);
-                ellipse(0, 4, 42, 44);
-                noStroke();
-                fill(255, 255, 255, 110);
-                ellipse(-8, -4, 10, 14);
-            }
+            if (item) drawItemIcon(item, -28, -28, 56);
         }
         pop();
     }
 
     drawCoin(cx, cy, r) {
-        push();
-        stroke(150, 100, 10);
-        strokeWeight(1.5);
-        fill(250, 200, 50);
-        circle(cx, cy, r * 2);
-        noStroke();
-        fill(255, 235, 130);
-        circle(cx - r * 0.25, cy - r * 0.25, r * 0.9);
-        pop();
+        drawArt("pickups/gold-coin.png", 0, 0, 1, 1, cx - r, cy - r, 2 * r, 2 * r);
     }
 
     drawLock(cx, cy, s = 1) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noFill();
-        stroke(230);
-        strokeWeight(3);
-        arc(0, -4, 16, 18, PI, TWO_PI);
-        noStroke();
-        fill(230);
-        rect(-11, -4, 22, 16, 2);
-        fill(40);
-        rect(-1.5, 0, 3, 7);
-        pop();
+        const size = 24 * s;
+        drawArt("standard/shield-lock.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size);
     }
 
     drawCheck(cx, cy) {
-        push();
-        noStroke();
-        fill(98, 170, 112);
-        circle(cx, cy, 44);
-        stroke(255);
-        strokeWeight(5);
-        noFill();
-        beginShape();
-        vertex(cx - 11, cy);
-        vertex(cx - 3, cy + 9);
-        vertex(cx + 12, cy - 9);
-        endShape();
-        pop();
-    }
-
-    star(cx, cy, outer, inner, points) {
-        beginShape();
-        for (let i = 0; i < points * 2; i++) {
-            const r = i % 2 ? inner : outer;
-            const a = -HALF_PI + i * PI / points;
-            vertex(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-        }
-        endShape(CLOSE);
+        drawArt("standard/check.png", 0, 0, 1, 1, cx - 22, cy - 22, 44, 44);
     }
 
     /** A parallelogram leaning right, like Fortnite's buttons. */

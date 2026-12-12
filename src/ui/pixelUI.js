@@ -1,8 +1,8 @@
 // Shared colors and simple pixel-style shapes for the game's menus.
 export const UI = {
-    panel: "#262230", edge: "#bea06e", button: "#534762",
-    selected: "#65536e", muted: "#c8bedc", inner: "#211e2b",
-    rowEdge: "#746579", track: "#2d282f", slider: "#545057", handle: "#b0acb3"
+    panel: "#282337", edge: "#c9a66e", button: "#504262",
+    selected: "#695381", muted: "#d1c5df", inner: "#211d2d",
+    rowEdge: "#786786", track: "#302a3b", slider: "#695381", handle: "#e1c594"
 };
 
 /** Returns the vertices of a rectangle with stepped corners. */

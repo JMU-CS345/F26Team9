@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 /**
  * A short loading screen shown whenever the player travels: down a floor, to
  * town, back into the dungeon, after dying, or when a save is loaded.
@@ -35,14 +36,7 @@ const DUNGEON_LINES = ["The air grows colder. Something stirs below.", "Deeper f
     "Torchlight flickers on unfamiliar stone.", "Somewhere below, something is waiting."];
 
 /** Simple rune shapes for the ring, as line segments in a 10 x 14 box. */
-const RUNES = [
-    [[5, 0, 5, 14], [5, 3, 10, 0], [5, 7, 10, 4]],
-    [[0, 0, 0, 14], [0, 0, 8, 5], [8, 5, 0, 9]],
-    [[5, 0, 5, 14], [0, 4, 10, 10], [10, 4, 0, 10]],
-    [[0, 14, 5, 0], [5, 0, 10, 14], [2, 8, 8, 8]],
-    [[0, 0, 0, 14], [10, 0, 10, 14], [0, 0, 10, 14]],
-    [[5, 0, 5, 14], [5, 0, 10, 4], [5, 0, 0, 4]]
-];
+
 
 export class LoadingScreen {
     static MIN_MS = 2500;      // shortest time the screen stays up
@@ -239,46 +233,10 @@ export class LoadingScreen {
 
     /** A glowing orb inside a slowly turning ring of runes. */
     drawOrb(cx, cy, now, alpha) {
-        const town = this.kind === "town";
-        const glow = town ? [240, 190, 100] : [150, 120, 230];
-        const core = town ? [255, 241, 200] : [232, 224, 255];
-        const pulse = 0.5 + 0.5 * Math.sin(now / 420);
-        noStroke();
-        for (let k = 8; k >= 1; k--) {
-            fill(...glow, (10 + pulse * 6) * alpha * (9 - k) / 3);
-            circle(cx, cy, 30 + k * 16);
-        }
-        fill(...core, 255 * alpha);
-        circle(cx, cy, 26 + pulse * 3);
-
-        const spin = now * 0.00035;
-        // Tick marks.
-        stroke(...GOLD, 220 * alpha);
-        strokeWeight(2);
-        for (let i = 0; i < 24; i++) {
-            const a = spin + i * Math.PI / 12;
-            const r1 = 66, r2 = i % 2 ? 72 : 76;
-            line(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-        }
-        // Dashed inner ring, turning the other way.
-        stroke(200, 190, 220, 120 * alpha);
-        strokeWeight(1);
-        for (let i = 0; i < 36; i++) {
-            const a = -spin * 1.5 + i * Math.PI / 18;
-            line(cx + Math.cos(a) * 59, cy + Math.sin(a) * 59,
-                cx + Math.cos(a + 0.05) * 59, cy + Math.sin(a + 0.05) * 59);
-        }
-        // Runes.
-        stroke(...GOLD, 200 * alpha);
-        strokeWeight(1.5);
-        for (let i = 0; i < 12; i++) {
-            const a = spin * 0.6 + i * Math.PI / 6;
-            const rx = cx + Math.cos(a) * 94, ry = cy + Math.sin(a) * 94;
-            for (const [x1, y1, x2, y2] of RUNES[i % RUNES.length]) {
-                line(rx - 5 + x1, ry - 7 + y1, rx - 5 + x2, ry - 7 + y2);
-            }
-        }
-        noStroke();
+        const frame = Math.floor(now / 130) % 4;
+        const size = 192;
+        drawArt("standard/loading-rune.png", frame, 0, 4, 1, cx - size / 2, cy - size / 2, size, size,
+            255 * alpha, this.kind === "town" ? [255, 218, 165] : null);
     }
 
     drawBar(alpha, now) {

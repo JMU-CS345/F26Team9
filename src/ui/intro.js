@@ -1,3 +1,5 @@
+import { drawArt } from "../rendering/spriteArt.js";
+
 /**
  * The opening sequence shown before the class popup.
  *
@@ -284,8 +286,8 @@ export class Intro {
         if (titleK > 0) {
             const pulse = 1 + Math.sin(this.time / 400) * 0.06;
             this.drawGlow(home.x, home.y, 26 * 8 * titleK * pulse, [200, 170, 255], 0.45 * titleK);
-            fill(...ORB, 255 * titleK);
-            circle(home.x, home.y, 26 * 0.9 * titleK);
+            const size = 26 * 0.9 * titleK;
+            drawArt("effects/light-orb.png", 0, 0, 1, 1, home.x - size / 2, home.y - size / 2, size, size, 255 * titleK);
         }
 
         for (let i = 0; i < 3; i++) {
@@ -295,8 +297,8 @@ export class Intro {
         if (titleK > 0) {
             this.updateEmbers();
             for (const ember of this.embers) {
-                fill(...EMBER, 255 * clamp01(ember.y / DESIGN_HEIGHT));
-                rect(ember.x, ember.y, ember.size, ember.size);
+                drawArt("standard/spark.png", 0, 0, 1, 1, ember.x, ember.y, ember.size, ember.size,
+                    255 * clamp01(ember.y / DESIGN_HEIGHT), EMBER);
             }
             this.drawImageCentered("title", DESIGN_WIDTH / 2, centerY + 30, titleK);
             this.drawImageCentered("tagline", DESIGN_WIDTH / 2, centerY + 140, titleK);

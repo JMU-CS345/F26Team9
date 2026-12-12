@@ -18,7 +18,8 @@ export class Town {
         this.rows = Math.ceil(data.height / tileSize);
         this.spawn = data.spawn;
         this.entrance = data.entrance;
-        // Spots where the player can shop: {id, x, y, w, h}. See shopAt().
+        // Spots where the player can shop: {id, x, y, w, h, map}, where map is an
+        // optional [x, y] for the town map's icon. See shopAt() and townDestinations().
         this.shops = data.shops || [];
         // Townsfolk: {type, name, x, y, wander}, with x and y where their feet start.
         this.villagers = data.villagers || [];
@@ -32,6 +33,8 @@ export class Town {
         this.outdoorBarrels = data.outdoorBarrels || [];
         // Every barrel the player can hide in: the store's and the ones around town.
         this.hidingSpots = [...this.barrels, ...this.outdoorBarrels];
+        // Out-of-the-way places villagers lose things, for side quests: {id, where, x, y}. See sideQuests.js.
+        this.questSpots = data.questSpots || [];
 
         const cellSize = data.cellSize;
         // Lantern posts are thin and stand at the edges of streets; let the player walk past
@@ -131,7 +134,9 @@ export class Town {
     /**
      * @param {Entity} player - Player to check.
      * @returns {string|null} ID of the shop the player is standing at
-     *   ("merchant" for the market stall, "shrine" for the wishing fountain), or null.
+     *   ("merchant" for the market stall, "shrine" for the wishing fountain,
+     *   "spoon" and "fork" for the utensil stalls, "antivirus" for the antivirus booth,
+     *   "exchange" for the stock exchange), or null.
      */
     shopAt(player) {
         const [x, y] = Town.feet(player);

@@ -18,6 +18,15 @@ describe("Town map", function () {
             .some(d => d.id === "ducks")).toBe(false);
     });
 
+    it("marks the fishing spot on the pond's south shore, with or without ducks", function () {
+        const found = townDestinations({ ...town, critters: { ducks: 0,
+            ponds: [{ x: 100, y: 100, rx: 50, ry: 40 }, { x: 180, y: 110, rx: 30, ry: 50 }] } });
+        const spot = found.find(d => d.id === "fishing");
+        expect(spot.icon).toBe("ui/waypoint-fishing.png");
+        expect([spot.x, spot.y]).toEqual([180, 160]);
+        expect(townDestinations(town).some(d => d.id === "fishing")).toBe(false);
+    });
+
     it("spreads out icons stuck on the same edge so none overlap", function () {
         const box = { left: 10, top: 10, right: 200, bottom: 200 };
         const spots = [
@@ -36,6 +45,24 @@ describe("Town map", function () {
         // Top-edge icons stay on the top edge; side icons stay on the side.
         expect(spots.slice(0, 3).every(s => s.y === 10)).toBe(true);
         expect(spots.slice(3).every(s => s.x === 200)).toBe(true);
+    });
+
+    it("never moves icons inside the map, even when they touch", function () {
+        const spots = [{ x: 50, y: 50, inside: true }, { x: 60, y: 50, inside: true }];
+        spreadOut(spots, { left: 0, top: 0, right: 100, bottom: 100 }, 20);
+        expect(spots).toEqual([{ x: 50, y: 50, inside: true }, { x: 60, y: 50, inside: true }]);
+    });
+
+    it("puts a shop's icon on its map point when it has one", function () {
+        const found = townDestinations({ ...town, shops: [{ id: "merchant", x: 100, y: 100, w: 60, h: 170, map: [400, 180] }] });
+        expect([found[0].x, found[0].y]).toEqual([400, 180]);
+    });
+
+    it("gives the side stalls no map icon", function () {
+        const found = townDestinations({ ...town, shops: [...town.shops,
+            { id: "spoon", x: 0, y: 0, w: 10, h: 10 }, { id: "fork", x: 0, y: 0, w: 10, h: 10 },
+            { id: "antivirus", x: 0, y: 0, w: 10, h: 10 }] });
+        expect(found.map(d => d.id)).toEqual(["merchant", "shrine", "entrance"]);
     });
 
     it("leaves an icon alone when nothing is in its way", function () {

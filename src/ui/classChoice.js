@@ -101,16 +101,8 @@ export class ClassChoice {
         stroke(UI.edge);
         strokeWeight(1);
         line(p.x + 12, p.y + 66, p.x + p.w - 12, p.y + 66);
-        // A small star emblem.
-        noStroke();
-        fill(GOLD);
-        const cx = p.x + 44, cy = p.y + 39;
-        beginShape();
-        for (let i = 0; i < 10; i++) {
-            const r = i % 2 ? 5 : 12, a = -HALF_PI + i * PI / 5;
-            vertex(cx + cos(a) * r, cy + sin(a) * r);
-        }
-        endShape(CLOSE);
+        // A small sprite-backed star emblem.
+        drawArt("standard/star.png", 0, 0, 1, 1, p.x + 31, p.y + 26, 26, 26);
         fill(255);
         textAlign(LEFT, CENTER);
         textSize(24);
@@ -148,12 +140,9 @@ export class ClassChoice {
         noStroke();
         fill(UI.inner);
         rect(ex, ey, ew, eh);
-        const pulse = active ? 0.5 + 0.5 * sin(millis() / 400) : 0;
-        for (let k = 5; k >= 1; k--) {
-            fill(r, g, b, (14 + pulse * 10) * (6 - k) / 2);
-            circle(ex + ew / 2, ey + eh / 2, 24 + k * 18);
-        }
-        if (spell) drawItemIcon(spell, ex + ew / 2 - 32, ey + eh / 2 - 32, 64);
+        // All classes use the existing mage silhouette; their spell identifies the class.
+        drawArt("standard/mage.png", 0, 0, 1, 1, ex + ew / 2 - 48, ey + 6, 96, 96);
+        if (spell) drawItemIcon(spell, ex + ew - 44, ey + eh - 44, 40);
         stroke(r, g, b, 160);
         strokeWeight(1);
         noFill();

@@ -1,7 +1,9 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelBox, pixelPanel, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /** TAB menu: hotbar above the backpack, passive equipment on the right. */
 export class InventoryMenu {
@@ -304,7 +306,7 @@ export class InventoryMenu {
         if (!slot) return "";
         if (slot.startsWith("bag:")) return "Backpack " + (Number(slot.slice(4)) + 1);
         if (slot.startsWith("gear:")) return "Gear " + (Number(slot.slice(5)) + 1);
-        return "Hotbar " + slot.toUpperCase();
+        return "Hotbar " + keyBindings.slotLabel(slot);
     }
 
     // ------------------------------------------------------------ drawing
@@ -368,8 +370,7 @@ export class InventoryMenu {
         if (!item || !this.hoverPoint) return;
         const { x, y } = this.hoverPoint;
         noStroke();
-        fill(0, 0, 0, 90);
-        ellipse(x + 2, y + 24, 40, 10);
+        drawArt("standard/shadow.png", 0, 0, 1, 1, x - 18, y + 19, 40, 10, 140);
         fill(UI.selected);
         stroke(235, 200, 110);
         strokeWeight(2);
@@ -408,8 +409,7 @@ export class InventoryMenu {
         text(gold, x + w - 28, y + 39);
         const gx = x + w - 28 - textWidth(gold) - 14;
         fill(235, 200, 110); stroke(150, 110, 40); strokeWeight(1.5);
-        circle(gx, y + 39, 14);
-        noStroke(); fill(255, 235, 160); circle(gx - 2, y + 37, 4);
+        drawArt("pickups/gold-coin.png", 0, 0, 1, 1, gx - 8, y + 31, 16, 16);
     }
 
     /** A section heading in gold with a thin rule running to its right. */
@@ -478,7 +478,7 @@ export class InventoryMenu {
             rect(x + 6, y + 6, 20, 18);
             fill(guided ? 255 : [235, 200, 110]);
             textSize(12);
-            text(label.toUpperCase(), x + 16, y + 14);
+            text(keyBindings.slotLabel(label), x + 16, y + 14);
         } else {
             fill(guided ? 40 : UI.muted);
             textSize(11);
@@ -675,18 +675,7 @@ export class InventoryMenu {
 
     /** A small leather backpack, centered on cx, cy. */
     drawBackpack(cx, cy, s = 1, alpha = 255) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noStroke();
-        fill(110, 74, 44, alpha);
-        rect(-11, -9, 22, 20, 4);
-        fill(140, 96, 58, alpha);
-        rect(-9, -13, 18, 8, 4);
-        fill(90, 60, 36, alpha);
-        rect(-8, 0, 16, 8, 2);
-        fill(235, 200, 110, alpha);
-        rect(-2, -2, 4, 4);
-        pop();
+        const size = 28 * s;
+        drawArt("standard/backpack.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size, alpha);
     }
 }

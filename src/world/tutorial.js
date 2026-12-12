@@ -4,6 +4,13 @@ import { Enemy } from "../entities/enemy.js";
 import { drawArt } from "../rendering/spriteArt.js";
 import { XpDrop } from "./xpDrop.js";
 import { gameSettings } from "../config/gameSettings.js";
+import { keyBindings } from "../config/accessibility.js";
+
+/** The movement keys as the tutorial names them, "WASD" by default. */
+function moveKeys() {
+    const labels = ["moveUp", "moveLeft", "moveDown", "moveRight"].map(id => keyBindings.label(id));
+    return labels.every(l => l.length === 1) ? labels.join("") : labels.join("/");
+}
 
 // Fixed layout, using the same tile layers, room ownership, and collision as a dungeon.
 export function createTutorialWorld() {
@@ -201,14 +208,14 @@ export class Tutorial {
     }
     get message() {
         switch (this.stage) {
-            case "move": return "WASD to walk.";
-            case "attack": return `${(this.hotkey(this.attackId) || "H").toUpperCase()} to attack. Defeat the two marked enemies in the room.`;
-            case "inventory": return "You took damage! TAB to open inventory. Follow the green slots to equip your items.";
-            case "close": return "TAB to close inventory.";
-            case "heal": return `${(this.hotkey("healing_potion") || "").toUpperCase()} to heal with your potion.`;
+            case "move": return moveKeys() + " to walk.";
+            case "attack": return `${keyBindings.slotLabel(this.hotkey(this.attackId) || "h")} to attack. Defeat the two marked enemies in the room.`;
+            case "inventory": return "You took damage! " + keyBindings.label("inventory") + " to open inventory. Follow the green slots to equip your items.";
+            case "close": return keyBindings.label("inventory") + " to close inventory.";
+            case "heal": return `${this.hotkey("healing_potion") ? keyBindings.slotLabel(this.hotkey("healing_potion")) : ""} to heal with your potion.`;
             case "hall": return "Walk down the hallway to the marked tile.";
-            case "aim": return !this.hotkey(this.attackId) ? "TAB: put your attack spell back in the hotbar." : `Stand on the marked tile. Hold SPACE + ${this.enemies[2].isAlive() ? "W" : "S"} + D to stand still and aim diagonally, then press ${(this.hotkey(this.attackId) || "H").toUpperCase()} to attack.`;
-            case "map": return "M to open the map.";
+            case "aim": return !this.hotkey(this.attackId) ? keyBindings.label("inventory") + ": put your attack spell back in the hotbar." : `Stand on the marked tile. Hold ${keyBindings.label("interact")} + ${keyBindings.label(this.enemies[2].isAlive() ? "moveUp" : "moveDown")} + ${keyBindings.label("moveRight")} to stand still and aim diagonally, then press ${keyBindings.slotLabel(this.hotkey(this.attackId) || "h")} to attack.`;
+            case "map": return keyBindings.label("map") + " to open the map.";
             case "combat": return "Enemies will fire projectiles at you. Dodge them! Kill all enemies in a room to open the doors.";
             case "rewards": return this.rewardFrames < 240 ? "Enemies here drop XP and coins. Spend XP and coins in town between dungeon levels." : "If you die, you return to the previous floor via town (or retry level 1). Unspent XP and potions are lost.";
             case "stairs": return "Follow the hallway to the stairs to enter dungeon level 1.";
@@ -230,21 +237,11 @@ export class Tutorial {
         const cx = enemy.x + enemy.size / 2;
         const cy = enemy.y + enemy.size / 2;
         const pulse = 18 + 3 * Math.sin(frameCount / 10);
-        const points = [];
-        const pixel = 4;
-        for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
-            const x = Math.round((cx + Math.cos(angle) * pulse) / pixel) * pixel;
-            const y = Math.round((cy + Math.sin(angle) * pulse) / pixel) * pixel;
-            const key = `${x},${y}`;
-            if (!points.some(point => point.key === key)) points.push({ x, y, key });
-        }
-        push();
-        noStroke();
-        fill(245, 204, 77, 180);
-        rectMode(CENTER);
-        for (const point of points) rect(point.x, point.y, pixel, pixel);
-        pop();
+        const size = pulse * 2 + 4;
+        drawArt("standard/warning-ring.png", Math.floor(frameCount / 10) % 3, 0, 3, 1,
+            cx - size / 2, cy - size / 2, size, size, 180);
     }
+
     display() {
         const t = this.t;
         for (const enemy of this.enemies) this.drawPulse(enemy);
@@ -253,8 +250,7 @@ export class Tutorial {
             drawArt("dungeon/vault-gates.png",1,0,2,1,x*t,y*t,t,t);
         }
         if (this.stage === "hall" || this.stage === "aim") {
-            push(); noFill(); stroke(240,210,100); strokeWeight(2);
-            rect(this.aim[0]-t/2,this.aim[1]-t/2,t,t); pop();
+            drawArt("standard/target.png", 0, 0, 1, 1, this.aim[0] - t / 2, this.aim[1] - t / 2, t, t);
         }
         drawArt("v12/stairs-down.png",0,0,1,1,this.exit[0]-t,this.exit[1]-t,2*t,2*t);
     }

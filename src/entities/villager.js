@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { Entity } from "./entity.js";
 import { PotionGlow } from "../combat/itemEffects.js";
 import { findPath } from "../world/pathfinding.js";
@@ -10,30 +11,9 @@ import { findPath } from "../world/pathfinding.js";
  * spell triggers its own reaction instead.
  */
 
-export const VILLAGER_TYPES = ["farmer", "baker", "guard", "elder"];
-
-/** Sprite sheet for each villager type, in the same layout as the mage's. */
-export const VILLAGER_SHEET_PATHS = Object.fromEntries(VILLAGER_TYPES.map(type =>
-    [type, "src/assets/npcs/villager-" + type + "-walk-8dir.png"]));
-
-// Column order of every walk sheet; each column has two walk-frame rows.
-const SHEET_DIRECTIONS = ["south", "southeast", "east", "northeast",
-    "north", "northwest", "west", "southwest"];
-const FRAME_SIZE = 64;
-
-/**
- * Cuts two walk frames per facing direction out of a villager sheet.
- * @param {p5.Image} sheet - Loaded villager sprite sheet.
- * @returns {Object} Direction-to-[frame0, frame1] mapping.
- */
-export function createVillagerSprites(sheet) {
-    const sprites = {};
-    SHEET_DIRECTIONS.forEach((direction, column) => {
-        sprites[direction] = [0, 1].map(row =>
-            sheet.get(column * FRAME_SIZE, row * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE));
-    });
-    return sprites;
-}
+import { VILLAGER_LINES } from "./villagerDialogue.js";
+export { VILLAGER_LINES } from "./villagerDialogue.js";
+export { VILLAGER_TYPES, VILLAGER_SHEET_PATHS, createVillagerSprites } from "./villagerSprites.js";
 
 /**
  * How each thing the player can do affects a villager.
@@ -61,78 +41,8 @@ export const VILLAGER_REACTIONS = {
 // chase, everyone else runs away.
 export const VILLAGER_PATIENCE = 3;
 
-// What each villager says. "talk" lines cycle when the player presses Space;
-// the rest are picked at random when the matching thing happens.
-export const VILLAGER_LINES = {
-    farmer: {
-        talk: ["Crops are coming in nicely this year.",
-            "Something's been digging under my fence at night. Something big.",
-            "Mind the river. The current's stronger than it looks.",
-            "Going down the stairs? Bring me back a turnip if you find one."],
-        fire_bolt: ["My overalls are ON FIRE!", "Not the hat! NOT THE HAT!"],
-        ice_shard: ["F-f-frost already? The c-crops...", "Brrrr!"],
-        mind_spike: ["Why are the chickens talking to me?", "I can taste colors..."],
-        stone_shot: ["Ow! Rocks belong in the field!", "Oof!"],
-        lightning: ["Bzzt! My hair!", "So THAT'S what lightning feels like."],
-        fire_bomb: ["My eyebrows!", "Was that a bomb?!"],
-        heal_spell: ["My back hasn't felt this good in years!"],
-        potion: ["What's in those bottles, anyway?"],
-        hit: ["Hey!"],
-        fed_up: ["Leave me be, you menace!"]
-    },
-    baker: {
-        talk: ["Fresh bread! Well... fresh this morning.",
-            "The merchant by the fountain overcharges. Don't tell him I said so.",
-            "Toss your experience into the fountain. Folks say it makes you stronger.",
-            "Come back in one piece and I'll bake you something."],
-        fire_bolt: ["I said CRISPY, not ME!", "Fire! Somebody get a bucket!"],
-        ice_shard: ["Keep my d-dough cold, not ME!"],
-        mind_spike: ["Did the bread just wink at me?"],
-        stone_shot: ["Ow! That's harder than my day-old rolls!"],
-        lightning: ["Eek! My whisk is magnetized!"],
-        fire_bomb: ["Did the oven explode again?!"],
-        heal_spell: ["Oh my, I feel wonderful!"],
-        potion: ["Careful, those things stain aprons."],
-        hit: ["Watch it!"],
-        fed_up: ["Help! The mage has gone mad!"]
-    },
-    guard: {
-        talk: ["The dungeon stairs are north. Nobody comes back the same.",
-            "Stay out of trouble, mage.",
-            "Keep your spells pointed at monsters, not citizens.",
-            "Each floor goes deeper. Each floor gets meaner."],
-        fire_bolt: ["Hot! Hot! The armor makes it worse!"],
-        ice_shard: ["F-frozen to my p-post..."],
-        mind_spike: ["Halt! Who goes... wait, where am I?"],
-        stone_shot: ["Assaulting an officer? Bold."],
-        lightning: ["Metal armor! Why did it have to be METAL?!"],
-        fire_bomb: ["Explosives in town?!"],
-        heal_spell: ["...Thanks. I'm still watching you."],
-        potion: ["No drinking on duty. Your duty, I mean."],
-        hit: ["Oi!"],
-        fed_up: ["HALT! That's enough, mage!"],
-        caught: ["Consider this a warning. Next time it's the stocks."]
-    },
-    elder: {
-        talk: ["In my day, we fought slimes with a stick. Uphill.",
-            "The fountain grants power to those who offer their experience.",
-            "The dungeon changes every time you enter it. Trust nothing.",
-            "Rest, young one. The town will be here when you return."],
-        fire_bolt: ["Warm! Finally, my old bones are warm!", "Ah, my beard!"],
-        ice_shard: ["Brrr... reminds me of the long winter."],
-        mind_spike: ["I remember everything... and nothing."],
-        stone_shot: ["Ow! Have you no respect for your elders?"],
-        lightning: ["Ah! That cleared up my arthritis!"],
-        fire_bomb: ["Eh? What? Speak up!"],
-        heal_spell: ["I feel sixty again!"],
-        potion: ["Back in my day, potions tasted like dirt."],
-        hit: ["Hmph!"],
-        fed_up: ["Hooligan! I'm telling your mother!"]
-    }
-};
-
 // Walking speed of each type, in world pixels per 60 FPS frame (the mage walks at 2).
-const WALK_SPEEDS = { farmer: 0.75, baker: 0.7, guard: 0.8, elder: 0.5 };
+const WALK_SPEEDS = { farmer: 0.75, baker: 0.7, guard: 0.8, elder: 0.5, broker: 0.75 };
 
 // States that keep a villager rooted to the spot.
 const ROOTED = new Set(["frozen", "shocked", "stunned", "healed", "curious"]);
@@ -151,8 +61,9 @@ const VISIT_SEARCH = 6000;
 
 export class Villager extends Entity {
     /**
-     * @param {Object} spot - {type, name, x, y, wander}: x and y are where the
-     *   villager's feet start, and wander is how far from there they stroll.
+     * @param {Object} spot - {type, name, x, y, wander, facing, shop}: x and y are where the
+     *   villager's feet start, and wander is how far from there they stroll (0 stays put).
+     *   facing is their direction at home, and shop marks a shopkeeper.
      * @param {Object} sprites - Directional frames from createVillagerSprites().
      * @param {Function} random - Returns a number in [0, 1); replaceable in tests.
      */
@@ -170,6 +81,9 @@ export class Villager extends Entity {
             y: spot.y - (this.hitbox.y + this.hitbox.h / 2)
         };
         this.wanderRadius = spot.wander ?? 100;
+        // Which way they face at home, and the shop they keep, if any (see the spoon stall).
+        this.facing = spot.facing ?? "south";
+        this.shop = spot.shop ?? null;
         this.talkIndex = 0;
         this.reset();
     }
@@ -178,7 +92,7 @@ export class Villager extends Entity {
     reset() {
         this.x = this.home.x;
         this.y = this.home.y;
-        this.direction = "south";
+        this.direction = this.facing;
         this.reaction = null;
         this.speech = null;
         this.sootFrames = 0;
@@ -693,85 +607,46 @@ export class Villager extends Entity {
         return VILLAGER_REACTIONS[this.reaction?.kind]?.frames ?? 0;
     }
 
-    /** Flames, ice, stars, sparks, sparkles, or smoke drawn over the villager. */
+    /** PNG-backed reaction art, with the original state and duration unchanged. */
     displayEffect(x, y) {
-        const cx = x + this.size / 2;
-        const t = this.age;
-        noStroke();
-        switch (this.state) {
-            case "burning":
-                for (let i = 0; i < 5; i++) {
-                    const life = (t * 1.5 + i * 9) % 24;
-                    const fx = cx - 6 + ((i * 7) % 13) + Math.sin(t * 0.3 + i) * 1.5;
-                    const fy = y + 14 - life * 0.7;
-                    const r = 4 * (1 - life / 24) + 1;
-                    fill(255, 120, 30, 200 * (1 - life / 24));
-                    ellipse(fx, fy, r * 1.4, r * 2);
-                    fill(255, 230, 120, 230 * (1 - life / 24));
-                    ellipse(fx, fy + 1, r * 0.7, r);
-                }
-                break;
-            case "frozen":
-                fill(170, 220, 255, 90);
-                stroke(220, 245, 255, 180);
-                strokeWeight(0.75);
-                rect(x + 7, y + 3, 18, 28, 2);
-                noStroke();
-                fill(255, 255, 255, 170);
-                rect(x + 9, y + 5, 2, 8);
-                rect(x + 12, y + 5, 1, 4);
-                break;
-            case "shocked":
-                stroke(255, 255, 170, 220);
-                strokeWeight(0.75);
-                noFill();
-                for (let i = 0; i < 3; i++) {
-                    const a = t * 0.7 + i * 2.1;
-                    const sx = cx + Math.cos(a) * 11;
-                    const sy = y + 14 + Math.sin(a) * 12;
-                    beginShape();
-                    vertex(sx, sy);
-                    vertex(sx + 2, sy + 2);
-                    vertex(sx, sy + 3);
-                    vertex(sx + 2, sy + 5);
-                    endShape();
-                }
-                break;
-            case "dazed":
-                for (let i = 0; i < 3; i++) {
-                    const a = t * 0.12 + i * (Math.PI * 2 / 3);
-                    const sx = cx + Math.cos(a) * 8;
-                    const sy = y + 2 + Math.sin(a) * 2.5;
-                    fill(i % 2 ? [200, 150, 255] : [255, 230, 110]);
-                    rect(sx - 1.5, sy - 0.5, 3, 1);
-                    rect(sx - 0.5, sy - 1.5, 1, 3);
-                }
-                break;
-            case "healed":
-                for (let i = 0; i < 4; i++) {
-                    const life = (t + i * 12) % 40;
-                    const sx = cx - 8 + i * 5;
-                    const sy = y + 20 - life * 0.6;
-                    fill(120, 255, 140, 230 * (1 - life / 40));
-                    rect(sx - 1.5, sy - 0.5, 3, 1);
-                    rect(sx - 0.5, sy - 1.5, 1, 3);
-                }
-                break;
-            case "curious":
-                fill(255, 240, 150);
-                rect(cx - 0.5, y - 6, 1.5, 4);
-                rect(cx - 0.5, y - 1, 1.5, 1.5);
-                break;
+        const cx = x + this.size / 2, t = this.age;
+        if (this.state === "burning") {
+            for (let i = 0; i < 5; i++) {
+                const life = (t * 1.5 + i * 9) % 24;
+                const fx = cx - 6 + ((i * 7) % 13) + Math.sin(t * 0.3 + i) * 1.5;
+                const fy = y + 14 - life * 0.7;
+                const size = 10 * (1 - life / 24) + 2;
+                drawArt("effects/expansion-jar.png", Math.floor(life / 6) % 4, 0, 4, 1,
+                    fx - size / 2, fy - size / 2, size, size, 220 * (1 - life / 24));
+            }
+        } else if (this.state === "frozen") {
+            drawArt("standard/ice-block.png", 0, 0, 1, 1, x + 7, y + 3, 18, 28);
+        } else if (this.state === "shocked" || this.state === "dazed") {
+            for (let i = 0; i < 3; i++) {
+                const shocked = this.state === "shocked";
+                const a = t * (shocked ? 0.7 : 0.12) + i * 2.1;
+                const sx = cx + Math.cos(a) * (shocked ? 11 : 8);
+                const sy = y + (shocked ? 14 + Math.sin(a) * 12 : 2 + Math.sin(a) * 2.5);
+                drawArt(shocked ? "effects/expansion-electric.png" : "standard/spark.png",
+                    shocked ? Math.floor(t / 5) % 4 : 0, 0, shocked ? 4 : 1, 1, sx - 3, sy - 3, 6, 6,
+                    220, shocked ? null : (i % 2 ? [200, 150, 255] : [255, 230, 110]));
+            }
+        } else if (this.state === "healed") {
+            for (let i = 0; i < 4; i++) {
+                const life = (t + i * 12) % 40;
+                drawArt("standard/spark.png", 0, 0, 1, 1, cx - 10 + i * 5, y + 18 - life * 0.6,
+                    4, 4, 230 * (1 - life / 40), [120, 255, 140]);
+            }
+        } else if (this.state === "curious") {
+            drawArt("standard/alert.png", 0, 0, 1, 1, cx - 3, y - 8, 6, 9);
         }
-        // Wisps of smoke while sooty.
         if (this.sootFrames > 0 && this.state !== "burning") {
-            const life = t % 50;
-            fill(90, 85, 85, 120 * (1 - life / 50) * Math.min(1, this.sootFrames / 120));
-            ellipse(cx + 3 + Math.sin(t * 0.1) * 2, y + 6 - life * 0.3, 3 + life * 0.08, 3 + life * 0.08);
+            const life = t % 50, size = 3 + life * 0.08;
+            drawArt("effects/expansion-smoke.png", Math.floor(life / 12) % 4, 0, 4, 1,
+                cx + 3 + Math.sin(t * 0.1) * 2 - size / 2, y + 6 - life * 0.3 - size / 2,
+                size, size, 120 * (1 - life / 50) * Math.min(1, this.sootFrames / 120));
         }
-    }
-
-    /**
+    }    /**
      * Draws the speech bubble over the villager, in screen pixels, so the text
      * stays sharp at any zoom. Call outside camera.apply().
      * @param {Camera} camera - Camera in use.

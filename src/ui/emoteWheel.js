@@ -1,3 +1,4 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelBox } from "./pixelUI.js";
 
 // How long an emote bubble stays over the player's head, in 60 FPS frames.
@@ -155,14 +156,7 @@ export class EmoteWheel {
         noStroke();
         fill(emote.color);
         if (emote.id === "love") {
-            // A chunky pixel heart reads better than "<3".
-            const p = Math.max(2, Math.round(size / 7));
-            const rows = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"];
-            const left = x - 3.5 * p;
-            const top = y - 3 * p;
-            rows.forEach((row, r) => [...row].forEach((cell, c) => {
-                if (cell === "1") rect(left + c * p, top + r * p, p, p);
-            }));
+            drawArt("standard/heart.png", 0, 0, 1, 1, x - size / 2, y - size / 2, size, size);
         } else {
             textAlign(CENTER, CENTER);
             textStyle(BOLD);

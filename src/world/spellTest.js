@@ -1,6 +1,7 @@
 import { World, FLOOR, FLOOR_VARIANTS, buildWalls } from "./worldGenerator.js";
 import { TileLayer } from "./tileLayer.js";
-import { ITEM_CATALOG, MAX_ITEMS } from "../ui/inventory.js";
+import { ITEM_CATALOG } from "../progression/itemCatalog.js";
+import { MAX_ITEMS } from "../progression/inventory.js";
 
 export function createSpellTestWorld() {
     const world=new World(26,22);
@@ -23,7 +24,7 @@ export function createSpellTestWorld() {
 // and contents are temporarily swapped. No test purchases can touch a real save.
 export function beginTestInventory(inventory, fill = true) {
     const previous={storage:inventory.storage,quantities:{...inventory.quantities},bindings:{...inventory.bindings},
-        bag:inventory.bag.slice(),equipment:inventory.equipment.slice(),gold:inventory.gold,school:inventory.school};
+        bag:inventory.bag.slice(),equipment:inventory.equipment.slice(),gold:inventory.gold,school:inventory.school,goldMultiplier:inventory.goldMultiplier};
     inventory.storage={getItem:()=>null,setItem:()=>{}};
     if (fill) fillTestInventory(inventory);
     return previous;

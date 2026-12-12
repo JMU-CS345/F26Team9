@@ -15,6 +15,7 @@ export default defineConfig({
             mkdirSync(resolve(output, "src"), { recursive: true });
             cpSync("src/assets", resolve(output, "src/assets"), { recursive: true });
             cpSync("p5.js", resolve(output, "p5.js"));
+            cpSync("p5.sound.min.js", resolve(output, "p5.sound.min.js"));
         }
     }]
 });

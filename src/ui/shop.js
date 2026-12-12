@@ -1,61 +1,35 @@
+import { drawArt } from "../rendering/spriteArt.js";
 import { UI, pixelPanel, pixelBox, fitMenu, menuPoint, inRect } from "./pixelUI.js";
 import { fitText } from "./textScale.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { describeItem } from "./itemInfo.js";
+import { VenmoCheckout } from "./venmoCheckout.js";
+
+import { MERCHANT_STOCK, buyItem, dealPrice } from "../progression/merchant.js";
+import { MAX_ITEMS } from "../progression/inventory.js";
+export { MERCHANT_STOCK, buyItem, pickDeal, dealPrice } from "../progression/merchant.js";
 
 /**
- * What the town merchant sells, and for how much gold.
- * Potions are lost on death, so the shop is where the player restocks.
- */
-export const MERCHANT_STOCK = [
-    { id: "healing_potion", price: 25 },
-    { id: "mana_potion", price: 30 },
-    { id: "speed_potion", price: 40 },
-    { id: "shield_potion", price: 60 },
-    { id: "fire_bomb", price: 35 },
-    { id: "focus_potion", price: 35 },
-    { id: "xp_potion", price: 45 },
-    { id: "fortune_potion", price: 45 }
-];
-
-/** Most copies of one item the inventory holds. */
-const ITEM_LIMIT = 99;
-
-/**
- * Buys one copy of an item with gold.
+ * Builds the merchant's offers for a Shop. The deal, if any, is listed first
+ * at half price.
  * @param {Inventory} inventory - The player's items and gold.
- * @param {string} id - Catalog item ID.
- * @param {number} price - Cost in gold.
- * @returns {{ok: boolean, message: string}} Whether it was bought, and a line to show.
- */
-export function buyItem(inventory, id, price) {
-    const item = inventory.getItem(id);
-    if (!item) return { ok: false, message: "That item is not for sale" };
-    if (inventory.getQuantity(id) >= ITEM_LIMIT) {
-        return { ok: false, message: "You can't carry more " + item.name + "s" };
-    }
-    if (inventory.gold < price) {
-        return { ok: false, message: "Not enough gold for " + item.name + " (need " + price + ")" };
-    }
-    inventory.spendGold(price);
-    inventory.add(id);
-    return { ok: true, message: "Bought " + item.name + " for " + price + " gold" };
-}
-
-/**
- * Builds the merchant's offers for a Shop.
- * @param {Inventory} inventory - The player's items and gold.
+ * @param {string|null} dealId - The item on sale today.
  * @returns {Object[]} Offers, one per item in MERCHANT_STOCK.
  */
-export function merchantOffers(inventory) {
-    return MERCHANT_STOCK.map(({ id, price }) => {
+export function merchantOffers(inventory, dealId = null) {
+    const stock = [...MERCHANT_STOCK].sort((a, b) => (b.id === dealId) - (a.id === dealId));
+    return stock.map(({ id, price }) => {
         const item = inventory.getItem(id);
+        const onSale = id === dealId;
+        const cost = onSale ? dealPrice(price) : price;
         return {
             name: item.name,
             icon: item,
-            detail: () => describeItem(item) + "    Owned " + inventory.getQuantity(id) + " / " + ITEM_LIMIT,
-            price: () => price,
-            buy: () => buyItem(inventory, id, price)
+            deal: onSale ? { was: price } : null,
+            detail: () => describeItem(item)
+                + "    Owned " + inventory.getQuantity(id) + " / " + MAX_ITEMS,
+            price: () => cost,
+            buy: () => buyItem(inventory, id, cost)
         };
     });
 }
@@ -90,7 +64,9 @@ export const FOUNTAIN_LINES = {
  *
  * Each offer is {name, detail(), price(), buy()}, plus an optional catalog
  * item as icon: price() returns null once the offer is sold out, and buy()
- * returns {ok, message}.
+ * returns {ok, message}. An optional soldOut label replaces "MAXED" on its tag,
+ * and an optional tag replaces the price tag's text altogether. Offers with
+ * sell() can be sold back with E, and offers with history() get a price chart.
  */
 export class Shop {
     static W = 900;
@@ -104,25 +80,30 @@ export class Shop {
      *   returning how much the player has, and an optional unit for prices (defaults to the lowercase name).
      * @param {Object[]} offers - Offers as described above.
      * @param {{label: string, url: string}} link - Optional small link in the header.
-     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}}.
-     *   Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}, lines,
+     *   tagline, note}. Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     *   lines replaces what the keeper says (shaped like KEEPER_LINES), tagline the header's subtitle,
+     *   and note the [title, text] box under the offers.
      */
     constructor(title, currency, offers, link = null, theme = {}) {
         this.title = title;
         this.currency = currency;
         this.offers = offers;
         this.link = link;
+        // The header link "pays" through a fake Venmo checkout that always fails.
+        this.checkout = new VenmoCheckout({ onFail: message => { this.message = message; } });
         this.theme = { kind: "market", ...theme };
         this.selected = 0;
         this.message = "";
         this.boughtCount = 0;
+        this.soldCount = 0;
         this.speech = this.lines().welcome;
         this.hoverPoint = null;
     }
 
     /** The lines for this shop's theme. */
     lines() {
-        return this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES;
+        return this.theme.lines ?? (this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES);
     }
 
     /**
@@ -142,10 +123,27 @@ export class Shop {
     purchase(index) {
         const offer = this.offers[index];
         const result = !offer ? { ok: false, message: "" }
-            : offer.price() === null ? { ok: false, message: offer.name + " is maxed out" }
+            : offer.price() === null ? { ok: false, message: offer.name + (offer.soldOut ? " is sold out" : " is maxed out") }
             : offer.buy();
         this.message = result.message;
         this.speech = this.reaction(result);
+        return result;
+    }
+
+    /**
+     * Sells one of an offer back, for offers that can be sold (stock shares).
+     * @param {number} index - Offer index.
+     * @returns {{ok: boolean, message: string}} The result, also kept in this.message.
+     */
+    sell(index) {
+        const offer = this.offers[index];
+        if (!offer?.sell) return { ok: false, message: "" };
+        const result = offer.sell();
+        this.message = result.message;
+        const sold = this.lines().sold;
+        this.speech = result.ok && sold
+            ? (Array.isArray(sold) ? sold[this.soldCount++ % sold.length] : sold)
+            : this.reaction(result);
         return result;
     }
 
@@ -168,9 +166,15 @@ export class Shop {
      * @returns {boolean} True if the key closes the shop.
      */
     handleKey(key) {
-        if (["w", "arrowup"].includes(key)) this.move(-1);
+        if (this.checkout.isActive) {
+            this.checkout.handleKey(key);
+            return false;
+        }
+        if (key === "v" && this.link) this.checkout.start(this.link.url);
+        else if (["w", "arrowup"].includes(key)) this.move(-1);
         else if (["s", "arrowdown"].includes(key)) this.move(1);
         else if (key === " " || key === "enter") this.purchase(this.selected);
+        else if (key === "e") this.sell(this.selected);
         else if (key === "tab" || key === "escape" || key === "x") return true;
         return false;
     }
@@ -245,8 +249,9 @@ export class Shop {
      * was on Back or outside the panel (which leaves the shop), otherwise false.
      */
     handleClick(x, y, screenWidth, screenHeight) {
+        if (this.checkout.isActive) return this.checkout.handleClick();
         if (this.linkAt(x, y, screenWidth, screenHeight)) {
-            if (typeof window !== "undefined") window.open(this.link.url, "_blank", "noopener");
+            this.checkout.start(this.link.url);
             return true;
         }
         if (this.backAt(x, y, screenWidth, screenHeight)) return "close";
@@ -276,6 +281,7 @@ export class Shop {
         this.drawNote(l);
         this.drawFooter(l);
         pop();
+        this.checkout.display();
     }
 
     /** Header bar: an icon and the title, the link or a tagline, and the balance. */
@@ -309,7 +315,8 @@ export class Shop {
         } else {
             fill(UI.muted);
             textAlign(CENTER, CENTER);
-            const tagline = fountain ? "Permanent blessings that last every run" : "Fresh stock every day";
+            const tagline = this.theme.tagline
+                ?? (fountain ? "Permanent blessings that last every run" : "Fresh stock every day");
             fitText(tagline, 280, 13);
             text(tagline, p.x + p.w / 2 + 60, p.y + 39);
         }
@@ -337,13 +344,7 @@ export class Shop {
             fill(lerp(52, 33, t), lerp(42, 30, t), lerp(70, 43, t));
             rect(sc.x, sc.y + sc.h * i / 10, sc.w, sc.h / 10 + 1);
         }
-        // Wooden posts.
-        fill(110, 72, 45);
-        rect(sc.x + 14, sc.y + 40, 12, sc.h - 40);
-        rect(sc.x + sc.w - 26, sc.y + 40, 12, sc.h - 40);
-        fill(85, 54, 34);
-        rect(sc.x + 22, sc.y + 40, 4, sc.h - 40);
-        rect(sc.x + sc.w - 18, sc.y + 40, 4, sc.h - 40);
+        drawArt("standard/market-posts.png", 0, 0, 1, 1, sc.x, sc.y, sc.w, sc.h);
 
         // Shopkeeper, gently bobbing, behind the counter.
         const keeper = this.theme.keeper;
@@ -358,15 +359,7 @@ export class Shop {
 
         // Counter with goods on it.
         const cy = sc.y + 280;
-        fill(130, 86, 52);
-        rect(sc.x + 8, cy, sc.w - 16, 22);
-        fill(150, 102, 64);
-        rect(sc.x + 8, cy, sc.w - 16, 6);
-        fill(98, 62, 38);
-        rect(sc.x + 16, cy + 22, sc.w - 32, sc.h - (cy - sc.y) - 22);
-        stroke(80, 50, 30);
-        strokeWeight(1);
-        for (let x = sc.x + 16 + 36; x < sc.x + sc.w - 16; x += 36) line(x, cy + 22, x, sc.y + sc.h);
+        drawArt("standard/market-counter.png", 0, 0, 1, 1, sc.x + 8, cy, sc.w - 16, sc.y + sc.h - cy);
         noStroke();
         const goods = this.offers.filter(o => o.icon).slice(0, 5);
         goods.forEach((offer, i) => {
@@ -374,16 +367,7 @@ export class Shop {
             drawItemIcon(offer.icon, gx, cy - 22, 24);
         });
 
-        // Striped, scalloped awning.
-        const stripes = 8, sw = (sc.w + 16) / stripes;
-        for (let i = 0; i < stripes; i++) {
-            fill(i % 2 ? [236, 222, 194] : [178, 64, 62]);
-            const x = sc.x - 8 + i * sw;
-            rect(x, sc.y - 4, sw, 40);
-            arc(x + sw / 2, sc.y + 36, sw, 18, 0, PI);
-        }
-        fill(0, 0, 0, 40);
-        rect(sc.x - 8, sc.y + 30, sc.w + 16, 6);
+        drawArt("standard/market-awning.png", 0, 0, 1, 1, sc.x - 8, sc.y - 4, sc.w + 16, 49);
 
         // Name plate on the counter.
         const name = keeper?.name ?? "Shopkeeper";
@@ -414,69 +398,21 @@ export class Shop {
         }
         for (let i = 0; i < 14; i++) {
             const tw = (Math.sin(now / 300 + i * 1.7) + 1) / 2;
-            fill(255, 255, 255, 60 + tw * 150);
-            rect(sc.x + 12 + (i * 53) % (sc.w - 24), sc.y + 12 + (i * 37) % 110, 2, 2);
+            drawArt("standard/spark.png", 0, 0, 1, 1, sc.x + 12 + (i * 53) % (sc.w - 24),
+                sc.y + 12 + (i * 37) % 110, 3, 3, 60 + tw * 150);
         }
 
         const cx = sc.x + sc.w / 2, baseY = sc.y + 300;
-        // Lower basin, water, ripples and coins.
-        fill(120, 116, 132);
-        ellipse(cx, baseY + 8, 236, 60);
-        fill(70, 130, 190);
-        ellipse(cx, baseY, 212, 44);
-        for (let i = 0; i < 3; i++) {
-            const t = ((now / 1600) + i / 3) % 1;
-            noFill();
-            stroke(200, 230, 255, 160 * (1 - t));
-            strokeWeight(1.5);
-            ellipse(cx, baseY, 40 + t * 160, 8 + t * 32);
-        }
-        noStroke();
+        drawArt("standard/fountain.png", 0, 0, 1, 1, cx - 128, baseY - 212, 256, 256);
         for (const [dx, dy] of [[-60, 4], [-24, 10], [30, 6], [70, -2], [5, -6]]) this.drawCoin(cx + dx, baseY + dy, 4);
-        fill(140, 136, 152);
-        rect(cx - 118, baseY + 8, 236, 24, 0, 0, 10, 10);
-        fill(105, 101, 117);
-        rect(cx - 118, baseY + 26, 236, 6, 0, 0, 10, 10);
-
-        // Pillar and upper bowl.
-        fill(130, 126, 142);
-        rect(cx - 12, baseY - 120, 24, 120);
-        fill(110, 106, 122);
-        rect(cx + 4, baseY - 120, 8, 120);
-        fill(140, 136, 152);
-        ellipse(cx, baseY - 120, 110, 26);
-        fill(80, 145, 205);
-        ellipse(cx, baseY - 123, 92, 16);
-
-        // Water arcing from the top spout down to the basin, both sides.
-        noFill();
-        for (const dir of [-1, 1]) {
-            for (let k = 0; k < 3; k++) {
-                stroke(160, 210, 250, 150 - k * 40);
-                strokeWeight(3 - k * 0.7);
-                const spread = 40 + k * 14;
-                bezier(cx, baseY - 150, cx + dir * spread * 0.4, baseY - 200, cx + dir * spread, baseY - 160, cx + dir * (spread + 20), baseY - 118);
-                bezier(cx + dir * 46, baseY - 118, cx + dir * 70, baseY - 120, cx + dir * 84, baseY - 60, cx + dir * (86 + k * 6), baseY - 4);
-            }
-        }
-        // Falling droplets.
-        noStroke();
         for (let i = 0; i < 10; i++) {
-            const t = ((now / 900) + i / 10) % 1;
-            const dir = i % 2 ? 1 : -1;
-            fill(200, 235, 255, 220 * (1 - t));
-            circle(cx + dir * (50 + t * 38), baseY - 118 + t * 112, 3);
+            const t = ((now / 900) + i / 10) % 1, dir = i % 2 ? 1 : -1;
+            drawArt("standard/droplet.png", 0, 0, 1, 1, cx + dir * (50 + t * 38), baseY - 118 + t * 112, 4, 5, 220 * (1 - t));
         }
-        // Spout cap.
-        fill(150, 146, 162);
-        rect(cx - 6, baseY - 158, 12, 14, 3);
-
-        // Sparkles over the water, the fountain's "magic".
         for (let i = 0; i < 6; i++) {
             const t = ((now / 1200) + i / 6) % 1;
-            fill(GOLD[0], GOLD[1], GOLD[2], 255 * Math.sin(t * PI));
             const sx = cx - 80 + (i * 37) % 160, sy = baseY - 20 - t * 60;
-            quad(sx, sy - 4, sx + 3, sy, sx, sy + 4, sx - 3, sy);
+            drawArt("standard/spark.png", 0, 0, 1, 1, sx - 4, sy - 4, 8, 8, 255 * Math.sin(t * PI), GOLD);
         }
 
         // Carved plaque.
@@ -571,7 +507,7 @@ export class Shop {
         // Price tag on the right: a paper tag for the market, a crystal for the fountain.
         const tagW = 110, tagX = r.x + r.w - tagW - 12;
         const affordable = price !== null && this.currency.balance() >= price;
-        const label = price === null ? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase());
+        const label = offer.tag ?? (price === null ? offer.soldOut ?? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase()));
         const tagH = Math.min(30, r.h - 12), tagY = r.y + (r.h - tagH) / 2;
         fill(price === null ? UI.inner : this.theme.kind === "fountain" ? [40, 52, 86] : [236, 222, 194]);
         stroke(price === null ? UI.rowEdge : this.theme.kind === "fountain" ? [120, 170, 230] : [140, 100, 60]);
@@ -588,9 +524,14 @@ export class Shop {
         textAlign(CENTER, CENTER);
         fitText(label, tagW - 24, 15);
         text(label, tagX + tagW / 2 + 5, tagY + tagH / 2);
+        if (offer.deal) this.drawDeal(offer.deal, r, tagX);
+
+        // A small price chart beside the tag, for offers with a price history.
+        const chartW = offer.history ? 70 : 0;
+        if (chartW) this.drawChart(offer.history(), tagX - chartW - 14, r.y + r.h * 0.25, chartW, r.h * 0.5);
 
         // Name and details.
-        const textX = r.x + 10 + box + 12, textW = tagX - textX - 10;
+        const textX = r.x + 10 + box + 12, textW = tagX - textX - 10 - (chartW ? chartW + 14 : 0);
         const twoLines = r.h >= 40;
         fill(255);
         textAlign(LEFT, CENTER);
@@ -604,6 +545,53 @@ export class Shop {
     }
 
     /**
+     * A line chart of past prices: green if the price ended higher than it
+     * started, red if lower.
+     * @param {number[]} values - Prices, oldest first.
+     */
+    drawChart(values, x, y, w, h) {
+        if (!values || values.length < 2) return;
+        const low = Math.min(...values), high = Math.max(...values), span = Math.max(1, high - low);
+        const up = values[values.length - 1] >= values[0];
+        // Keep the line's stroke from leaking into the row's text.
+        push();
+        noFill();
+        stroke(up ? [110, 210, 120] : [230, 100, 95]);
+        strokeWeight(2);
+        beginShape();
+        values.forEach((value, i) => vertex(x + i / (values.length - 1) * w, y + h - (value - low) / span * h));
+        endShape();
+        pop();
+    }
+
+    /**
+     * Today's deal: a red "50% OFF" ribbon on the row's corner, and the old
+     * price struck through beside the tag.
+     */
+    drawDeal(deal, r, tagX) {
+        const was = deal.was + " gold";
+        noStroke();
+        textAlign(RIGHT, CENTER);
+        fitText(was, 70, 12);
+        fill(200, 170, 150);
+        text(was, tagX - 8, r.y + r.h / 2);
+        const ww = textWidth(was);
+        stroke(230, 110, 100);
+        strokeWeight(1.5);
+        line(tagX - 8 - ww, r.y + r.h / 2, tagX - 8, r.y + r.h / 2);
+        // Ribbon across the top-right corner, pulsing gently.
+        const pulse = typeof millis === "function" ? (Math.sin(millis() / 200) + 1) / 2 : 0;
+        noStroke();
+        fill(200 + pulse * 40, 60, 55);
+        const bw = 74, bh = 18, bx = r.x + r.w - bw - 4, by = r.y - 8;
+        rect(bx, by, bw, bh, 3);
+        fill(255);
+        textAlign(CENTER, CENTER);
+        fitText("50% OFF", bw - 8, 12);
+        text("50% OFF", bx + bw / 2, by + bh / 2);
+    }
+
+    /**
      * When the offers leave room below them (the fountain has only a few), a
      * note explains what the shop is for.
      */
@@ -613,9 +601,9 @@ export class Shop {
         const bottom = l.scene.y + l.scene.h;
         if (bottom - top < 80) return;
         const x = last?.x ?? l.scene.x + l.scene.w + 18, w = last?.w ?? 500;
-        const note = this.theme.kind === "fountain"
+        const note = this.theme.note ?? (this.theme.kind === "fountain"
             ? ["Blessings are forever", "Upgrades bought here are never lost: they carry over to every new run, even after you fall in the dungeon. Each rank costs more XP than the last."]
-            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."];
+            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."]);
         noStroke();
         fill(UI.inner);
         stroke(UI.rowEdge);
@@ -641,7 +629,9 @@ export class Shop {
         textAlign(CENTER, CENTER);
         fitText("ESC  Back", b.w - 16, 14);
         text("ESC  Back", b.x + b.w / 2, b.y + b.h / 2);
-        const hints = "W/S or arrows: Choose    SPACE or click: Buy    ESC, TAB or click outside: Leave";
+        const hints = "W/S or arrows: Choose    SPACE or click: Buy" + (this.offers.some(o => o.sell) ? "    E: Sell" : "")
+            + (this.link ? "    V: Venmo" : "")
+            + "    ESC, TAB or click outside: Leave";
         fill(UI.muted);
         textAlign(RIGHT, CENTER);
         fitText(hints, l.panel.w - b.w - 80, 14);
@@ -650,94 +640,34 @@ export class Shop {
 
     // ------------------------------------------------------------ small art
 
-    /** A plain shopkeeper, drawn when no villager sprite was given. */
+    /** Use the existing villager sprite when no specific merchant was provided. */
     drawKeeperFallback(cx, cy) {
-        noStroke();
-        fill(120, 80, 140);
-        rect(cx - 28, cy - 10, 56, 70, 10);
-        fill(236, 200, 170);
-        circle(cx, cy - 34, 44);
-        fill(90, 60, 40);
-        arc(cx, cy - 40, 48, 40, PI, TWO_PI);
-        fill(40);
-        circle(cx - 8, cy - 32, 4);
-        circle(cx + 8, cy - 32, 4);
+        drawArt("standard/keeper.png", 0, 0, 1, 1, cx - 80, cy - 80, 160, 160);
     }
 
-    /** Icons for the fountain's upgrades, matched by name. */
     drawUpgradeGlyph(name, cx, cy) {
-        push();
-        noStroke();
-        if (/vital/i.test(name)) {
-            // Heart.
-            fill(220, 80, 95);
-            circle(cx - 6, cy - 4, 14);
-            circle(cx + 6, cy - 4, 14);
-            triangle(cx - 13, cy - 1, cx + 13, cy - 1, cx, cy + 13);
-        } else if (/wisdom/i.test(name)) {
-            // Mana star.
-            fill(90, 150, 240);
-            beginShape();
-            for (let i = 0; i < 10; i++) {
-                const rr = i % 2 ? 6 : 14, a = -HALF_PI + i * PI / 5;
-                vertex(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-            }
-            endShape(CLOSE);
-        } else if (/inherit/i.test(name)) {
+        if (/vital/i.test(name)) drawArt("standard/heart.png", 0, 0, 1, 1, cx - 14, cy - 14, 28, 28);
+        else if (/wisdom/i.test(name)) drawArt("standard/star.png", 0, 0, 1, 1, cx - 14, cy - 14, 28, 28, 255, [100, 170, 255]);
+        else if (/inherit/i.test(name)) {
             for (let i = 0; i < 3; i++) this.drawCoin(cx - 6 + i * 6, cy + 6 - i * 6, 7);
         } else this.drawCrystal(cx, cy, 1);
-        pop();
     }
 
     drawCoin(cx, cy, r) {
-        push();
-        stroke(150, 100, 10);
-        strokeWeight(1);
-        fill(250, 200, 50);
-        circle(cx, cy, r * 2);
-        noStroke();
-        fill(255, 235, 130);
-        circle(cx - r * 0.25, cy - r * 0.25, r * 0.9);
-        pop();
+        drawArt("pickups/gold-coin.png", 0, 0, 1, 1, cx - r, cy - r, r * 2, r * 2);
     }
 
     drawCoinBag(cx, cy) {
-        push();
-        noStroke();
-        fill(150, 105, 60);
-        ellipse(cx, cy + 3, 26, 22);
-        rect(cx - 6, cy - 12, 12, 8, 2);
-        fill(GOLD);
-        rect(cx - 8, cy - 6, 16, 3);
-        textAlign(CENTER, CENTER);
-        fill(70, 45, 20);
-        textSize(12);
-        text("$", cx, cy + 4);
-        pop();
+        drawArt("standard/coin-bag.png", 0, 0, 1, 1, cx - 15, cy - 15, 30, 30);
     }
 
     drawDroplet(cx, cy, s) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noStroke();
-        fill(110, 180, 240);
-        triangle(-9, 2, 9, 2, 0, -15);
-        circle(0, 4, 19);
-        fill(255, 255, 255, 160);
-        ellipse(-3, 3, 4, 7);
-        pop();
+        const size = 30 * s;
+        drawArt("standard/droplet.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size);
     }
 
     drawCrystal(cx, cy, s) {
-        push();
-        translate(cx, cy);
-        scale(s);
-        noStroke();
-        fill(130, 200, 240);
-        quad(0, -12, 8, 0, 0, 12, -8, 0);
-        fill(255, 255, 255, 140);
-        triangle(0, -12, 0, 0, -8, 0);
-        pop();
+        const size = 26 * s;
+        drawArt("pickups/xp-crystal.png", 0, 0, 1, 1, cx - size / 2, cy - size / 2, size, size);
     }
 }

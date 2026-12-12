@@ -156,26 +156,17 @@ export class BubbleStorm {
             if (b.age < b.life) {
                 // Fade in at the start so bubbles do not just appear.
                 const alpha = Math.min(1, b.age / 8);
-                stroke(cr, cg, cb, 230 * alpha);
-                strokeWeight(1);
-                fill(cr, cg, cb, 50 * alpha);
-                circle(b.x, b.y, b.radius * 2);
-                noStroke();
-                fill(255, 255, 255, 220 * alpha);
-                rect(b.x - b.radius * 0.5, b.y - b.radius * 0.5, 1, 1);
+                drawArt("standard/bubble.png", 0, 0, 1, 1, b.x - b.radius, b.y - b.radius,
+                    b.radius * 2, b.radius * 2, 230 * alpha, [cr, cg, cb]);
             } else {
                 // A pop: a quick ring and four specks flying out.
                 const t = b.pop / BubbleStorm.POP_FRAMES;
                 const reach = b.radius + 4 * t;
                 const alpha = 255 * (1 - t);
-                noFill();
-                stroke(cr, cg, cb, alpha * 0.6);
-                strokeWeight(1);
-                circle(b.x, b.y, reach * 2);
-                noStroke();
-                fill(255, 255, 255, alpha);
+                drawArt("standard/bubble.png", 0, 0, 1, 1, b.x - reach, b.y - reach, reach * 2, reach * 2,
+                    alpha * 0.6, [cr, cg, cb]);
                 for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                    rect(b.x + dx * (reach + 1), b.y + dy * (reach + 1), 1, 1);
+                    drawArt("standard/spark.png", 0, 0, 1, 1, b.x + dx * (reach + 1), b.y + dy * (reach + 1), 1, 1, alpha);
                 }
             }
         }

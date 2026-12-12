@@ -37,6 +37,21 @@ jobs:
           grep -q 'jasmine-overall-result[^"]*jasmine-passed' results.html
           grep -Eq '[1-9][0-9]* specs?, 0 failures?' results.html
 
+  node-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run offline regression scripts
+        run: |
+          set -euo pipefail
+          for suite in tests/*Regression.mjs tests/DungeonStress.mjs; do
+            echo "Running $suite"
+            node "$suite"
+          done
+
   build:
     runs-on: ubuntu-latest
     steps:

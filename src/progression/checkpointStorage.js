@@ -1,7 +1,7 @@
 // The existing progression models write to a working copy during play. Only
 // a town transition commits that copy to browser storage, in one operation.
 export const CHECKPOINT_KEY = "mageQuestCheckpoint_v1";
-const KEYS = ["mageQuestSave_v1", "mageQuestInventory_v3", "mageQuestUpgrades_v1", "mageQuestBattlePass_v1"];
+const KEYS = ["mageQuestSave_v1", "mageQuestInventory_v3", "mageQuestUpgrades_v1", "mageQuestBattlePass_v1", "mageQuestSpoon_v1", "mageQuestFork_v1", "mageQuestAntivirus_v1", "mageQuestStocks_v1"];
 
 export class CheckpointStorage {
     constructor(storage = localStorage) {

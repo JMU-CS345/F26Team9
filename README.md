@@ -17,6 +17,22 @@ A p5.js dungeon crawler. Run `npm ci` and `npm run dev` from the repository root
 
 Serve the repository root via HTTP (for example `python -m http.server 8765`) and open `http://localhost:8765/tests/SpecRunner.html`. The runner loads Jasmine from a CDN. `SpecRunner.html` redirects to the same runner.
 
+## Accessibility settings
+
+The pause menu's **Settings** tab has three accessibility options, saved in
+the `mageQuestAccessibility` localStorage entry (`src/config/accessibility.js`):
+
+- **Screen Shake**: Full, Reduced or Off. Scales every camera shake.
+- **Aim Marker**: Off (the default), Yellow, Cyan or White. Shows dots and a chevron in the
+  direction the player faces, and corner brackets on the enemy that spells
+  would aim at. Each marker uses shapes and a dark outline, so it does not
+  rely on colour alone (`src/ui/aimMarker.js`).
+- **Key Bindings**: remaps movement, interact/aim, the five hotbar slots, the
+  emote wheel, inventory, map, Battle Pass and fishing
+  (`src/ui/keyBindingsScreen.js`). A key that is already in use swaps with the
+  action being changed. ESC, P, O, X and Enter are reserved. The hotbar,
+  Controls tab, HUD hints and tutorial show the bound keys.
+
 ## Live developer controls
 
 During gameplay, **P** opens or closes the developer sidebar; movement (WASD),

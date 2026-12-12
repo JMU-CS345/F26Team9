@@ -9,13 +9,14 @@ export const TOWN_MAP_ICONS = {
     entrance: "ui/waypoint-stairs.png",
     soda: "ui/waypoint-soda.png",
     barrels: "ui/waypoint-barrel.png",
-    ducks: "ui/waypoint-duck.png"
+    ducks: "ui/waypoint-duck.png",
+    fishing: "ui/waypoint-fishing.png"
 };
 
 /**
  * The places in town shown on the map: the wishing fountain, the market
  * stall, the stairs down to the dungeon, the soda machine, the barrels
- * to hide in, and the duck pond.
+ * to hide in, the duck pond, and the fishing spot on the pond's south shore.
  * @param {Town} town - The town layout.
  * @returns {Object[]} One {id, label, icon, x, y} per destination: the middle of
  *   the area the player stands in to use it, in world pixels.
@@ -24,9 +25,11 @@ export function townDestinations(town) {
     const labels = { shrine: "Fountain", merchant: "Market" };
     const found = town.shops
         .filter(shop => TOWN_MAP_ICONS[shop.id])
+        // A shop's optional map point marks the thing itself (the market's stalls),
+        // where the area the player stands in is beside it.
         .map(shop => ({
             id: shop.id, label: labels[shop.id], icon: TOWN_MAP_ICONS[shop.id],
-            x: shop.x + shop.w / 2, y: shop.y + shop.h / 2
+            x: shop.map?.[0] ?? shop.x + shop.w / 2, y: shop.map?.[1] ?? shop.y + shop.h / 2
         }));
     const e = town.entrance;
     if (e) {
@@ -53,6 +56,12 @@ export function townDestinations(town) {
         const bottom = Math.max(...ponds.map(e => e.y + e.ry));
         found.push({ id: "ducks", label: "Ducks", icon: TOWN_MAP_ICONS.ducks,
             x: (left + right) / 2, y: (top + bottom) / 2 });
+    }
+    if (ponds.length) {
+        // Fishing works anywhere along the shore; the map points at the south edge, nearest the town.
+        const south = ponds.reduce((best, e) => e.y + e.ry > best.y + best.ry ? e : best);
+        found.push({ id: "fishing", label: "Fishing", icon: TOWN_MAP_ICONS.fishing,
+            x: south.x, y: south.y + south.ry });
     }
     return found;
 }
@@ -82,9 +91,10 @@ export function clampToBox(x, y, box) {
 }
 
 /**
- * Moves icons that would overlap apart. An icon pinned to the map's top or
- * bottom edge slides sideways, and one on the left or right edge slides up or
- * down, so icons stay on the edge they point toward.
+ * Moves icons pinned to the map's edge apart so they don't overlap. An icon on
+ * the top or bottom edge slides sideways, and one on the left or right edge
+ * slides up or down, so icons stay on the edge they point toward. Icons inside
+ * the map never move: they stay exactly on what they mark.
  * @param {{x: number, y: number, inside: boolean}[]} spots - Icon centers from clampToBox; changed in place.
  * @param {{left: number, top: number, right: number, bottom: number}} box - Allowed area for centers.
  * @param {number} size - Width and height of one icon, including its frame.
@@ -97,6 +107,10 @@ export function spreadOut(spots, box, size) {
     // Icons inside the map are placed first, so the ones at the edge move instead.
     const order = [...spots].sort((a, b) => Number(b.inside) - Number(a.inside));
     for (const spot of order) {
+        if (spot.inside) {
+            placed.push(spot);
+            continue;
+        }
         const onSide = !spot.inside && (spot.x <= box.left || spot.x >= box.right);
         const startX = spot.x, startY = spot.y;
         // Try steps of one icon either way, nearest first.
@@ -134,6 +148,8 @@ export class TownMap {
         this.expanded = false;
         this.canvas = null;
         this.destinations = townDestinations(town);
+        // The current side quest's target, {icon, x, y} in world pixels, or null. Set each frame.
+        this.questMarker = null;
         this.cols = Math.ceil(town.width / TownMap.CELL);
         this.rows = Math.ceil(town.height / TownMap.CELL);
     }
@@ -205,15 +221,18 @@ export class TownMap {
         const icon = this.expanded ? 18 : 16;
         const half = icon / 2 + 2;
         const box = { left: mapX + half, top: mapY + half, right: mapX + mapW - half, bottom: mapY + mapH - half };
-        const spots = this.destinations.map(place =>
+        const places = this.questMarker ? [...this.destinations, { ...this.questMarker, quest: true, label: "Quest" }]
+            : this.destinations;
+        const spots = places.map(place =>
             clampToBox(ox + place.x / TownMap.CELL * scale, oy + place.y / TownMap.CELL * scale, box));
         spreadOut(spots, box, half * 2 + 1);
-        this.destinations.forEach((place, i) => {
+        places.forEach((place, i) => {
             const spot = spots[i];
-            const alpha = spot.inside ? 255 : 170;
+            // The quest marker stays bright, even pinned to the edge, with a gold frame.
+            const alpha = spot.inside || place.quest ? 255 : 170;
             const x = Math.round(spot.x), y = Math.round(spot.y);
-            stroke(UI.edge);
-            strokeWeight(1);
+            stroke(place.quest ? [235, 200, 110] : UI.edge);
+            strokeWeight(place.quest ? 2 : 1);
             fill(20, 18, 26, alpha * 0.85);
             rect(x - half, y - half, half * 2, half * 2, 3);
             if (!drawArt(place.icon, 0, 0, 1, 1, x - icon / 2, y - icon / 2, icon, icon, alpha)) {

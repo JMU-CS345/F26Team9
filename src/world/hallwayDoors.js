@@ -72,13 +72,7 @@ export class HallwayDoors {
             if (!Camera.visible(view,x-t,y-t,w+2*t,h+2*t)) continue;
             // Cut-stone blocks distinguish the doorway from the surrounding wall.
             for (const part of door.trim) {
-                fill(58, 54, 65); rect(part.x,part.y,part.w,part.h);
-                fill(115, 105, 111); rect(part.x+1,part.y+1,part.w-2,part.h-2);
-                fill(78, 72, 85);
-                for (let offset=6; offset<part.h-1; offset+=7) {
-                    rect(part.x+1,part.y+offset,part.w-2,1);
-                }
-                fill(151, 136, 129); rect(part.x+1,part.y+1,part.w-2,1);
+                drawArt("standard/door-trim.png", 0, 0, 1, 1, part.x, part.y, part.w, part.h);
             }
             push(); translate(x+w/2,y+h/2);
             if (!gate.horizontal) rotate(Math.PI/2);
@@ -87,20 +81,16 @@ export class HallwayDoors {
                 if (drawArt(art,0,0,1,1,-t*1.4,-t*1.6,t*2.8,t*1.8)) { pop(); continue; }
             }
             const half = t, thickness = 4;
-            fill(72, 65, 73); rect(-half,-7,thickness,14); rect(half-thickness,-7,thickness,14);
-            fill(146, 132, 121); rect(-half,-7,thickness,2); rect(half-thickness,-7,thickness,2);
+            drawArt("standard/door-post.png", 0, 0, 1, 1, -half, -7, thickness, 14);
+            drawArt("standard/door-post.png", 0, 0, 1, 1, half - thickness, -7, thickness, 14);
             if (!door.locked && !door.combatGate?.closed) {
                 const inward = door.entry.side === "N" || door.entry.side === "E" ? 1 : -1;
                 for (const side of [-1,1]) {
                     push(); translate(side*(half-thickness),0);
                     rotate(-side*inward*progress*Math.PI/2);
                     const length = half-thickness;
-                    const start = side === -1 ? 0 : -length;
-                    fill(56, 39, 36); rect(start,-4,length,8);
-                    fill(133, 91, 60); rect(start,-4,length,2);
-                    fill(95, 63, 46);
-                    for (let i=2;i<length-1;i+=5) rect(start+i,-2,1,6);
-                    fill(184, 145, 85); rect(side===-1 ? length-4 : -length+2,-1,2,2);
+                    if (side === 1) { scale(-1, 1); }
+                    drawArt("standard/door-leaf.png", 0, 0, 1, 1, 0, -4, length, 8);
                     pop();
                 }
             }

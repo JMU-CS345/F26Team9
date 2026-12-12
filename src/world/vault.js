@@ -333,18 +333,14 @@ export class Vault {
             });
             for (const plate of this.plates) {
                 if (!plate.lit) continue;
-                fill(...plate.style.color, 90);
-                rect(plate.x - 7, plate.y - 7, 14, 14, 2);
+                drawArt("effects/shield-aura.png", 0, 0, 3, 1, plate.x - 7, plate.y - 7, 14, 14, 110, plate.style.color);
             }
         }
         if (this.key) {
-            fill(255, 240, 170, 200 * glint);
-            rect(this.key.x - 4, this.key.y - 7, 1, 3);
-            rect(this.key.x - 5, this.key.y - 6, 3, 1);
+            drawArt("effects/glint.png", Math.floor(glint * 2), 0, 3, 1, this.key.x - 6, this.key.y - 9, 5, 5, 200 * glint);
         }
         if (this.lever && !this.solved && this.gate.closed) {
-            fill(255, 120, 90, 150 * glint);
-            rect(this.lever.x - 1, this.lever.y - 10, 2, 2);
+            drawArt("standard/spark.png", 0, 0, 1, 1, this.lever.x - 2, this.lever.y - 11, 4, 4, 150 * glint, [255, 120, 90]);
         }
         if (this.lockType === "lever" && this.timer > 0 && !this.solved) {
             const fraction = this.timer / this.timerMax;

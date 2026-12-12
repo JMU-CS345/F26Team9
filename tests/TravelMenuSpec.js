@@ -50,17 +50,27 @@ describe("Pause menu", () => {
         menu.handleInput("d");
         expect(menu.sound).toBe(sound);
         menu.showTab("Settings");
-        menu.handleInput("s");
-        menu.handleInput("s");
-        menu.handleInput("s");
+        for (let i = 0; i < 6; i++) menu.handleInput("s");
         expect(menu.settings[menu.selectedSetting]).toBe("Gameplay Controls");
         expect(menu.activeAction()).toBe("controls");
+    });
+
+    it("lists the accessibility options after Text Size", () => {
+        const menu = openMenu();
+        expect(menu.settings.slice(3, 6)).toEqual(["Screen Shake", "Aim Marker", "Key Bindings"]);
+        menu.showTab("Settings");
+        for (let i = 0; i < 3; i++) menu.handleInput("s");
+        expect(menu.activeAction()).toBeNull();
+        menu.handleInput("s");
+        expect(menu.activeAction()).toBeNull();
+        menu.handleInput("s");
+        expect(menu.activeAction()).toBe("keybindings");
     });
 
     it("offers full progress reset after the controls row", () => {
         const menu = openMenu();
         menu.showTab("Settings");
-        for (let i = 0; i < 4; i++) menu.handleInput("s");
+        for (let i = 0; i < 7; i++) menu.handleInput("s");
         expect(menu.settings[menu.selectedSetting]).toBe("Reset Game Progress");
         expect(menu.activeAction()).toBe("resetProgress");
         menu.handleInput("s");
