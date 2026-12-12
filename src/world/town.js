@@ -133,7 +133,8 @@ export class Town {
     /**
      * @param {Entity} player - Player to check.
      * @returns {string|null} ID of the shop the player is standing at
-     *   ("merchant" for the market stall, "shrine" for the wishing fountain), or null.
+     *   ("merchant" for the market stall, "shrine" for the wishing fountain,
+     *   "spoon" for the spoon stall), or null.
      */
     shopAt(player) {
         const [x, y] = Town.feet(player);

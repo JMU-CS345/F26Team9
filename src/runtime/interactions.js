@@ -1,12 +1,13 @@
 import { roomAtPlayer } from "../world/roomEncounter.js";
 import { TILE_SIZE } from "./constants.js";
-import { showMessage } from "./common.js";
+import { showDialogue, showMessage } from "./common.js";
 import { SodaAd } from "../ui/sodaAd.js";
 import { nearbyVillager } from "../entities/villager.js";
 import { showParodyAd } from "./transitions.js";
 import { enterDungeon } from "./worldLifecycle.js";
 import { playSound } from "../sounds/sounds.js";
 import { Shop, merchantOffers } from "../ui/shop.js";
+import { SPOON_LINES, SPOON_TAGLINE, SPOON_NOTE } from "../progression/spoonStall.js";
 import { FishingGame } from "../world/fishing.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { ITEM_CATALOG } from "../progression/itemCatalog.js";
@@ -18,6 +19,15 @@ export function nearbyChest(game) {
     return game.area.chests.find(chest => !chest.opened && chest.isNear(game.player) &&
         (!game.area.world.roomIds || (room && game.area.world.roomIds.get(Math.floor(chest.x / TILE_SIZE),
             Math.floor(chest.y / TILE_SIZE)) === room.id))) || null;
+}
+
+/**
+ * The town shop the player can use from here: one whose area they stand in,
+ * or the stall of a shopkeeper villager they are next to.
+ * @returns {string|null} Shop ID, or null.
+ */
+function townShopAt(game) {
+    return game.hub.town.shopAt(game.player) ?? nearbyVillager(game.hub.villagers, game.player)?.shop ?? null;
 }
 
 /**
@@ -35,7 +45,7 @@ export function interact(game) {
             showMessage(game, game.hub.sideQuests.pickUp(game.player), 240);
             return true;
         }
-        const shopId = game.hub.town.shopAt(game.player);
+        const shopId = townShopAt(game);
         if (shopId) {
             openShop(game, shopId);
             return true;
@@ -58,7 +68,7 @@ export function interact(game) {
         const villager = nearbyVillager(game.hub.villagers, game.player);
         if (villager) {
             const quest = game.hub.sideQuests.talk(villager, game.player, game.progress.inventory);
-            if (quest) showMessage(game, quest.message, quest.gold ? 180 : 420);
+            if (quest) showDialogue(game, quest.message);
             else villager.talkTo(game.player);
             return true;
         }
@@ -92,12 +102,19 @@ export function interact(game) {
 }
 
 /**
- * Opens a town shop: the market stall sells items for gold, and the wishing
- * fountain sells permanent upgrades for XP.
- * @param {string} shopId - "merchant" or "shrine".
+ * Opens a town shop: the market stall sells items for gold, the wishing
+ * fountain sells permanent upgrades for XP, and Sterling sells one spoon.
+ * @param {string} shopId - "merchant", "shrine" or "spoon".
  */
 export function openShop(game, shopId) {
     game.player.stop();
+    if (shopId === "spoon") {
+        game.ui.shop = new Shop("Spoon Stall", { name: "Gold", balance: () => game.progress.inventory.gold },
+            game.progress.spoonStall.offers(game.progress.inventory), null,
+            { kind: "market", keeper: { name: "Sterling the Spooner", sprite: game.assets.spoonKeeperSprite },
+                lines: SPOON_LINES, tagline: SPOON_TAGLINE, note: SPOON_NOTE });
+        return;
+    }
     game.ui.shop = shopId === "shrine"
         ? new Shop("Wishing Fountain", { name: "XP", unit: "XP",
             balance: () => Math.floor(game.player.stats.experience) },
@@ -135,12 +152,13 @@ export function finishSoda(game) {
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
 export function updateInteractPrompt(game) {
+    game.ui.villagerPrompt = false;
     if (game.area.inTown) {
         if (game.hub.hidingBarrels.isHidden) {
             game.ui.interactPrompt = "SPACE: Pop out of the barrel";
             return;
         }
-        const shopId = game.hub.town.shopAt(game.player);
+        const shopId = townShopAt(game);
         const soda = !shopId && game.hub.sodaMachine?.isNear(game.player);
         const villager = shopId || soda ? null : nearbyVillager(game.hub.villagers, game.player);
         // Picking up a quest item comes first, as in interact().
@@ -148,12 +166,15 @@ export function updateInteractPrompt(game) {
         game.ui.interactPrompt = game.hub.sideQuests.nearItem(game.player) ? questPrompt
             : shopId === "merchant" ? "SPACE: Browse the market stall" + marketDealHint(game)
             : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
+            : shopId === "spoon" ? (game.progress.spoonStall.owned ? "SPACE: Visit Sterling (you own the spoon)"
+                : "SPACE: Browse Sterling's spoon stall")
             : soda ? "SPACE: Grab a Peppsi"
             : game.hub.hidingBarrels.nearest(game.player) >= 0 ? "SPACE: Hide in the barrel"
             : game.hub.critters.canFeed(game.player) ? "SPACE: Feed the ducks    F: Go fishing (" + game.hub.fishingCasts.left + " casts left)"
             : game.hub.critters.canFish(game.player) ? "F: Go fishing (" + game.hub.fishingCasts.left + " casts left)"
             : villager ? questPrompt ?? "SPACE: Talk to " + villager.name
             : game.hub.town.atEntrance(game.player) ? "Entering dungeon level " + game.progress.dungeonLevel : null;
+        game.ui.villagerPrompt = Boolean(villager) && game.ui.interactPrompt === (questPrompt ?? "SPACE: Talk to " + villager.name);
         return;
     }
     game.ui.interactPrompt = game.area.specialRooms?.warningAt(game.player) ?? (game.area.specialRooms?.canHeal(game.player) ? "SPACE: Eat from cooking pot"

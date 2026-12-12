@@ -31,6 +31,7 @@ import { Menu } from "../ui/menu.js";
 import { CheckpointStorage } from "../progression/checkpointStorage.js";
 import { Upgrades } from "../progression/upgrades.js";
 import { BattlePass } from "../progression/battlePass.js";
+import { SpoonStall, SPOON } from "../progression/spoonStall.js";
 import { BattlePassScreen } from "../ui/battlePassScreen.js";
 import { grantBattlePassRewards, hasRoomFor } from "./battlePassRewards.js";
 import { SaveGame } from "../progression/saveGame.js";
@@ -46,6 +47,7 @@ import { applyGear } from "../combat/itemEffects.js";
 import { applyLightingSettings } from "./lighting.js";
 import { addDebugControls, addDungeonControls, addPlayerControls } from "./developerControls.js";
 import { GameOver } from "../ui/gameOver.js";
+import { CREDITS_ART } from "../ui/credits.js";
 
 /** Loads character artwork before setup(). */
 export function preload(game) {
@@ -60,7 +62,8 @@ export function preload(game) {
         bossFloors: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/floor-${i}.png`)),
         bossMotifs: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/motif-${i}.png`))
     };
-    loadItemIcons(ITEM_CATALOG);
+    // The spoon is not in the catalog (see spoonStall.js), so its icon is loaded on its own.
+    loadItemIcons([...ITEM_CATALOG, SPOON]);
     game.assets.townAssets = {
         ground: loadImage("src/assets/town/town.png"),
         canopy: loadImage("src/assets/town/town_canopy.png"),
@@ -97,7 +100,7 @@ export function preload(game) {
         "standard/shield-lock.png", "standard/spark.png", "standard/star.png",
         "standard/statue.png", "standard/target.png", "standard/town.png",
         "standard/warm-tile.png", "standard/warning-ring.png",
-        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
+        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART, ...Object.values(CREDITS_ART)]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
@@ -141,6 +144,7 @@ export function setup(game) {
         .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
     game.hub.villagers = game.hub.town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
     game.assets.shopkeeperSprite = villagerSprites.baker?.south?.[0] ?? null;
+    game.assets.spoonKeeperSprite = villagerSprites.elder?.south?.[0] ?? null;
     game.hub.critters = new Critters(game.hub.town.critters, game.assets.critterSheets);
     game.hub.sideQuests = new SideQuests(game.hub.town.questSpots);
     game.ui.menu = new Menu();
@@ -148,6 +152,7 @@ export function setup(game) {
     game.progress.inventory = new Inventory(game.progress.checkpointStorage);
     game.progress.upgrades = new Upgrades(game.progress.checkpointStorage);
     game.progress.battlePass = new BattlePass(game.progress.checkpointStorage);
+    game.progress.spoonStall = new SpoonStall(game.progress.checkpointStorage);
     game.ui.menu.battlePass = new BattlePassScreen(game.progress.battlePass, {
         lookup: id => game.progress.inventory.getItem(id), onClaim: grantBattlePassRewards.bind(null, game),
         canReceive: hasRoomFor.bind(null, game), wallet: game.progress.inventory

@@ -4,7 +4,8 @@ import { drawArt } from "../rendering/spriteArt.js";
  * Villager side quests. Each time the player comes back to town, a few
  * villagers have lost something somewhere out of the way (the windmill, the
  * docks, the woods: see questSpots in town.json). The player takes one job at
- * a time, finds the item, and brings it back for gold.
+ * a time, finds the item, and brings it back for gold. Heading into the dungeon
+ * ends the job unfinished.
  *
  * All art is existing PNGs: the lost item's icon (from src/assets/items) floats
  * over the villager offering the job and over the spot where it lies, and a
@@ -103,6 +104,7 @@ export class SideQuests {
         // The accepted job: {giver, item, spot, reward, found}. Only one at a time.
         this.active = null;
         this.completed = 0;
+        this.abandoned = 0;
         this.age = 0;
     }
 
@@ -111,14 +113,13 @@ export class SideQuests {
     }
 
     /**
-     * New jobs for a new town visit. The accepted job carries over, so the
-     * player can finish it after a dungeon run.
+     * New jobs for a new town visit.
      * @param {Villager[]} villagers - Everyone in town.
      */
     refresh(villagers) {
         this.offers.clear();
         const usedSpots = new Set(this.active ? [this.active.spot.id] : []);
-        const pool = villagers.filter(v => v !== this.active?.giver && QUEST_ITEMS[v.type]);
+        const pool = villagers.filter(v => v !== this.active?.giver && !v.shop && QUEST_ITEMS[v.type]);
         for (let n = 0; n < OFFERS_PER_VISIT && pool.length; n++) {
             const villager = pool.splice(Math.floor(this.random() * pool.length) % pool.length, 1)[0];
             const spots = this.spots.filter(spot => !usedSpots.has(spot.id));
@@ -131,6 +132,18 @@ export class SideQuests {
             usedSpots.add(spot.id);
             this.offers.set(villager, { item: this.pickFrom(QUEST_ITEMS[villager.type]), spot, reward: questReward(home, spot) });
         }
+    }
+
+    /**
+     * Ends the accepted job unfinished, as when the player heads into the dungeon.
+     * Its tracker and map marker go away, and no reward is paid.
+     * @returns {Object|null} The job that was dropped, or null if there was none.
+     */
+    abandon() {
+        const dropped = this.active;
+        this.active = null;
+        if (dropped) this.abandoned++;
+        return dropped;
     }
 
     /** @returns {Object|null} The job a villager is offering, if any. */

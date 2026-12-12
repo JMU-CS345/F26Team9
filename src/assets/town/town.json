@@ -6,7 +6,8 @@
   "entrance": {"x": 1450, "y": 110, "w": 100, "h": 115},
   "shops": [
     {"id": "merchant", "x": 1635, "y": 1080, "w": 60, "h": 170},
-    {"id": "shrine", "x": 1375, "y": 1035, "w": 250, "h": 250}
+    {"id": "shrine", "x": 1375, "y": 1035, "w": 250, "h": 250},
+    {"id": "spoon", "x": 1318, "y": 1088, "w": 54, "h": 62}
   ],
   "sodaMachine": {"x": 1565, "y": 704, "w": 16, "h": 28},
   "barrels": [[1269, 1677], [1269, 1692], [1269, 1707], [1269, 1722]],
@@ -41,7 +42,8 @@
     {"type": "elder", "name": "Elder Osric", "x": 400, "y": 1140, "wander": 120},
     {"type": "farmer", "name": "Farmer Tilly", "x": 1500, "y": 1420, "wander": 110},
     {"type": "elder", "name": "Elder Moss", "x": 1500, "y": 960, "wander": 80},
-    {"type": "baker", "name": "Baker Pip", "x": 1460, "y": 1640, "wander": 90}
+    {"type": "baker", "name": "Baker Pip", "x": 1460, "y": 1640, "wander": 90},
+    {"type": "elder", "name": "Sterling the Spooner", "x": 1262, "y": 1118, "wander": 0, "facing": "east", "shop": "spoon"}
   ],
   "critters": {
     "ponds": [

@@ -6,6 +6,7 @@ import { drawMapPanel, mapPanelSize } from "./dungeonMap.js";
 export const TOWN_MAP_ICONS = {
     shrine: "ui/waypoint-fountain.png",
     merchant: "ui/waypoint-stall.png",
+    spoon: "ui/waypoint-stall.png",
     entrance: "ui/waypoint-stairs.png",
     soda: "ui/waypoint-soda.png",
     barrels: "ui/waypoint-barrel.png",
@@ -22,7 +23,7 @@ export const TOWN_MAP_ICONS = {
  *   the area the player stands in to use it, in world pixels.
  */
 export function townDestinations(town) {
-    const labels = { shrine: "Fountain", merchant: "Market" };
+    const labels = { shrine: "Fountain", merchant: "Market", spoon: "Spoons" };
     const found = town.shops
         .filter(shop => TOWN_MAP_ICONS[shop.id])
         .map(shop => ({

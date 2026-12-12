@@ -64,7 +64,7 @@ export const FOUNTAIN_LINES = {
  *
  * Each offer is {name, detail(), price(), buy()}, plus an optional catalog
  * item as icon: price() returns null once the offer is sold out, and buy()
- * returns {ok, message}.
+ * returns {ok, message}. An optional soldOut label replaces "MAXED" on its tag.
  */
 export class Shop {
     static W = 900;
@@ -78,8 +78,10 @@ export class Shop {
      *   returning how much the player has, and an optional unit for prices (defaults to the lowercase name).
      * @param {Object[]} offers - Offers as described above.
      * @param {{label: string, url: string}} link - Optional small link in the header.
-     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}}.
-     *   Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     * @param {Object} theme - Optional look: {kind: "market"|"fountain", keeper: {name, sprite}, lines,
+     *   tagline, note}. Market is the default; the keeper's sprite is a p5 image, drawn if given.
+     *   lines replaces what the keeper says (shaped like KEEPER_LINES), tagline the header's subtitle,
+     *   and note the [title, text] box under the offers.
      */
     constructor(title, currency, offers, link = null, theme = {}) {
         this.title = title;
@@ -98,7 +100,7 @@ export class Shop {
 
     /** The lines for this shop's theme. */
     lines() {
-        return this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES;
+        return this.theme.lines ?? (this.theme.kind === "fountain" ? FOUNTAIN_LINES : KEEPER_LINES);
     }
 
     /**
@@ -118,7 +120,7 @@ export class Shop {
     purchase(index) {
         const offer = this.offers[index];
         const result = !offer ? { ok: false, message: "" }
-            : offer.price() === null ? { ok: false, message: offer.name + " is maxed out" }
+            : offer.price() === null ? { ok: false, message: offer.name + (offer.soldOut ? " is sold out" : " is maxed out") }
             : offer.buy();
         this.message = result.message;
         this.speech = this.reaction(result);
@@ -292,7 +294,8 @@ export class Shop {
         } else {
             fill(UI.muted);
             textAlign(CENTER, CENTER);
-            const tagline = fountain ? "Permanent blessings that last every run" : "Fresh stock every day";
+            const tagline = this.theme.tagline
+                ?? (fountain ? "Permanent blessings that last every run" : "Fresh stock every day");
             fitText(tagline, 280, 13);
             text(tagline, p.x + p.w / 2 + 60, p.y + 39);
         }
@@ -483,7 +486,7 @@ export class Shop {
         // Price tag on the right: a paper tag for the market, a crystal for the fountain.
         const tagW = 110, tagX = r.x + r.w - tagW - 12;
         const affordable = price !== null && this.currency.balance() >= price;
-        const label = price === null ? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase());
+        const label = price === null ? offer.soldOut ?? "MAXED" : price + " " + (this.currency.unit ?? this.currency.name.toLowerCase());
         const tagH = Math.min(30, r.h - 12), tagY = r.y + (r.h - tagH) / 2;
         fill(price === null ? UI.inner : this.theme.kind === "fountain" ? [40, 52, 86] : [236, 222, 194]);
         stroke(price === null ? UI.rowEdge : this.theme.kind === "fountain" ? [120, 170, 230] : [140, 100, 60]);
@@ -553,9 +556,9 @@ export class Shop {
         const bottom = l.scene.y + l.scene.h;
         if (bottom - top < 80) return;
         const x = last?.x ?? l.scene.x + l.scene.w + 18, w = last?.w ?? 500;
-        const note = this.theme.kind === "fountain"
+        const note = this.theme.note ?? (this.theme.kind === "fountain"
             ? ["Blessings are forever", "Upgrades bought here are never lost: they carry over to every new run, even after you fall in the dungeon. Each rank costs more XP than the last."]
-            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."];
+            : ["Fresh stock", "Everything here is restocked daily. Potions are lost when you fall, so stock up before heading down."]);
         noStroke();
         fill(UI.inner);
         stroke(UI.rowEdge);

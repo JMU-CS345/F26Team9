@@ -63,6 +63,7 @@ export function createSession() {
             townAssets: undefined,
             villagerSheets: {},
             shopkeeperSprite: null,
+            spoonKeeperSprite: null,
             critterSheets: {}
         },
         ui: {
@@ -77,6 +78,12 @@ export function createSession() {
             statBars: undefined,
             hotkeyMessage: "",
             hotkeyMessageFrames: 0,
+            // What a villager just said about a side quest. It stays up long enough to read,
+            // and the "Talk to" prompt of the villager the player stands by can't hide it.
+            dialogueMessage: "",
+            dialogueFrames: 0,
+            // True when interactPrompt is only about the nearby villager.
+            villagerPrompt: false,
             skipTutorialFrames: 0,
             heldSliderDirection: 0,
             heldSliderFrames: 0,
@@ -85,6 +92,8 @@ export function createSession() {
             intro: undefined,
             floorChoice: null,
             gameOver: null,
+            // The end credits, shown once the final boss falls; null otherwise.
+            credits: null,
             shop: null,
             fishing: null,
             battlePassFromHotkey: false,
@@ -106,7 +115,8 @@ export function createSession() {
             saveGame: undefined,
             checkpointStorage: undefined,
             debugProgress: false,
-            battlePass: undefined
+            battlePass: undefined,
+            spoonStall: undefined
         },
         render: {
             lighting: undefined,

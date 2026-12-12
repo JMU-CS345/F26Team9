@@ -61,8 +61,9 @@ const VISIT_SEARCH = 6000;
 
 export class Villager extends Entity {
     /**
-     * @param {Object} spot - {type, name, x, y, wander}: x and y are where the
-     *   villager's feet start, and wander is how far from there they stroll.
+     * @param {Object} spot - {type, name, x, y, wander, facing, shop}: x and y are where the
+     *   villager's feet start, and wander is how far from there they stroll (0 stays put).
+     *   facing is their direction at home, and shop marks a shopkeeper.
      * @param {Object} sprites - Directional frames from createVillagerSprites().
      * @param {Function} random - Returns a number in [0, 1); replaceable in tests.
      */
@@ -80,6 +81,9 @@ export class Villager extends Entity {
             y: spot.y - (this.hitbox.y + this.hitbox.h / 2)
         };
         this.wanderRadius = spot.wander ?? 100;
+        // Which way they face at home, and the shop they keep, if any (see the spoon stall).
+        this.facing = spot.facing ?? "south";
+        this.shop = spot.shop ?? null;
         this.talkIndex = 0;
         this.reset();
     }
@@ -88,7 +92,7 @@ export class Villager extends Entity {
     reset() {
         this.x = this.home.x;
         this.y = this.home.y;
-        this.direction = "south";
+        this.direction = this.facing;
         this.reaction = null;
         this.speech = null;
         this.sootFrames = 0;
