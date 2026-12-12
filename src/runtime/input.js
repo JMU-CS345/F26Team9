@@ -23,6 +23,10 @@ export function mousePressed(game) {
         game.ui.intro.handleKey();
         return;
     }
+    if (game.ui.credits) {
+        if (game.ui.credits.handleClick()) game.ui.credits = null;
+        return;
+    }
     if (game.ui.gameOver) {
         if (game.ui.gameOver.handleClick()) finishDeathScreen(game);
         return;
@@ -218,6 +222,11 @@ export function keyPressed(game, event) {
         return false;
     }
     if (game.ui.parodyAd) { if ((pressedKey === " " || event?.code === "Space") && !event?.repeat && game.ui.parodyAd.click()) finishParodyAd(game); return false; }
+    // The credits take every key until they end or are skipped.
+    if (game.ui.credits) {
+        if (!event?.repeat && game.ui.credits.handleKey(pressedKey)) game.ui.credits = null;
+        return false;
+    }
     // The Game Over screen takes every key until the player heads back to town.
     if (game.ui.gameOver) {
         if ((!event || !event.repeat) && game.ui.gameOver.handleKey(pressedKey)) finishDeathScreen(game);

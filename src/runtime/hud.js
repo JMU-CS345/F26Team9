@@ -250,12 +250,16 @@ export function drawHud(game, paused, frameScale) {
     if (!paused && mapSize >= 60) game.area.dungeonMap.display(game.player,game.area.hallwayDoors,game.area.vaults,gameplayWidth(game),mapTop,mapSize,dungeonValue(game, "minimapDoors",1),game.area.chests,game.area.specialRooms);
     game.ui.itemToasts.display(mapSize >= 60 ? mapTop + mapSize + 8 : mapTop, gameplayWidth(game));
     const menuOpen = game.ui.menu.isOpen || game.ui.inventoryMenu.isOpen || game.ui.shop !== null || game.ui.fishing !== null || game.ui.sodaAd !== null;
-    const hudMessage = game.area.tutorial?.message || game.ui.interactPrompt || (game.ui.hotkeyMessageFrames > 0 ? game.ui.hotkeyMessage : null);
+    const dialogue = game.ui.dialogueFrames > 0 ? game.ui.dialogueMessage : null;
+    const prompt = game.ui.interactPrompt;
+    const hudMessage = game.area.tutorial?.message || (game.ui.villagerPrompt ? dialogue || prompt : prompt || dialogue)
+        || (game.ui.hotkeyMessageFrames > 0 ? game.ui.hotkeyMessage : null);
     if (hudMessage && !menuOpen && !game.ui.gameOver && !game.ui.floorChoice) {
         instructionBox(hudMessage, gameplayWidth(game)/2, height-92, gameplayWidth(game)-24,
             Math.max(18, game.ui.menu.getTextSize()+2));
     }
     if (game.ui.hotkeyMessageFrames > 0) game.ui.hotkeyMessageFrames = Math.max(0, game.ui.hotkeyMessageFrames-frameScale);
+    if (game.ui.dialogueFrames > 0) game.ui.dialogueFrames = Math.max(0, game.ui.dialogueFrames-frameScale);
     if (game.ui.skipTutorialFrames > 0) game.ui.skipTutorialFrames = Math.max(0, game.ui.skipTutorialFrames-frameScale);
     if (game.area.tutorial && !menuOpen && !game.ui.gameOver) drawSkipTutorialButton(game);
 
@@ -273,6 +277,11 @@ export function drawHud(game, paused, frameScale) {
         else game.ui.sodaAd.display();
     }
     if (game.ui.gameOver) game.ui.gameOver.display();
+    if (game.ui.credits) {
+        game.ui.credits.update(frameScale);
+        if (game.ui.credits.finished(width, height)) game.ui.credits = null;
+        else game.ui.credits.display();
+    }
 
     // Render only the currently open overlay; brightness affects them all.
     updatePauseMenuInfo(game);

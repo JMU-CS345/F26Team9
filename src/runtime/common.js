@@ -26,6 +26,23 @@ export function showMessage(game, message, frames = 120) {
     game.ui.hotkeyMessageFrames = frames;
 }
 
+/**
+ * Shows what a villager says in the message box, for longer the more there is to read.
+ * @param {string} message - The line to show.
+ */
+export function showDialogue(game, message) {
+    game.ui.dialogueMessage = message;
+    game.ui.dialogueFrames = dialogueDuration(message);
+}
+
+/**
+ * @param {string} message - A line of dialogue.
+ * @returns {number} 60 FPS frames to show it: at least 5 seconds, plus time per letter.
+ */
+export function dialogueDuration(message) {
+    return Math.max(300, 180 + message.length * 4);
+}
+
 export function dungeonValue(game, key,fallback) {
     return gameSettings.get("Dungeon." + key) ?? fallback;
 }
@@ -77,5 +94,6 @@ export function updateTabTitle(game) {
 export function worldPaused(game) {
     return game.ui.loadingScreen !== null || game.progress.selectedClass === null || game.ui.gameplayControls.isOpen
         || game.ui.menu.isOpen || game.ui.inventoryMenu.isOpen
-        || game.ui.floorChoice !== null || game.ui.gameOver !== null || game.ui.shop !== null || game.ui.fishing !== null || game.ui.sodaAd !== null;
+        || game.ui.floorChoice !== null || game.ui.gameOver !== null || game.ui.shop !== null || game.ui.fishing !== null || game.ui.sodaAd !== null
+        || game.ui.credits !== null;
 }

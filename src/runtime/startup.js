@@ -46,6 +46,7 @@ import { applyGear } from "../combat/itemEffects.js";
 import { applyLightingSettings } from "./lighting.js";
 import { addDebugControls, addDungeonControls, addPlayerControls } from "./developerControls.js";
 import { GameOver } from "../ui/gameOver.js";
+import { CREDITS_ART } from "../ui/credits.js";
 
 /** Loads character artwork before setup(). */
 export function preload(game) {
@@ -97,7 +98,7 @@ export function preload(game) {
         "standard/shield-lock.png", "standard/spark.png", "standard/star.png",
         "standard/statue.png", "standard/target.png", "standard/town.png",
         "standard/warm-tile.png", "standard/warning-ring.png",
-        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART]) loadArt(path);
+        ...EXPANSION_ART, ...Object.values(TOWN_MAP_ICONS), ...QUEST_ART, ...BOSS_ART_PATHS, ...V12_ART, SODA_MACHINE_ART, ...Object.values(CREDITS_ART)]) loadArt(path);
 }
 
 /** Initializes the canvas, player, all menus, and saved settings. */
