@@ -9,7 +9,7 @@ The game uses ordinary ES modules and p5 global mode. Start with `src/sketch.js`
 - `area`: the active dungeon, tutorial, town visit or developer arena. Owns the world, collider, enemies, projectiles, bombs, doors, hazards, map and chest collections.
 - `player`: the existing player model and its statistics.
 - `progress`: inventory, upgrades, pass, class, dungeon level, checkpoint and save models.
-- `hub`: town assets/models and visit-specific services such as fishing casts, market deals and side quests. Accepted side quests remain in the hub across active-area transitions.
+- `hub`: town assets/models and visit-specific services such as fishing casts, market deals and side quests. An accepted side quest ends unfinished when the player heads from town into the dungeon (`loadDungeon`); developer arenas leave it alone.
 - `combat`: the player and boss casters and boss target adapter; lifecycle rebinds their colliders.
 - `render` and `assets`: renderer instances, camera, lighting and loaded art.
 - `ui` and `transition`: menus, overlays, HUD and timed travel.

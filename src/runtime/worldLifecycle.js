@@ -246,9 +246,13 @@ export function enterDungeon(game) {
 export function loadDungeon(game) {
     game.hub.sodaBubbles.clear();
     game.hub.hidingBarrels.reset();
+    // Leaving town ends any side quest unfinished, and what the villager was saying.
+    const dropped = game.hub.sideQuests.abandon();
+    game.ui.dialogueFrames = 0;
     createWorld(game);
     game.transition.arriveTimer = ARRIVE_FRAMES;
-    showMessage(game, "Dungeon level " + game.progress.dungeonLevel, 180);
+    showMessage(game, "Dungeon level " + game.progress.dungeonLevel
+        + (dropped ? "   (Quest for " + dropped.giver.name + " abandoned)" : ""), dropped ? 240 : 180);
 }
 
 // Gate tiles occlude light only when their state changes, not on every frame.

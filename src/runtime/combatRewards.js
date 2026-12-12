@@ -11,6 +11,7 @@ import { safePlacement } from "../config/debugSettings.js";
 import { center } from "../combat/expandedEffects.js";
 import { SaveGame } from "../progression/saveGame.js";
 import { GameOver } from "../ui/gameOver.js";
+import { Credits } from "../ui/credits.js";
 
 /** Adds XP pickups where an enemy was defeated. */
 export function dropXp(game, dead) {
@@ -64,6 +65,8 @@ export function defeatBoss(game, dead) {
     game.area.hallwayDoors.unlockExit();
     if(dead.tier===10)game.transition.gateMessage="Dungeon conquered! "+game.transition.gateMessage;
     showMessage(game, game.transition.gateMessage + " — Exit unlocked!", 240);
+    // Beating the Eternal Architect ends the game: roll the credits.
+    if (dead.milestone === "architect") game.ui.credits = new Credits();
 }
 
 /**

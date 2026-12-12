@@ -91,14 +91,34 @@ describe("Side quests", () => {
         expect(quests.offerFor(second)).not.toBeNull();
     });
 
-    it("keeps an accepted job through a new town visit", () => {
+    it("ends an accepted job unfinished when the player heads into the dungeon", () => {
         const { villagers, quests } = town();
+        const inventory = newInventory();
+        const gold = inventory.gold;
         const [giver] = [...quests.offers][0];
-        quests.talk(giver, playerAt(0, 0), newInventory());
+        quests.talk(giver, playerAt(0, 0), inventory);
+        expect(quests.trackerText()).not.toBeNull();
+
+        const dropped = quests.abandon();
+        expect(dropped.giver).toBe(giver);
+        expect(quests.active).toBeNull();
+        expect(quests.trackerText()).toBeNull();
+        expect(quests.mapMarker()).toBeNull();
+        expect(quests.getLights()).toEqual([]);
+        expect(quests.abandoned).toBe(1);
+        expect(quests.completed).toBe(0);
+        expect(inventory.gold).toBe(gold);
+
+        // Back in town, the villager no longer counts the player as helping.
         quests.refresh(villagers);
-        expect(quests.active.giver).toBe(giver);
-        expect(quests.offerFor(giver)).toBeNull();
-        for (const offer of quests.offers.values()) expect(offer.spot.id).not.toBe(quests.active.spot.id);
+        expect(quests.active).toBeNull();
+        expect(quests.offers.size).toBeGreaterThan(0);
+    });
+
+    it("has nothing to abandon without an accepted job", () => {
+        const { quests } = town();
+        expect(quests.abandon()).toBeNull();
+        expect(quests.abandoned).toBe(0);
     });
 
     it("leaves villagers without jobs to chat as usual", () => {

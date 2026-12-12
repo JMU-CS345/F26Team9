@@ -1,6 +1,6 @@
 import { roomAtPlayer } from "../world/roomEncounter.js";
 import { TILE_SIZE } from "./constants.js";
-import { showMessage } from "./common.js";
+import { showDialogue, showMessage } from "./common.js";
 import { SodaAd } from "../ui/sodaAd.js";
 import { nearbyVillager } from "../entities/villager.js";
 import { showParodyAd } from "./transitions.js";
@@ -58,7 +58,7 @@ export function interact(game) {
         const villager = nearbyVillager(game.hub.villagers, game.player);
         if (villager) {
             const quest = game.hub.sideQuests.talk(villager, game.player, game.progress.inventory);
-            if (quest) showMessage(game, quest.message, quest.gold ? 180 : 420);
+            if (quest) showDialogue(game, quest.message);
             else villager.talkTo(game.player);
             return true;
         }
@@ -135,6 +135,7 @@ export function finishSoda(game) {
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
 export function updateInteractPrompt(game) {
+    game.ui.villagerPrompt = false;
     if (game.area.inTown) {
         if (game.hub.hidingBarrels.isHidden) {
             game.ui.interactPrompt = "SPACE: Pop out of the barrel";
@@ -154,6 +155,7 @@ export function updateInteractPrompt(game) {
             : game.hub.critters.canFish(game.player) ? "F: Go fishing (" + game.hub.fishingCasts.left + " casts left)"
             : villager ? questPrompt ?? "SPACE: Talk to " + villager.name
             : game.hub.town.atEntrance(game.player) ? "Entering dungeon level " + game.progress.dungeonLevel : null;
+        game.ui.villagerPrompt = Boolean(villager) && game.ui.interactPrompt === (questPrompt ?? "SPACE: Talk to " + villager.name);
         return;
     }
     game.ui.interactPrompt = game.area.specialRooms?.warningAt(game.player) ?? (game.area.specialRooms?.canHeal(game.player) ? "SPACE: Eat from cooking pot"
