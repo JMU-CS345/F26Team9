@@ -8,6 +8,7 @@ import { applyGear, useItem } from "../combat/itemEffects.js";
 import { spellSchool } from "../combat/expandedCatalog.js";
 import { playSound } from "../sounds/sounds.js";
 import { dropXp } from "./combatRewards.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /** Clicks work for the intro, Game Over and floor choice, not class selection. */
 export function mousePressed(game) {
@@ -61,6 +62,10 @@ export function mousePressed(game) {
     }
     if (game.ui.inventoryMenu.isOpen) {
         if (game.ui.inventoryMenu.press(mouseX, mouseY, game.area.tutorial?.inventoryGuide ?? null) === "close") toggleGameMenu(game, "tab");
+        return;
+    }
+    if (game.ui.menu.isOpen && game.ui.menu.keyBindingsScreen.isOpen) {
+        game.ui.menu.keyBindingsScreen.handleClick(mouseX, mouseY);
         return;
     }
     if (game.ui.menu.isOpen && game.ui.menu.store.isOpen) {
@@ -162,7 +167,7 @@ export function pressSkipTutorial(game) {
 export function updateHeldSlider(game) {
     if (developerVisible(game)) game.ui.developerMenu.updateRepeat(millis(), code => keyIsDown(code));
     else game.ui.developerMenu.heldKey = null;
-    const active = game.ui.menu.isOpen && game.ui.menu.tab === "Settings" && !game.ui.gameplayControls.isOpen && !game.ui.menu.store.isOpen && !game.ui.menu.battlePass.isOpen ? game.ui.menu : null;
+    const active = game.ui.menu.isOpen && game.ui.menu.tab === "Settings" && !game.ui.gameplayControls.isOpen && !game.ui.menu.keyBindingsScreen.isOpen && !game.ui.menu.store.isOpen && !game.ui.menu.battlePass.isOpen ? game.ui.menu : null;
     const adjustable = Boolean(active);
     const left = keyIsDown(65);
     const right = keyIsDown(68);
@@ -270,7 +275,15 @@ export function keyPressed(game, event) {
         }
         return false;
     }
-    if (pressedKey === "m") {
+    // The key bindings screen takes every key, so any key (even M, O or P) can be bound.
+    if (game.ui.menu.isOpen && game.ui.menu.keyBindingsScreen.isOpen) {
+        if (!event?.repeat) game.ui.menu.keyBindingsScreen.handleKey(controlKey, event?.keyCode ?? keyCode);
+        return false;
+    }
+    // The action this key is bound to, named by its default key ("g", " ", "tab"...),
+    // or null for a default key whose action was moved to another key.
+    const gameKey = keyBindings.translate(controlKey);
+    if (gameKey === "m") {
         if (!event?.repeat) toggleMap(game);
         return false;
     }
@@ -296,12 +309,12 @@ export function keyPressed(game, event) {
         return false;
     }
     // B opens the Battle Pass straight from the game.
-    if (pressedKey === "b" && !game.ui.menu.isOpen && !game.ui.inventoryMenu.isOpen && !game.ui.emoteWheel.isOpen) {
+    if (gameKey === "b" && !game.ui.menu.isOpen && !game.ui.inventoryMenu.isOpen && !game.ui.emoteWheel.isOpen) {
         if (!event?.repeat) openBattlePass(game, true);
         return false;
     }
-    if (["escape", "tab"].includes(pressedKey)) {
-        if (!event || !event.repeat) toggleGameMenu(game, pressedKey);
+    if (pressedKey === "escape" || gameKey === "tab") {
+        if (!event || !event.repeat) toggleGameMenu(game, pressedKey === "escape" ? "escape" : "tab");
         return false;
     }
 
@@ -338,7 +351,7 @@ export function keyPressed(game, event) {
     }
 
     // Inside a barrel, only Space (to pop out) does anything.
-    if (game.area.inTown && game.hub.hidingBarrels.isHidden && pressedKey !== " " && !(event && event.code === "Space")) {
+    if (game.area.inTown && game.hub.hidingBarrels.isHidden && gameKey !== " ") {
         return false;
     }
 
@@ -349,7 +362,7 @@ export function keyPressed(game, event) {
     }
 
     // Hold Q to open the emote wheel; releasing Q plays the chosen emote.
-    if (pressedKey === "q") {
+    if (gameKey === "q") {
         if (!event?.repeat && !game.ui.emoteWheel.isOpen) game.ui.emoteWheel.open();
         return false;
     }
@@ -357,22 +370,22 @@ export function keyPressed(game, event) {
     if (game.ui.emoteWheel.isOpen) return false;
 
     // F at the pond's edge starts fishing.
-    if (pressedKey === "f" && game.area.inTown && !game.ui.menu.isOpen && !game.ui.inventoryMenu.isOpen && game.hub.critters.canFish(game.player)) {
+    if (gameKey === "f" && game.area.inTown && !game.ui.menu.isOpen && !game.ui.inventoryMenu.isOpen && game.hub.critters.canFish(game.player)) {
         if (!event?.repeat) startFishing(game);
         return false;
     }
 
     // Space opens chests and works vault gates and levers.
-    if (pressedKey === " " || (event && event.code === "Space")) {
+    if (gameKey === " ") {
         if (game.progress.selectedClass !== null && (!event || !event.repeat)) interact(game);
         return false;
     }
 
-    if (game.progress.inventory.keys.includes(pressedKey)) {
+    if (game.progress.inventory.keys.includes(gameKey)) {
         if (!event || !event.repeat) {
-            if (game.area.tutorial && !game.area.tutorial.canCast(pressedKey, keyIsDown(32))) return false;
+            if (game.area.tutorial && !game.area.tutorial.canCast(gameKey, keyBindings.isDown("interact"))) return false;
             applyGear(game.player, game.progress.inventory);
-            const item = game.progress.inventory.getAssigned(pressedKey);
+            const item = game.progress.inventory.getAssigned(gameKey);
             if (item && game.combat.spellCaster.knows(item.id)) {
                 if (!game.spellTest && (item.retired || (spellSchool(item.id) && spellSchool(item.id)!==game.progress.selectedClass))) {
                     showMessage(game, "This spell is not available to your class",100);return false;
@@ -388,7 +401,7 @@ export function keyPressed(game, event) {
                 return false;
             }
             if (!item) {
-                showMessage(game, pressedKey.toUpperCase() + ": No item assigned (press TAB)", 100);
+                showMessage(game, keyBindings.slotLabel(gameKey) + ": No item assigned (press " + keyBindings.label("inventory") + ")", 100);
                 return false;
             }
             const result = useItem(item.id, {
@@ -418,7 +431,7 @@ export function windowResized(game) {
 
 /** Letting go of Q closes the emote wheel and plays the highlighted emote. */
 export function keyReleased(game) {
-    if (key.toLowerCase() === "q" && game.ui.emoteWheel.isOpen) playedEmote(game, game.ui.emoteWheel.release());
+    if (keyBindings.translate(key.toLowerCase()) === "q" && game.ui.emoteWheel.isOpen) playedEmote(game, game.ui.emoteWheel.release());
     return false;
 }
 
@@ -450,6 +463,7 @@ export function runMenuAction(game, action) {
     else if (action === "battlepass") openBattlePass(game, false);
     else if (action === "store") game.ui.menu.store.open();
     else if (action === "controls") game.ui.menu.showTab("Controls");
+    else if (action === "keybindings") game.ui.menu.keyBindingsScreen.open();
     else if (action === "resetProgress") {
         if (game.spellTest) { showMessage(game, "Exit playtesting before resetting progress", 180); return; }
         if (!window.confirm("Reset all saved game progress? Items, gold, upgrades and Battle Pass progress will be permanently deleted.")) return;

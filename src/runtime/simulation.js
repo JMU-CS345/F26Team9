@@ -11,6 +11,7 @@ import { recoverEnemy, roomAtPlayer } from "../world/roomEncounter.js";
 import { dropXp, playerDied } from "./combatRewards.js";
 import { updateInteractPrompt } from "./interactions.js";
 import { startBossTest, startSpellTest } from "./playtesting.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /** Updates the active area; false means a transition has started. */
 export function simulateWorld(game, paused, frameScale) {
@@ -30,7 +31,7 @@ export function simulateWorld(game, paused, frameScale) {
         if (game.area.inTown && game.hub.hidingBarrels.isHidden) game.player.stop();
         else if (game.ui.emoteWheel.isOpen) {
             // While Q is held, WASD picks an emote instead of walking.
-            game.ui.emoteWheel.steer({ w: keyIsDown(87), a: keyIsDown(65), s: keyIsDown(83), d: keyIsDown(68) });
+            game.ui.emoteWheel.steer({ w: keyBindings.isDown("moveUp"), a: keyBindings.isDown("moveLeft"), s: keyBindings.isDown("moveDown"), d: keyBindings.isDown("moveRight") });
             if (millis() - game.ui.mouseMovedAt < 50) game.ui.emoteWheel.pointAt(mouseX - gameplayWidth(game) / 2, mouseY - height / 2);
             game.player.stop();
         } else {
@@ -119,7 +120,7 @@ export function simulateWorld(game, paused, frameScale) {
             game.hub.critters.update(frameScale, game.player, game.area.walls);
             game.hub.sideQuests.update(frameScale);
             game.hub.sodaBubbles.update(frameScale, game.player.x + game.player.size / 2, game.player.y + game.player.size / 2);
-            const wiggling = [65, 68, 83, 87].some(code => keyIsDown(code));
+            const wiggling = ["moveUp", "moveLeft", "moveDown", "moveRight"].some(id => keyBindings.isDown(id));
             game.hub.hidingBarrels.update(frameScale, wiggling, game.hub.villagers);
         }
         game.combat.bossCaster.update(hostileFrames, worldWidth(game), worldHeight(game), [game.combat.bossTarget]);

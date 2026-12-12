@@ -3,6 +3,7 @@ import { UI, pixelBox, pixelPanel, fitMenu, menuPoint, inRect } from "./pixelUI.
 import { fitText } from "./textScale.js";
 import { drawItemIcon } from "./itemIcons.js";
 import { itemDetails, itemFacts, itemTypeLabel } from "./itemInfo.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /** TAB menu: hotbar above the backpack, passive equipment on the right. */
 export class InventoryMenu {
@@ -305,7 +306,7 @@ export class InventoryMenu {
         if (!slot) return "";
         if (slot.startsWith("bag:")) return "Backpack " + (Number(slot.slice(4)) + 1);
         if (slot.startsWith("gear:")) return "Gear " + (Number(slot.slice(5)) + 1);
-        return "Hotbar " + slot.toUpperCase();
+        return "Hotbar " + keyBindings.slotLabel(slot);
     }
 
     // ------------------------------------------------------------ drawing
@@ -477,7 +478,7 @@ export class InventoryMenu {
             rect(x + 6, y + 6, 20, 18);
             fill(guided ? 255 : [235, 200, 110]);
             textSize(12);
-            text(label.toUpperCase(), x + 16, y + 14);
+            text(keyBindings.slotLabel(label), x + 16, y + 14);
         } else {
             fill(guided ? 40 : UI.muted);
             textSize(11);

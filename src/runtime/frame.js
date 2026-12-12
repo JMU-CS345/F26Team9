@@ -7,6 +7,7 @@ import { playedEmote } from "./interactions.js";
 import { updateHeldSlider } from "./input.js";
 import { renderWorld } from "./worldRendering.js";
 import { drawHud } from "./hud.js";
+import { keyBindings } from "../config/accessibility.js";
 
 /** Draws one frame, then the game's own pointer on top when a menu wants it. */
 export function draw(game) {
@@ -50,7 +51,7 @@ export function drawFrame(game) {
     const frameScale = deltaTime > 0 ? Math.min(deltaTime / (1000 / 60), 3) : 1;
     if (!simulateWorld(game, paused, frameScale)) return;
     // Catch a Q release that keyReleased missed, e.g. when the window lost focus.
-    if (game.ui.emoteWheel.isOpen && !keyIsDown(81)) playedEmote(game, game.ui.emoteWheel.release());
+    if (game.ui.emoteWheel.isOpen && !keyBindings.isDown("emote")) playedEmote(game, game.ui.emoteWheel.release());
 
     if (game.area.tutorial && game.area.tutorial.update(game.ui.inventoryMenu.isOpen, paused ? 0 : frameScale)) {
         finishTutorial(game); return;

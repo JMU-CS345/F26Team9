@@ -5,6 +5,7 @@ import { ARRIVE_FRAMES, GATE_FADE_FRAMES, GATE_FRAMES, TILE_SIZE } from "./const
 import { UI, instructionBox, pixelBox } from "../ui/pixelUI.js";
 import { drawItemIcon } from "../ui/itemIcons.js";
 import { gameSettings } from "../config/gameSettings.js";
+import { keyBindings } from "../config/accessibility.js";
 import { skipTutorialButton, updatePauseMenuInfo } from "./input.js";
 import { finishSoda } from "./interactions.js";
 
@@ -133,7 +134,7 @@ export function drawHotbar(game) {
         noStroke();
         textAlign(CENTER, CENTER);
         textSize(11);
-        text(key.toUpperCase(), x + 9, y + 10);
+        text(keyBindings.slotLabel(key), x + 9, y + 10);
         if (item) {
             drawItemIcon(item, x + 19, y + 12, 32);
             fill(255);
@@ -232,7 +233,8 @@ export function drawHud(game, paused, frameScale) {
     textSize(game.ui.menu.getTextSize());
     drawGameLogo(game, 20, 20, game.ui.menu.getTextSize());
     textSize(13);
-    text("ESC: Menu    B: Battle Pass    P: Dev    O: FPS    TAB: Inventory    SPACE: Open / Use    Q: Emote", 20, 55);
+    const k = id => keyBindings.label(id);
+    text(`ESC: Menu    ${k("battlePass")}: Battle Pass    P: Dev    O: FPS    ${k("inventory")}: Inventory    ${k("interact")}: Open / Use    ${k("emote")}: Emote`, 20, 55);
     pop();
 
     drawDungeonLevel(game);
