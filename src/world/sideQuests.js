@@ -119,7 +119,7 @@ export class SideQuests {
     refresh(villagers) {
         this.offers.clear();
         const usedSpots = new Set(this.active ? [this.active.spot.id] : []);
-        const pool = villagers.filter(v => v !== this.active?.giver && QUEST_ITEMS[v.type]);
+        const pool = villagers.filter(v => v !== this.active?.giver && !v.shop && QUEST_ITEMS[v.type]);
         for (let n = 0; n < OFFERS_PER_VISIT && pool.length; n++) {
             const villager = pool.splice(Math.floor(this.random() * pool.length) % pool.length, 1)[0];
             const spots = this.spots.filter(spot => !usedSpots.has(spot.id));

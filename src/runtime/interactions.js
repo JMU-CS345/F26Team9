@@ -7,6 +7,9 @@ import { showParodyAd } from "./transitions.js";
 import { enterDungeon } from "./worldLifecycle.js";
 import { playSound } from "../sounds/sounds.js";
 import { Shop, merchantOffers } from "../ui/shop.js";
+import { UTENSIL_STALLS, stallGreeting, stallHeckle } from "../progression/utensilStalls.js";
+import { ANTIVIRUS_BOOTH, antivirusPopup } from "../progression/antivirusStall.js";
+import { EXCHANGE_BOOTH, EXCHANGE_LINES } from "../progression/stockMarket.js";
 import { FishingGame } from "../world/fishing.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { ITEM_CATALOG } from "../progression/itemCatalog.js";
@@ -18,6 +21,15 @@ export function nearbyChest(game) {
     return game.area.chests.find(chest => !chest.opened && chest.isNear(game.player) &&
         (!game.area.world.roomIds || (room && game.area.world.roomIds.get(Math.floor(chest.x / TILE_SIZE),
             Math.floor(chest.y / TILE_SIZE)) === room.id))) || null;
+}
+
+/**
+ * The town shop the player can use from here: one whose area they stand in,
+ * or the stall of a shopkeeper villager they are next to.
+ * @returns {string|null} Shop ID, or null.
+ */
+function townShopAt(game) {
+    return game.hub.town.shopAt(game.player) ?? nearbyVillager(game.hub.villagers, game.player)?.shop ?? null;
 }
 
 /**
@@ -35,7 +47,7 @@ export function interact(game) {
             showMessage(game, game.hub.sideQuests.pickUp(game.player), 240);
             return true;
         }
-        const shopId = game.hub.town.shopAt(game.player);
+        const shopId = townShopAt(game);
         if (shopId) {
             openShop(game, shopId);
             return true;
@@ -92,12 +104,43 @@ export function interact(game) {
 }
 
 /**
- * Opens a town shop: the market stall sells items for gold, and the wishing
- * fountain sells permanent upgrades for XP.
- * @param {string} shopId - "merchant" or "shrine".
+ * Opens a town shop: the market stall sells items for gold, the wishing
+ * fountain sells permanent upgrades for XP, and the utensil stalls sell one
+ * spoon (Sterling) and one fork (Forsythe), the antivirus booth sells
+ * plans that do nothing, and the stock exchange trades shares.
+ * @param {string} shopId - "merchant", "shrine", "spoon", "fork", "antivirus" or "exchange".
  */
 export function openShop(game, shopId) {
     game.player.stop();
+    const utensil = UTENSIL_STALLS[shopId];
+    if (utensil) {
+        const stalls = game.progress.utensilStalls;
+        game.ui.shop = new Shop(utensil.title, { name: "Gold", balance: () => game.progress.inventory.gold },
+            movesMarket(game, stalls[shopId].offers(game.progress.inventory), shopId + "_bought"), null,
+            { kind: "market", keeper: { name: utensil.keeper.name, sprite: game.assets.stallKeeperSprites[shopId] },
+                lines: utensil.lines, tagline: utensil.tagline, note: utensil.note });
+        // Jealous if the player owns the rival's utensil.
+        game.ui.shop.speech = stallGreeting(shopId, stalls);
+        return;
+    }
+    if (shopId === "antivirus") {
+        const booth = ANTIVIRUS_BOOTH;
+        game.ui.shop = new Shop(booth.title, { name: "Gold", balance: () => game.progress.inventory.gold },
+            movesMarket(game, game.progress.antivirusStall.offers(game.progress.inventory), "antivirus_plan"), null,
+            { kind: "market", keeper: { name: booth.keeper.name, sprite: game.assets.stallKeeperSprites.antivirus },
+                lines: booth.lines, tagline: booth.tagline });
+        return;
+    }
+    if (shopId === "exchange") {
+        const market = game.progress.stockMarket;
+        game.ui.shop = new Shop(EXCHANGE_BOOTH.title, { name: "Gold", balance: () => game.progress.inventory.gold },
+            market.offers(game.progress.inventory), null,
+            { kind: "market", keeper: { name: EXCHANGE_BOOTH.keeper.name, sprite: game.assets.stallKeeperSprites.exchange },
+                lines: EXCHANGE_LINES, tagline: EXCHANGE_BOOTH.tagline });
+        // The broker opens with the latest market news.
+        game.ui.shop.speech = market.headline;
+        return;
+    }
     game.ui.shop = shopId === "shrine"
         ? new Shop("Wishing Fountain", { name: "XP", unit: "XP",
             balance: () => Math.floor(game.player.stats.experience) },
@@ -130,7 +173,66 @@ export function finishSoda(game) {
     game.ui.sodaAd?.close();
     game.ui.sodaAd = null;
     game.hub.sodaBubbles.start();
+    game.progress.stockMarket?.note("soda");
     showMessage(game, "*glug glug* ...ahh. Bubbles everywhere!", 180);
+}
+
+/**
+ * Makes each successful purchase from offers also move the stock market.
+ * @param {Object[]} offers - Shop offers.
+ * @param {string} event - A MARKET_EVENTS key.
+ * @returns {Object[]} The offers, with buy() wrapped.
+ */
+function movesMarket(game, offers, event) {
+    return offers.map(offer => ({ ...offer, buy: () => {
+        const result = offer.buy();
+        if (result.ok) game.progress.stockMarket?.note(event);
+        return result;
+    } }));
+}
+
+/** "SPACE: Browse Sterling's spoon stall", or a visit once the utensil is owned. */
+function utensilPrompt(game, shopId) {
+    const { item, keeper } = UTENSIL_STALLS[shopId];
+    const first = keeper.name.split(" ")[0];
+    return game.progress.utensilStalls[shopId].owned
+        ? "SPACE: Visit " + first + " (you own " + item.name.toLowerCase() + ")"
+        : "SPACE: Browse " + first + "'s " + shopId + " stall";
+}
+
+/**
+ * When the player walks up to one utensil stall, the keeper next door
+ * shouts something rude about it, once per visit.
+ * @param {string|null} shopId - The shop the player is at now, if any.
+ */
+function heckleFromNextDoor(game, shopId) {
+    const arrived = shopId !== game.ui.lastTownShop;
+    game.ui.lastTownShop = shopId;
+    const rivalId = UTENSIL_STALLS[shopId]?.rival;
+    if (!arrived || !rivalId) return;
+    game.hub.villagers.find(villager => villager.shop === rivalId)?.say(stallHeckle(rivalId));
+}
+
+// How close the player gets before the antivirus salesman shouts, how far
+// they go before he forgets them, and how long he waits between shouts.
+const PITCH_RANGE = 140;
+const PITCH_FORGET = 220;
+const PITCH_EVERY_MS = 6000;
+
+/** The antivirus salesman shouts pop-up warnings at anyone who comes near. */
+function pitchAntivirus(game) {
+    const agent = game.hub.villagers.find(villager => villager.shop === "antivirus");
+    if (!agent) return;
+    const box = game.player.getHitbox();
+    const [x, y] = agent.feet;
+    const distance = Math.hypot(box.x + box.w / 2 - x, box.y + box.h / 2 - y);
+    const now = performance.now();
+    if (distance > PITCH_FORGET) game.ui.antivirusPopupAt = 0;
+    else if (distance <= PITCH_RANGE && now - game.ui.antivirusPopupAt >= PITCH_EVERY_MS) {
+        game.ui.antivirusPopupAt = now;
+        agent.say(antivirusPopup());
+        game.progress.stockMarket?.note("antivirus_popup");
+    }
 }
 
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
@@ -141,7 +243,9 @@ export function updateInteractPrompt(game) {
             game.ui.interactPrompt = "SPACE: Pop out of the barrel";
             return;
         }
-        const shopId = game.hub.town.shopAt(game.player);
+        const shopId = townShopAt(game);
+        heckleFromNextDoor(game, shopId);
+        pitchAntivirus(game);
         const soda = !shopId && game.hub.sodaMachine?.isNear(game.player);
         const villager = shopId || soda ? null : nearbyVillager(game.hub.villagers, game.player);
         // Picking up a quest item comes first, as in interact().
@@ -149,6 +253,9 @@ export function updateInteractPrompt(game) {
         game.ui.interactPrompt = game.hub.sideQuests.nearItem(game.player) ? questPrompt
             : shopId === "merchant" ? "SPACE: Browse the market stall" + marketDealHint(game)
             : shopId === "shrine" ? "SPACE: Wishing fountain (permanent upgrades)"
+            : UTENSIL_STALLS[shopId] ? utensilPrompt(game, shopId)
+            : shopId === "antivirus" ? "SPACE: Talk to Agent Kip (" + ANTIVIRUS_BOOTH.title + ")"
+            : shopId === "exchange" ? "SPACE: Trade stocks (" + EXCHANGE_BOOTH.title + ")"
             : soda ? "SPACE: Grab a Peppsi"
             : game.hub.hidingBarrels.nearest(game.player) >= 0 ? "SPACE: Hide in the barrel"
             : game.hub.critters.canFeed(game.player) ? "SPACE: Feed the ducks    F: Go fishing (" + game.hub.fishingCasts.left + " casts left)"

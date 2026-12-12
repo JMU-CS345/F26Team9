@@ -65,5 +65,21 @@ export const VILLAGER_LINES = {
         potion: ["Back in my day, potions tasted like dirt."],
         hit: ["Hmph!"],
         fed_up: ["Hooligan! I'm telling your mother!"]
+    },
+    broker: {
+        talk: ["Buy high, sell low. That's the Goldmoor way.",
+            "Past performance guarantees nothing. Neither does future performance.",
+            "DUCK is a strong buy. I have no idea why.",
+            "My portfolio is fine. Do not look at my portfolio."],
+        fire_bolt: ["My suit! This was a business expense!"],
+        ice_shard: ["The m-market is f-frozen! And so am I!"],
+        mind_spike: ["Sell! No, buy! No, quack!"],
+        stone_shot: ["Assault on a broker? That's going in the quarterly report."],
+        lightning: ["Now THAT'S a volatile asset!"],
+        fire_bomb: ["The market is crashing! Literally!"],
+        heal_spell: ["I feel bullish!"],
+        potion: ["Is that a PEPS? Good for the stock."],
+        hit: ["My shares!"],
+        fed_up: ["I'm calling my lawyer! And my other lawyer!"]
     }
 };

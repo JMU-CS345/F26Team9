@@ -5,8 +5,12 @@
   "spawn": [1500, 1310],
   "entrance": {"x": 1450, "y": 110, "w": 100, "h": 115},
   "shops": [
-    {"id": "merchant", "x": 1635, "y": 1080, "w": 60, "h": 170},
-    {"id": "shrine", "x": 1375, "y": 1035, "w": 250, "h": 250}
+    {"id": "merchant", "x": 1635, "y": 1080, "w": 60, "h": 170, "map": [1708, 1158]},
+    {"id": "shrine", "x": 1375, "y": 1035, "w": 250, "h": 245},
+    {"id": "spoon", "x": 1318, "y": 1088, "w": 54, "h": 62},
+    {"id": "fork", "x": 1318, "y": 1165, "w": 54, "h": 62},
+    {"id": "antivirus", "x": 1378, "y": 1281, "w": 72, "h": 63},
+    {"id": "exchange", "x": 1425, "y": 905, "w": 68, "h": 70}
   ],
   "sodaMachine": {"x": 1565, "y": 704, "w": 16, "h": 28},
   "barrels": [[1269, 1677], [1269, 1692], [1269, 1707], [1269, 1722]],
@@ -41,7 +45,11 @@
     {"type": "elder", "name": "Elder Osric", "x": 400, "y": 1140, "wander": 120},
     {"type": "farmer", "name": "Farmer Tilly", "x": 1500, "y": 1420, "wander": 110},
     {"type": "elder", "name": "Elder Moss", "x": 1500, "y": 960, "wander": 80},
-    {"type": "baker", "name": "Baker Pip", "x": 1460, "y": 1640, "wander": 90}
+    {"type": "baker", "name": "Baker Pip", "x": 1460, "y": 1640, "wander": 90},
+    {"type": "elder", "name": "Sterling the Spooner", "x": 1262, "y": 1118, "wander": 0, "facing": "east", "shop": "spoon"},
+    {"type": "farmer", "name": "Forsythe the Forkmonger", "x": 1262, "y": 1196, "wander": 0, "facing": "east", "shop": "fork"},
+    {"type": "guard", "name": "Agent Kip", "x": 1352, "y": 1345, "wander": 0, "facing": "northeast", "shop": "antivirus"},
+    {"type": "broker", "name": "Barnaby Bullmarket", "x": 1414, "y": 935, "wander": 0, "facing": "southeast", "shop": "exchange"}
   ],
   "critters": {
     "ponds": [

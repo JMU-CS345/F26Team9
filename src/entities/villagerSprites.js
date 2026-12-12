@@ -1,4 +1,5 @@
-export const VILLAGER_TYPES = ["farmer", "baker", "guard", "elder"];
+// "broker" is the stock exchange's broker, a recolored farmer.
+export const VILLAGER_TYPES = ["farmer", "baker", "guard", "elder", "broker"];
 
 /** Sprite sheet for each villager type, in the same layout as the mage's. */
 export const VILLAGER_SHEET_PATHS = Object.fromEntries(VILLAGER_TYPES.map(type =>

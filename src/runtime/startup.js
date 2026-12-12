@@ -31,6 +31,9 @@ import { Menu } from "../ui/menu.js";
 import { CheckpointStorage } from "../progression/checkpointStorage.js";
 import { Upgrades } from "../progression/upgrades.js";
 import { BattlePass } from "../progression/battlePass.js";
+import { createUtensilStalls, UTENSIL_STALLS } from "../progression/utensilStalls.js";
+import { AntivirusStall, ANTIVIRUS_BOOTH } from "../progression/antivirusStall.js";
+import { StockMarket, STOCKS, EXCHANGE_BOOTH } from "../progression/stockMarket.js";
 import { BattlePassScreen } from "../ui/battlePassScreen.js";
 import { grantBattlePassRewards, hasRoomFor } from "./battlePassRewards.js";
 import { SaveGame } from "../progression/saveGame.js";
@@ -61,7 +64,10 @@ export function preload(game) {
         bossFloors: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/floor-${i}.png`)),
         bossMotifs: Array.from({length:11},(_,i)=>loadImage(`src/assets/bosses/motif-${i}.png`))
     };
-    loadItemIcons(ITEM_CATALOG);
+    // The spoon and fork are not in the catalog (see utensilStalls.js), so their icons are loaded on their own.
+    loadItemIcons([...ITEM_CATALOG, ...Object.values(UTENSIL_STALLS).map(stall => stall.item)]);
+    // The stock exchange's own icons; the other tickers reuse item icons already loaded.
+    loadItemIcons(STOCKS.filter(stock => stock.icon.startsWith("stock_")).map(stock => ({ id: stock.icon })));
     game.assets.townAssets = {
         ground: loadImage("src/assets/town/town.png"),
         canopy: loadImage("src/assets/town/town_canopy.png"),
@@ -72,7 +78,12 @@ export function preload(game) {
         data: loadJSON("src/assets/town/town.json")
     };
     for (const [type, path] of Object.entries(VILLAGER_SHEET_PATHS)) {
-        game.assets.villagerSheets[type] = loadImage(path);
+        // A missing sheet must not stall preload (a blank "Loading..." page):
+        // warn, and that villager borrows the farmer's look in setup().
+        game.assets.villagerSheets[type] = loadImage(path, undefined, () => {
+            console.warn("Villager sprite sheet unavailable:", path);
+            game.assets.villagerSheets[type] = null;
+        });
     }
     for (const [kind, path] of Object.entries(CRITTER_SHEET_PATHS)) {
         game.assets.critterSheets[kind] = loadImage(path);
@@ -139,9 +150,16 @@ export function setup(game) {
     game.hub.sodaMachine = game.hub.town.sodaMachine ? new SodaMachine(game.hub.town.sodaMachine) : null;
     game.hub.hidingBarrels = new HidingBarrels(game.hub.town.hidingSpots);
     const villagerSprites = Object.fromEntries(Object.entries(game.assets.villagerSheets)
+        .filter(([, sheet]) => sheet && sheet.width > 1)
         .map(([type, sheet]) => [type, createVillagerSprites(sheet)]));
+    for (const type of Object.keys(VILLAGER_SHEET_PATHS)) villagerSprites[type] ??= villagerSprites.farmer;
     game.hub.villagers = game.hub.town.villagers.map(spot => new Villager(spot, villagerSprites[spot.type]));
     game.assets.shopkeeperSprite = villagerSprites.baker?.south?.[0] ?? null;
+    for (const [id, stall] of Object.entries(UTENSIL_STALLS)) {
+        game.assets.stallKeeperSprites[id] = villagerSprites[stall.keeper.type]?.south?.[0] ?? null;
+    }
+    game.assets.stallKeeperSprites.antivirus = villagerSprites[ANTIVIRUS_BOOTH.keeper.type]?.south?.[0] ?? null;
+    game.assets.stallKeeperSprites.exchange = villagerSprites[EXCHANGE_BOOTH.keeper.type]?.south?.[0] ?? null;
     game.hub.critters = new Critters(game.hub.town.critters, game.assets.critterSheets);
     game.hub.sideQuests = new SideQuests(game.hub.town.questSpots);
     game.ui.menu = new Menu();
@@ -149,6 +167,9 @@ export function setup(game) {
     game.progress.inventory = new Inventory(game.progress.checkpointStorage);
     game.progress.upgrades = new Upgrades(game.progress.checkpointStorage);
     game.progress.battlePass = new BattlePass(game.progress.checkpointStorage);
+    game.progress.utensilStalls = createUtensilStalls(game.progress.checkpointStorage);
+    game.progress.antivirusStall = new AntivirusStall(game.progress.checkpointStorage);
+    game.progress.stockMarket = new StockMarket(game.progress.checkpointStorage);
     game.ui.menu.battlePass = new BattlePassScreen(game.progress.battlePass, {
         lookup: id => game.progress.inventory.getItem(id), onClaim: grantBattlePassRewards.bind(null, game),
         canReceive: hasRoomFor.bind(null, game), wallet: game.progress.inventory

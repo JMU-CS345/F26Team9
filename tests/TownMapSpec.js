@@ -47,6 +47,24 @@ describe("Town map", function () {
         expect(spots.slice(3).every(s => s.x === 200)).toBe(true);
     });
 
+    it("never moves icons inside the map, even when they touch", function () {
+        const spots = [{ x: 50, y: 50, inside: true }, { x: 60, y: 50, inside: true }];
+        spreadOut(spots, { left: 0, top: 0, right: 100, bottom: 100 }, 20);
+        expect(spots).toEqual([{ x: 50, y: 50, inside: true }, { x: 60, y: 50, inside: true }]);
+    });
+
+    it("puts a shop's icon on its map point when it has one", function () {
+        const found = townDestinations({ ...town, shops: [{ id: "merchant", x: 100, y: 100, w: 60, h: 170, map: [400, 180] }] });
+        expect([found[0].x, found[0].y]).toEqual([400, 180]);
+    });
+
+    it("gives the side stalls no map icon", function () {
+        const found = townDestinations({ ...town, shops: [...town.shops,
+            { id: "spoon", x: 0, y: 0, w: 10, h: 10 }, { id: "fork", x: 0, y: 0, w: 10, h: 10 },
+            { id: "antivirus", x: 0, y: 0, w: 10, h: 10 }] });
+        expect(found.map(d => d.id)).toEqual(["merchant", "shrine", "entrance"]);
+    });
+
     it("leaves an icon alone when nothing is in its way", function () {
         const spots = [{ x: 50, y: 50, inside: true }];
         spreadOut(spots, { left: 0, top: 0, right: 100, bottom: 100 }, 20);
