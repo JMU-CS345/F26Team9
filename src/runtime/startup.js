@@ -120,6 +120,9 @@ export function setup(game) {
     installTextScale(window);
     noCursor();
     noSmooth();
+    let town = loadSound("src/assets/sounds/town_theme.wav", track => track.setVolume(0.4));
+    let dungeon = loadSound("src/assets/sounds/dungeon_theme.wav", track => track.setVolume(0.4));
+    let boss = loadSound("src/assets/sounds/boss_name.wav", track => track.setVolume(0.4));
     // The browser may finish loading the font after p5 has started.
     if (typeof document !== "undefined" && document.fonts) {
         document.fonts.load('16px "Chakra Petch"').then(fonts => {

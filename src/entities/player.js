@@ -4,6 +4,7 @@ import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { PlayerStats } from "./playerStats.js";
 import { keyBindings } from "../config/accessibility.js";
+import { playSound } from "../sounds/sounds.js";
 export { PlayerStats } from "./playerStats.js";
 export { StatBars } from "../ui/statBars.js";
 

@@ -4,7 +4,8 @@ const SOUND_FILES = {
     boulder: "boulder.ogg",
     heal: "heal.wav",
     pickup: "pickup.wav",
-    footstep: "footstep.ogg"
+    footstep: "footstep.ogg",
+
 };
 
 export const sounds = {};   
