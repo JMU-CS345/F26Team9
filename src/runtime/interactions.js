@@ -10,6 +10,7 @@ import { Shop, merchantOffers } from "../ui/shop.js";
 import { UTENSIL_STALLS, stallGreeting, stallHeckle } from "../progression/utensilStalls.js";
 import { ANTIVIRUS_BOOTH, antivirusPopup } from "../progression/antivirusStall.js";
 import { EXCHANGE_BOOTH, EXCHANGE_LINES } from "../progression/stockMarket.js";
+import { MERCHANT_WELCOMES, merchantCall, pickLine } from "../progression/merchantCalls.js";
 import { FishingGame } from "../world/fishing.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { ITEM_CATALOG } from "../progression/itemCatalog.js";
@@ -235,6 +236,49 @@ function pitchAntivirus(game) {
     }
 }
 
+// How close the player gets before the market stall keepers start calling,
+// how far they go before the keepers forget them, and the gap between calls.
+const CALL_RANGE = 260;
+const CALL_FORGET = 360;
+const CALL_EVERY_MS = 5000;
+
+/**
+ * The two market stall keepers take turns shouting to draw the player over,
+ * and the nearer one welcomes them when they walk up to the stall.
+ * @param {string|null} shopId - The shop the player is at now, if any.
+ */
+function pitchMerchants(game, shopId) {
+    const keepers = game.hub.villagers.filter(villager => villager.shop === "merchant");
+    if (!keepers.length) return;
+    const box = game.player.getHitbox();
+    const [px, py] = [box.x + box.w / 2, box.y + box.h / 2];
+    const distanceTo = keeper => Math.hypot(px - keeper.feet[0], py - keeper.feet[1]);
+    const nearest = keepers.reduce((best, keeper) => distanceTo(keeper) < distanceTo(best) ? keeper : best);
+    const calls = game.ui.merchantCalls ??= { at: 0, turn: 0, last: null, greeted: false };
+    const now = performance.now();
+
+    if (shopId === "merchant") {
+        if (!calls.greeted) {
+            calls.greeted = true;
+            calls.last = pickLine(MERCHANT_WELCOMES, calls.last);
+            nearest.say(calls.last);
+        }
+        // Wait a moment after the player leaves the stall before calling again.
+        calls.at = now;
+        return;
+    }
+    calls.greeted = false;
+    const distance = distanceTo(nearest);
+    // Walked away: the first call comes at once when they come back.
+    if (distance > CALL_FORGET) { calls.at = 0; return; }
+    if (distance > CALL_RANGE || now - calls.at < CALL_EVERY_MS) return;
+    calls.at = now;
+    const caller = keepers[calls.turn++ % keepers.length];
+    const deal = game.hub.marketDeal ? game.progress.inventory.getItem(game.hub.marketDeal)?.name : null;
+    calls.last = merchantCall(deal, calls.last);
+    caller.say(calls.last);
+}
+
 /** Picks the "Space: ..." hint shown near chests, gates, and levers. */
 export function updateInteractPrompt(game) {
     game.ui.villagerPrompt = false;
@@ -246,6 +290,7 @@ export function updateInteractPrompt(game) {
         const shopId = townShopAt(game);
         heckleFromNextDoor(game, shopId);
         pitchAntivirus(game);
+        pitchMerchants(game, shopId);
         const soda = !shopId && game.hub.sodaMachine?.isNear(game.player);
         const villager = shopId || soda ? null : nearbyVillager(game.hub.villagers, game.player);
         // Picking up a quest item comes first, as in interact().

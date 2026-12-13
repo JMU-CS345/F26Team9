@@ -20,7 +20,9 @@ export function dropXp(game, dead) {
     // The boss reward is delayed until every surviving reinforcement is defeated.
     if (dead.isBoss && game.area.enemies.some(e=>e!==dead && e.roomId===dead.roomId && e.isAlive())) return;
     dead.rewarded = true;
-    playSound("pickup");
+    // Heard from where the enemy fell; quick multi-kills climb in pitch.
+    const offset = game.player && Number.isFinite(dead.x) ? dead.x - game.player.x : 0;
+    playSound("pickup", { pan: Math.max(-0.6, Math.min(0.6, offset / 300)) });
     if (dead.isBoss) {
         for(const member of game.area.floorBosses)member.rewarded=true;
         defeatBoss(game, dead);
