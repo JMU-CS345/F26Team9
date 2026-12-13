@@ -1,3 +1,6 @@
+/**
+ * Sound effects were gathered from openGameArt.org, while music was composed specifically for this game.
+ */
 const SOUND_FILES = {
     fireball: "fireball.wav",
     mind: "mind.wav",
