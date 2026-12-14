@@ -5,6 +5,7 @@ import { TIER_COUNT } from "../progression/battlePass.js";
 import { TEXT_SCALES, setTextScale, fitText } from "./textScale.js";
 import { accessibility, SHAKE_LEVELS, AIM_MARKERS } from "../config/accessibility.js";
 import { KeyBindingsScreen } from "./keyBindingsScreen.js";
+import { setMasterVolume } from "../sounds/sounds.js";
 
 // Brighter gold for highlights, from the Premium Store and Battle Pass.
 const GOLD = [235, 200, 110];
@@ -222,19 +223,14 @@ export class Menu {
 
     /**
      * Applies settings to the game.
-     * Updates the volume of existing HTML audio elements.
+     * The Sound slider sets the overall volume of the music and effects.
      */
     applySettings() {
         // Text Size scales all text in the game.
         setTextScale(TEXT_SCALES[this.textSizeIndex] ?? 1);
 
         // Convert sound percentage to a value from 0 to 1.
-        const volume = this.sound / 100;
-
-        // Update the volume of each HTML audio element.
-        document.querySelectorAll("audio").forEach(audio => {
-            audio.volume = volume;
-        });
+        setMasterVolume(this.sound / 100);
     }
 
     /**

@@ -49,7 +49,9 @@
     {"type": "elder", "name": "Sterling the Spooner", "x": 1262, "y": 1118, "wander": 0, "facing": "east", "shop": "spoon"},
     {"type": "farmer", "name": "Forsythe the Forkmonger", "x": 1262, "y": 1196, "wander": 0, "facing": "east", "shop": "fork"},
     {"type": "guard", "name": "Agent Kip", "x": 1352, "y": 1345, "wander": 0, "facing": "northeast", "shop": "antivirus"},
-    {"type": "broker", "name": "Barnaby Bullmarket", "x": 1414, "y": 935, "wander": 0, "facing": "southeast", "shop": "exchange"}
+    {"type": "broker", "name": "Barnaby Bullmarket", "x": 1414, "y": 935, "wander": 0, "facing": "southeast", "shop": "exchange"},
+    {"type": "baker", "name": "Merchant Odessa", "x": 1738, "y": 1118, "wander": 0, "facing": "west", "shop": "merchant"},
+    {"type": "elder", "name": "Merchant Fennick", "x": 1738, "y": 1196, "wander": 0, "facing": "west", "shop": "merchant"}
   ],
   "critters": {
     "ponds": [

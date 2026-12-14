@@ -140,6 +140,13 @@ export class Player extends Entity {
         this.shieldFrames = Math.max(0, this.shieldFrames - frameScale);
     }
 
+    /** Plays a footstep each time a foot comes down in the walk cycle. */
+    updateAnimation(moved, frameScale = 1) {
+        const previousFrame = this.walkFrame;
+        super.updateAnimation(moved, frameScale);
+        if (moved && previousFrame === 0 && this.walkFrame === 1) playSound("footstep");
+    }
+
     getCurrentSprite() {
         const frames=this.hatSprites?.[this.equippedHat]?.[this.direction];
         return frames?.[this.walkFrame]??frames?.[0]??super.getCurrentSprite();

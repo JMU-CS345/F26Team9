@@ -77,6 +77,8 @@ export function createSession() {
             lastTownShop: null,
             // When the antivirus salesman last shouted a pop-up warning, in ms, or 0 once the player walked away.
             antivirusPopupAt: 0,
+            // The market stall keepers' calls to the player: see pitchMerchants in interactions.js.
+            merchantCalls: null,
             mouseMovedAt: -Infinity,
             lastMouse: null,
             interactPrompt: null,
