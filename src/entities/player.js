@@ -4,6 +4,7 @@ import { Entity } from "./entity.js";
 import { gameSettings } from "../config/gameSettings.js";
 import { PlayerStats } from "./playerStats.js";
 import { keyBindings } from "../config/accessibility.js";
+import { playSound } from "../sounds/sounds.js";
 export { PlayerStats } from "./playerStats.js";
 export { StatBars } from "../ui/statBars.js";
 
@@ -137,6 +138,13 @@ export class Player extends Entity {
     updateBuffs(frameScale) {
         this.speedBoostFrames = Math.max(0, this.speedBoostFrames - frameScale);
         this.shieldFrames = Math.max(0, this.shieldFrames - frameScale);
+    }
+
+    /** Plays a footstep each time a foot comes down in the walk cycle. */
+    updateAnimation(moved, frameScale = 1) {
+        const previousFrame = this.walkFrame;
+        super.updateAnimation(moved, frameScale);
+        if (moved && previousFrame === 0 && this.walkFrame === 1) playSound("footstep");
     }
 
     getCurrentSprite() {

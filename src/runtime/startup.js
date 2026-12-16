@@ -1,7 +1,7 @@
 import { ENEMY_ITEM_PATH, ENEMY_SPRITE_PATH, createEnemyItemSprites, createEnemySprites } from "../entities/enemySprites.js";
 import { ENEMY_TYPES } from "../entities/enemyRegistry.js";
 import { loadSpellImages } from "../combat/spellArt.js";
-import { loadSounds } from "../sounds/sounds.js";
+import { loadMusic, loadSounds } from "../sounds/sounds.js";
 import { loadItemIcons } from "../ui/itemIcons.js";
 import { ITEM_CATALOG } from "../progression/itemCatalog.js";
 import { Inventory } from "../progression/inventory.js";
@@ -120,6 +120,8 @@ export function setup(game) {
     installTextScale(window);
     noCursor();
     noSmooth();
+    // The music streams in after the game starts; each track begins once it arrives.
+    loadMusic();
     // The browser may finish loading the font after p5 has started.
     if (typeof document !== "undefined" && document.fonts) {
         document.fonts.load('16px "Chakra Petch"').then(fonts => {

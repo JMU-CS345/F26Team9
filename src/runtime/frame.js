@@ -8,10 +8,12 @@ import { updateHeldSlider } from "./input.js";
 import { renderWorld } from "./worldRendering.js";
 import { drawHud } from "./hud.js";
 import { keyBindings } from "../config/accessibility.js";
+import { updateMusic } from "./music.js";
 
 /** Draws one frame, then the game's own pointer on top when a menu wants it. */
 export function draw(game) {
     trackMouse(game);
+    updateMusic(game);
     drawFrame(game);
     if (game.ui.pointerInWindow && showsCursor(game)) {
         push();

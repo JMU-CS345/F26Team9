@@ -6,7 +6,7 @@ import { developerVisible, gameplayWidth, showMessage, syncViewport, travelBlock
 import { SKIP_CONFIRM_FRAMES, SOUND_MAP } from "./constants.js";
 import { applyGear, useItem } from "../combat/itemEffects.js";
 import { spellSchool } from "../combat/expandedCatalog.js";
-import { playSound } from "../sounds/sounds.js";
+import { panToward, playSound } from "../sounds/sounds.js";
 import { dropXp } from "./combatRewards.js";
 import { keyBindings } from "../config/accessibility.js";
 
@@ -396,7 +396,7 @@ export function keyPressed(game, event) {
                         : "Not enough mana for " + item.name;
                     game.ui.hotkeyMessageFrames = 40;
                 } else {
-                    playSound(SOUND_MAP[item.id]);
+                    playSound(SOUND_MAP[item.id], { pan: panToward(game.player.direction) });
                 }
                 return false;
             }
